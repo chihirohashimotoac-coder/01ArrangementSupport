@@ -30,7 +30,7 @@ export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
     summary:
       'League Order の画面の中からこのアプリを開けるようにし、League Order の試合履歴へ「残した数字」の評価を返す連携エンジンを追加しました。CHECKOUT / SETUP / NEXT VISIT / TRAINING / SIMULATION の推奨・採点・計算は変更していません。',
     changes: [
-      'League Order の「アレンジ練習」からこのアプリをそのまま使えます。単体のアプリもこれまでどおり使えます。',
+      'League Order の「アレンジ練習」からこのアプリをそのまま使えます。単体のアプリもこれまでどおり使えます。埋め込まれているときは画面の切り替えを「戻る」の履歴に積まず、「戻る」で League Order の前の画面へ戻ります。',
       'League Order の試合履歴に、各ラウンドの残した数字（テンパイ・ボギー・残りの質）とラウンド開始時の推奨アレンジを、このアプリのエンジンで計算して表示します。',
       '試合記録には狙いが無いため、評価は「残した数字」と「結果」だけです。SIMULATION の振り返りのような判断の採点はしません。',
     ],

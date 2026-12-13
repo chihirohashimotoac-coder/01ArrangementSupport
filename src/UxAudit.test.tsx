@@ -57,7 +57,24 @@ describe('U-H3 画面の切り替えを履歴に積む', () => {
     await waitFor(() => expect(screen.getByTestId('home-quick')).toBeInTheDocument());
   });
 
-  it('URL の hash の画面から開く（再読み込みで同じ画面に戻る）', () => {
+  it('ほかのアプリに埋め込まれているときは、画面を移っても履歴を積まない', async () => {
+    const top = Object.getOwnPropertyDescriptor(window, 'top');
+    Object.defineProperty(window, 'top', { configurable: true, get: () => ({}) });
+    try {
+      const user = userEvent.setup();
+      render(<App />);
+      const length = window.history.length;
+      await user.click(screen.getByTestId('nav-checkout'));
+      expect(window.location.hash).toBe('#/checkout');
+      await user.click(screen.getByTestId('nav-training'));
+      expect(window.location.hash).toBe('#/training');
+      expect(window.history.length).toBe(length);
+    } finally {
+      if (top) Object.defineProperty(window, 'top', top);
+    }
+  });
+
+    it('URL の hash の画面から開く（再読み込みで同じ画面に戻る）', () => {
     window.history.replaceState(null, '', '#/simulation');
     render(<App />);
     expect(screen.getByTestId('nav-simulation')).toHaveAttribute('aria-pressed', 'true');

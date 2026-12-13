@@ -131,10 +131,13 @@ export default function App() {
    * CHECKOUT と SETUP のあいだを移るときは、別の場面として入力をやり直す（従来どおり）。
    * 同じ CHECKOUT / SETUP を選び直したときは何もしない。
    * 移った画面は履歴に積むので、「戻る」で前の画面へ戻れる。
+   * ほかのアプリに埋め込まれているとき（League Order のアレンジ練習など）は積まない。
+   * タブの履歴は親と共有なので、積むと親の「戻る」が見えない iframe の中で消費される。
    */
   const pushTab = useCallback((next: Tab) => {
     if (window.location.hash !== hashOf(next)) {
-      window.history.pushState({ tab: next }, '', hashOf(next));
+      if (window.self === window.top) window.history.pushState({ tab: next }, '', hashOf(next));
+      else window.history.replaceState({ tab: next }, '', hashOf(next));
     }
   }, []);
 

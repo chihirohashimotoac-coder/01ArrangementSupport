@@ -7,7 +7,7 @@ League Order（以下 LO）は 01AS の公開版を iframe で読み込んで使
 
 | 連携 | 01AS 側 | LO 側 |
 | --- | --- | --- |
-| Phase 1: アレンジ練習 | アプリ本体（`index.html`）。連携のための変更はない | 「アレンジ練習」画面が iframe で開く |
+| Phase 1: アレンジ練習 | アプリ本体（`index.html`）。埋め込まれているとき（`window.self !== window.top`）は画面の切り替えを履歴に積まない（`replaceState`）。タブの履歴は親と共有なので、積むと親の「戻る」が見えない iframe の中で消費されるため | 「アレンジ練習」画面が iframe で開く。「戻る」で開く前の LO の画面へ戻る |
 | Phase 2/3: 試合履歴の評価 | 連携エンジン `engine.html`（画面なし） | 試合の Leg 履歴を開いたときだけ、隠れた iframe で読み込む |
 
 ---
