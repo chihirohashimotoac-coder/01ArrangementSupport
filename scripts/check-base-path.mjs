@@ -35,9 +35,9 @@ execFileSync(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), 
 execFileSync('node', ['scripts/copy-spa-fallback.mjs', outDir], { cwd: root, stdio: 'inherit' });
 
 try {
-  // index.html と、GitHub Pages の SPA フォールバックである 404.html の両方を見る。
+  // index.html と、GitHub Pages の SPA フォールバックである 404.html、連携エンジンの engine.html を見る。
   // 404.html は深いパスで配信されるため、base を含まない参照があると壊れる。
-  for (const page of ['index.html', '404.html']) {
+  for (const page of ['index.html', '404.html', 'engine.html']) {
     const file = join(outDir, page);
     check(existsSync(file), `${page} が出力されていません。`);
     if (!existsSync(file)) continue;
@@ -58,7 +58,8 @@ try {
       html.includes(`${base}manifest.webmanifest`),
       `${page} の manifest link が base を含みません。`,
     );
-    check(html.includes('<div id="root">'), `${page} にアプリのマウント先がありません。`);
+    // engine.html は画面を持たない（連携エンジンの窓口だけ）。
+    if (page !== 'engine.html') check(html.includes('<div id="root">'), `${page} にアプリのマウント先がありません。`);
 
     // アプリの起動に必要な JS が実際に出力されているか。
     const scripts = refs.filter((ref) => ref.startsWith(base) && ref.endsWith('.js'));

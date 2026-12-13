@@ -9,8 +9,35 @@ import { VitePWA } from 'vite-plugin-pwa';
  */
 const base = process.env.VITE_BASE_PATH ?? '/';
 
+/**
+ * 連携エンジン（engine.html）へ評価を要求してよい親ウィンドウのオリジン（docs/INTEGRATION.md）。
+ * 本番の League Order（GitHub Pages）は常に許可し、ローカルの連携確認などで足したいオリジンは
+ * `OAS_EMBED_PARENT_ORIGINS`（カンマ区切り、オリジンそのものだけ）で渡す。ワイルドカードは受け付けない。
+ */
+const PRODUCTION_PARENT_ORIGIN = 'https://chihirohashimotoac-coder.github.io';
+const extraParentOrigins = (process.env.OAS_EMBED_PARENT_ORIGINS ?? '')
+  .split(',')
+  .map((value) => value.trim())
+  .filter(Boolean);
+for (const origin of extraParentOrigins) {
+  if (URL.canParse(origin) && new URL(origin).origin === origin) continue;
+  throw new Error(`OAS_EMBED_PARENT_ORIGINS にオリジンでない値があります: ${origin}`);
+}
+const parentOrigins = [...new Set([PRODUCTION_PARENT_ORIGIN, ...extraParentOrigins])];
+/** 評価結果に添える commit SHA（GitHub Actions / Vercel のビルドで入る）。 */
+const commit = process.env.GITHUB_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA ?? 'dev';
+
 export default defineConfig({
   base,
+  define: {
+    __OAS_EMBED_PARENT_ORIGINS__: JSON.stringify(parentOrigins),
+    __OAS_COMMIT__: JSON.stringify(commit),
+  },
+  build: {
+    rollupOptions: {
+      input: { main: 'index.html', engine: 'engine.html' },
+    },
+  },
   plugins: [
     react(),
     VitePWA({
@@ -76,6 +103,8 @@ export default defineConfig({
         clientsClaim: true,
         skipWaiting: false,
         navigateFallback: 'index.html',
+        // engine.html は precache から自分自身を返す。アプリ本体（index.html）に差し替えない。
+        navigateFallbackDenylist: [/\/engine\.html$/],
       },
       devOptions: {
         enabled: false,

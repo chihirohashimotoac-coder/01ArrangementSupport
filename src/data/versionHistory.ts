@@ -25,6 +25,18 @@ export interface VersionHistoryEntry {
 /** 新しい順。先頭が現在の版。 */
 export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
   {
+    label: 'v1.8.0 League Order との連携（アレンジ練習・試合履歴の評価）',
+    date: '2026-12-13',
+    summary:
+      'League Order の画面の中からこのアプリを開けるようにし、League Order の試合履歴へ「残した数字」の評価を返す連携エンジンを追加しました。CHECKOUT / SETUP / NEXT VISIT / TRAINING / SIMULATION の推奨・採点・計算は変更していません。',
+    changes: [
+      'League Order の「アレンジ練習」からこのアプリをそのまま使えます。単体のアプリもこれまでどおり使えます。',
+      'League Order の試合履歴に、各ラウンドの残した数字（テンパイ・ボギー・残りの質）とラウンド開始時の推奨アレンジを、このアプリのエンジンで計算して表示します。',
+      '試合記録には狙いが無いため、評価は「残した数字」と「結果」だけです。SIMULATION の振り返りのような判断の採点はしません。',
+    ],
+    current: true,
+  },
+  {
     label: 'v1.7.0 「戻る」と途中保存、実戦入力と TRAINING を 1 画面で',
     date: '2026-11-01',
     summary:
@@ -39,7 +51,6 @@ export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
       'SIMULATION の暗算で 3 回間違えたら答えを見られます（計算ミスの記録は残ります）。TRAINING / SIMULATION の進行中に更新するときは確認を出します。',
       '参考資料・バージョン履歴の先頭に 3 行の要約を置き、開発者向けの記録はたたみました。',
     ],
-    current: true,
   },
   {
     label: 'v1.6.0 メニュー・パンくず・例題カルーセルと動きで、迷わず速く使える画面へ',

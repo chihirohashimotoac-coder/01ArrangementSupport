@@ -18,7 +18,7 @@ import type {
 } from '../domain/reasonCodes';
 import type { LeaveProfileKind } from '../engine/simulation/leaveProfile';
 
-const PRACTICAL_LEAVE_VALUE_JA: Record<LeaveProfileKind, string> = {
+export const PRACTICAL_LEAVE_VALUE_JA: Readonly<Record<LeaveProfileKind, string>> = {
   DIRECT_DOUBLE: '次の1本目からダブルを狙える',
   AIM_AREA: 'シングル1本でダブルを残せる',
   SINGLE_TO_DOUBLE: 'シングル1本でダブルを残せる',
