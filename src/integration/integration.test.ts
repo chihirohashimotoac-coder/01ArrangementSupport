@@ -175,6 +175,18 @@ describe('startEngineHost（オリジン・送信元の検証）', () => {
     expect(first[1]).toBe('https://allowed.example');
     expect(first[0]).toMatchObject({ type: 'result', requestId: 'q1', engine, rounds: [{ id: 'r' }] });
     expect(second[0]).toBe(first[0]);
+    // 同じ requestId でもラウンドが違えば（訂正された記録）、前の答えを使わない。
+    send(request([round(301, 100)]));
+    expect(parent.postMessage.mock.calls[2][0]).not.toBe(first[0]);
+    expect(parent.postMessage.mock.calls[2][0]).toMatchObject({ rounds: [{ id: 'r', outcome: { left: 201 } }] });
+  });
+
+  it('未知の type・版の値をエラー文にそのまま返さない', () => {
+    const { parent, send } = setup();
+    parent.postMessage.mockClear();
+    send({ protocol: 'oas-engine', version: 1, type: 'x'.repeat(100_000), requestId: 'q' });
+    send(request([], { version: 'v'.repeat(100_000) }));
+    for (const [message] of parent.postMessage.mock.calls) expect(JSON.stringify(message).length).toBeLessThan(2000);
   });
 
   it('不正なメッセージにはエラー応答（対応版つき）', () => {

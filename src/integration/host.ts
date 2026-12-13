@@ -39,7 +39,8 @@ export function startEngineHost(options: EngineHostOptions): () => void {
 
   const base = { protocol: PROTOCOL, version: PROTOCOL_VERSION } as const;
   const ready = { ...base, type: 'ready', engine, supportedVersions: SUPPORTED_PROTOCOL_VERSIONS };
-  const answered = new Map<string, unknown>();
+  /** 答えた要求: 同じ requestId でも、ラウンドが同じときだけ前の答えを返す。 */
+  const answered = new Map<string, { rounds: string; response: unknown }>();
   const errorOf = (requestId: string | null, code: ErrorCode, message: string) => ({
     ...base,
     type: 'error',
@@ -64,13 +65,19 @@ export function startEngineHost(options: EngineHostOptions): () => void {
         reply(errorOf(incoming.requestId, incoming.code, incoming.message));
         return;
       case 'standard-routes':
-        reply({ ...base, type: 'standard-routes', requestId: incoming.requestId, engine, table: buildStandardRouteTable() });
+        try {
+          reply({ ...base, type: 'standard-routes', requestId: incoming.requestId, engine, table: buildStandardRouteTable() });
+        } catch (error) {
+          console.error('連携エンジンの基準ルート表の作成に失敗しました', error);
+          reply(errorOf(incoming.requestId, 'INTERNAL', '基準ルート表を作れませんでした。'));
+        }
         return;
       case 'evaluate': {
         const { request } = incoming;
+        const rounds = JSON.stringify(request.rounds);
         const previous = answered.get(request.requestId);
-        if (previous) {
-          reply(previous);
+        if (previous?.rounds === rounds) {
+          reply(previous.response);
           return;
         }
         let response: unknown;
@@ -82,7 +89,7 @@ export function startEngineHost(options: EngineHostOptions): () => void {
           return;
         }
         if (answered.size >= ANSWERED_LIMIT) answered.delete(answered.keys().next().value as string);
-        answered.set(request.requestId, response);
+        answered.set(request.requestId, { rounds, response });
         reply(response);
         return;
       }

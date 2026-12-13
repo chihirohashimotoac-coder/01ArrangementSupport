@@ -223,6 +223,8 @@ function startOf(left: number): { start: RoundStart; suggestion: Suggestion | nu
 
 type Body = Omit<RoundResultV1, 'id'>;
 const cache = new Map<string, Body>();
+/** 同じ記録の評価を使い回す件数の上限（超えたら古いものから捨てる）。 */
+const CACHE_LIMIT = 5000;
 
 function evaluateBody(round: RoundInputV1): Body {
   const empty = { outcome: null, alternatives: [], improvementJa: null } as const;
@@ -260,6 +262,7 @@ export function evaluateRound(round: RoundInputV1): RoundResultV1 {
   let body = cache.get(key);
   if (!body) {
     body = evaluateBody(round);
+    if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value as string);
     cache.set(key, body);
   }
   return { id: round.id, ...body };

@@ -104,14 +104,14 @@ export function parseIncoming(data: unknown): Incoming {
   const requestId = isId(data.requestId) ? data.requestId : null;
   if (data.type === 'ping') return { kind: 'ping' };
   if (data.type !== 'evaluate-rounds' && data.type !== 'standard-routes') {
-    return invalid(requestId, `未知の type です: ${String(data.type)}`);
+    return invalid(requestId, '未知の type です。');
   }
   if (!SUPPORTED_PROTOCOL_VERSIONS.includes(data.version as number)) {
     return {
       kind: 'error',
       requestId,
       code: 'UNSUPPORTED_VERSION',
-      message: `プロトコル v${String(data.version)} には対応していません（対応: v${SUPPORTED_PROTOCOL_VERSIONS.join(', v')}）。`,
+      message: `このプロトコルの版には対応していません（対応: v${SUPPORTED_PROTOCOL_VERSIONS.join(', v')}）。`,
     };
   }
   if (requestId === null) return invalid(null, 'requestId がありません。');
