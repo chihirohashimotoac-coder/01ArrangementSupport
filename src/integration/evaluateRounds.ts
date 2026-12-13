@@ -32,6 +32,7 @@ import { nextVisitLeaveProfileOf, type LeaveProfileKind } from '../engine/simula
 import { PRACTICAL_LEAVE_VALUE_JA, renderSetupReason, type ReasonContext } from '../data/explanations';
 import { routeGradeLabelJa } from '../data/gradeLabels';
 import { ROUND_NOTE_JA, tenpaiReachableNoteJa } from '../data/integrationTexts';
+import { LEAVE_TIER_LABEL } from '../data/leaveTierLabels';
 import type { RoundInputV1 } from './protocol';
 
 export type NotEvaluatedReason = keyof typeof ROUND_NOTE_JA;
@@ -69,6 +70,8 @@ export interface RoundOutcome {
   readonly tenpai: boolean | null;
   readonly bogey: boolean;
   readonly tier: LeaveTier | null;
+  /** 残りの質の短いラベル（TRAINING の結果画面と同じ）。 */
+  readonly tierJa: string | null;
   readonly profile: LeaveProfileKind | null;
   readonly profileJa: string | null;
   /** 残りの基準ルート（画面表記）。 */
@@ -80,6 +83,7 @@ export interface Alternative {
   readonly routeText: string;
   readonly leave: number;
   readonly tier: LeaveTier;
+  readonly tierJa: string;
   readonly tenpai: boolean;
   readonly gradeLabel: string;
 }
@@ -134,7 +138,7 @@ const LEAVE_CONTEXT: Omit<ReasonContext, 'remaining' | 'missRecoveryText' | 'dou
 
 function outcomeOf(round: RoundInputV1): RoundOutcome {
   if (round.finished) {
-    return { finished: true, left: 0, tenpai: null, bogey: false, tier: null, profile: null, profileJa: null, standardRoute: null, reasons: [] };
+    return { finished: true, left: 0, tenpai: null, bogey: false, tier: null, tierJa: null, profile: null, profileJa: null, standardRoute: null, reasons: [] };
   }
   const evaluation = evaluateLeave(round.left);
   const profile = round.left <= MAX_CHECKOUT ? nextVisitLeaveProfileOf(round.left).kind : null;
@@ -150,6 +154,7 @@ function outcomeOf(round: RoundInputV1): RoundOutcome {
     tenpai: evaluation.checkoutable,
     bogey: evaluation.isBogey,
     tier: leaveTierOf(round.left),
+    tierJa: LEAVE_TIER_LABEL[leaveTierOf(round.left)],
     profile,
     profileJa: profile === null ? null : PRACTICAL_LEAVE_VALUE_JA[profile],
     standardRoute: evaluation.standardRouteText,
@@ -189,6 +194,7 @@ function alternativesOf(suggestion: Suggestion): Alternative[] {
       routeText: route.routeText,
       leave: route.leave,
       tier: route.leaveTier,
+      tierJa: LEAVE_TIER_LABEL[route.leaveTier],
       tenpai: isCheckoutable(route.leave, DARTS_PER_VISIT),
       gradeLabel: routeGradeLabelJa(route.grade, false, suggestion.mode === 'setup' && out.length === 0),
     });

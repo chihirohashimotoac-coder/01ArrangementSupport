@@ -83,8 +83,8 @@ League Order（以下 LO）は 01AS の公開版を iframe で読み込んで使
 | `status` | `evaluated` / `not-evaluated` |
 | `reason` | 評価しない理由: `INCONSISTENT`（記録がルール上ありえない）、`ZERO_SCORE`（0 点。BUST と無得点を区別できない）、`OUT_OF_RANGE`（351 以上から） |
 | `start` | 開始の残り・帯（`checkout` / `bogey` / `setup` / `above-range`）・チェックアウト機会・最少本数・アプリの第 1 案 |
-| `outcome` | 上がったか・残り・テンパイ・ボギー・残りの段階・次のビジットの要求・基準ルート・理由（日本語） |
-| `alternatives` | 3 本で届いた残し方（Bogey と SETUP 帯からの開始だけ） |
+| `outcome` | 上がったか・残り・テンパイ・ボギー・残りの段階（`tier` と、TRAINING の結果画面と同じ短いラベル `tierJa`）・次のビジットの要求・基準ルート・理由（日本語） |
+| `alternatives` | 3 本で届いた残し方（Bogey と SETUP 帯からの開始だけ。`tierJa` 付き） |
 | `improvementJa` | テンパイを作る得点が届いたのにテンパイ以外が残ったときの注記 |
 
 `StandardRouteTableV1`（型は `standardRouteTable.ts`）: `three`＝残り 3 本の 2〜170 の基準ルート（Bogey は無い）と、
