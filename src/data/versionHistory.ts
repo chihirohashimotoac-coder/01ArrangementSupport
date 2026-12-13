@@ -34,6 +34,7 @@ export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
       'League Order の試合履歴に、各ラウンドの残した数字（テンパイ・ボギー・残りの質）とラウンド開始時の推奨アレンジを、このアプリのエンジンで計算して表示します。',
       '試合記録には狙いが無いため、評価は「残した数字」と「結果」だけです。SIMULATION の振り返りのような判断の採点はしません。',
       'このアプリを更新すると、League Order を更新しなくても、League Order の評価が次から新しい版で行われます（公開中の版を engine-version.json で知らせます）。練習中の TRAINING・SIMULATION が更新のために再読み込みされることはありません。',
+      'League Order とのやり取りは、許可した League Order の画面とだけ、決まった形式のメッセージで行います。それ以外の相手からの依頼には応えません。',
     ],
     current: true,
   },
