@@ -6,8 +6,10 @@
  * - 起動したら、許可した各オリジンへ `ready` を送る。postMessage は宛先オリジンが
  *   親の実際のオリジンと一致したときだけ届くので、届くのは親が許可リストに居るときだけ。
  * - 同じ requestId の再送には、計算し直さず前回の応答を返す。
+ * - `standard-routes` には基準ルート表（`standardRouteTable.ts`）を返す。
  */
 import { evaluateRounds } from './evaluateRounds';
+import { buildStandardRouteTable } from './standardRouteTable';
 import {
   PROTOCOL,
   PROTOCOL_VERSION,
@@ -60,6 +62,9 @@ export function startEngineHost(options: EngineHostOptions): () => void {
         return;
       case 'error':
         reply(errorOf(incoming.requestId, incoming.code, incoming.message));
+        return;
+      case 'standard-routes':
+        reply({ ...base, type: 'standard-routes', requestId: incoming.requestId, engine, table: buildStandardRouteTable() });
         return;
       case 'evaluate': {
         const { request } = incoming;

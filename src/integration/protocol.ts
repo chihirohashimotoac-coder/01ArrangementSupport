@@ -68,6 +68,8 @@ export type Incoming =
   | { readonly kind: 'ignore' }
   | { readonly kind: 'ping' }
   | { readonly kind: 'evaluate'; readonly request: EvaluateRequestV1 }
+  /** 基準ルート表（観戦画面のアガリ候補）の要求。 */
+  | { readonly kind: 'standard-routes'; readonly requestId: string }
   | {
       readonly kind: 'error';
       readonly requestId: string | null;
@@ -101,7 +103,9 @@ export function parseIncoming(data: unknown): Incoming {
   if (!isRec(data) || data.protocol !== PROTOCOL) return { kind: 'ignore' };
   const requestId = isId(data.requestId) ? data.requestId : null;
   if (data.type === 'ping') return { kind: 'ping' };
-  if (data.type !== 'evaluate-rounds') return invalid(requestId, `未知の type です: ${String(data.type)}`);
+  if (data.type !== 'evaluate-rounds' && data.type !== 'standard-routes') {
+    return invalid(requestId, `未知の type です: ${String(data.type)}`);
+  }
   if (!SUPPORTED_PROTOCOL_VERSIONS.includes(data.version as number)) {
     return {
       kind: 'error',
@@ -111,6 +115,7 @@ export function parseIncoming(data: unknown): Incoming {
     };
   }
   if (requestId === null) return invalid(null, 'requestId がありません。');
+  if (data.type === 'standard-routes') return { kind: 'standard-routes', requestId };
   const rules = data.rules;
   if (!isRec(rules) || rules.out !== 'double' || rules.bull !== 'separate') {
     return {

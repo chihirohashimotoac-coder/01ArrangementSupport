@@ -184,3 +184,26 @@ describe('startEngineHost（オリジン・送信元の検証）', () => {
     expect(parent.postMessage.mock.calls[0][0]).toMatchObject({ type: 'error', code: 'UNSUPPORTED_VERSION', supportedVersions: [1] });
   });
 });
+
+describe('standard-routes（観戦画面のアガリ候補）', () => {
+  it('基準ルートは getStandardRoute と同じ。Bogey は無い。2 つ目は推奨度 S・A だけ', async () => {
+    const { buildStandardRouteTable } = await import('./standardRouteTable');
+    const { getStandardRoute } = await import('../data/standardCheckoutRoutes');
+    const table = buildStandardRouteTable();
+    expect(table.three[121].route).toEqual(getStandardRoute(121)?.darts.map((d) => d.id));
+    expect(table.three[159]).toBeUndefined();
+    expect(table.three[121].second).toEqual({ route: ['T11', 'T16', 'D20'], grade: 'S' });
+    expect(table.three[100].second).toBeNull(); // 2 位は D-BULL → D-BULL（B）
+    expect(table.three[32].second).toBeNull(); // 2 位は D8 → D8（C）
+    const grades = Object.values(table.three).flatMap((entry) => (entry.second ? [entry.second.grade] : []));
+    expect(grades.every((grade) => grade === 'S' || grade === 'A')).toBe(true);
+    for (const entry of Object.values(table.three)) expect(entry.second?.route).not.toEqual(entry.route);
+    // 残り 2 本で変わるのは 51〜70 の導出規則 v2 だけ
+    expect(Object.keys(table.two).map(Number).every((left) => left >= 51 && left <= 70)).toBe(true);
+  });
+
+  it('要求には表を返す', () => {
+    expect(parseIncoming({ protocol: PROTOCOL, version: 1, type: 'standard-routes', requestId: 's1' })).toEqual({ kind: 'standard-routes', requestId: 's1' });
+    expect(parseIncoming({ protocol: PROTOCOL, version: 2, type: 'standard-routes', requestId: 's1' })).toMatchObject({ code: 'UNSUPPORTED_VERSION' });
+  });
+});

@@ -50,6 +50,9 @@ League Order（以下 LO）は 01AS の公開版を iframe で読み込んで使
 // 準備完了の問い合わせ（エンジンは ready を返す）
 { "protocol": "oas-engine", "version": 1, "type": "ping" }
 
+// 基準ルート表の要求（観戦画面のアガリ候補。エンジンは standard-routes を返す）
+{ "protocol": "oas-engine", "version": 1, "type": "standard-routes", "requestId": "…" }
+
 // 評価の要求
 {
   "protocol": "oas-engine", "version": 1, "type": "evaluate-rounds",
@@ -69,6 +72,7 @@ League Order（以下 LO）は 01AS の公開版を iframe で読み込んで使
 ```jsonc
 { "type": "ready",  "engine": { "name": "01ArrangementSupport", "appVersion": "v1.8.0", "commit": "<sha>", "protocolVersion": 1 }, "supportedVersions": [1] }
 { "type": "result", "requestId": "…", "engine": { … }, "rounds": [ RoundResultV1, … ] }
+{ "type": "standard-routes", "requestId": "…", "engine": { … }, "table": StandardRouteTableV1 }
 { "type": "error",  "requestId": "…" | null, "code": "INVALID_MESSAGE" | "UNSUPPORTED_VERSION" | "UNSUPPORTED_RULES" | "TOO_MANY_ROUNDS" | "INTERNAL", "message": "…", "supportedVersions": [1] }
 ```
 
@@ -82,6 +86,10 @@ League Order（以下 LO）は 01AS の公開版を iframe で読み込んで使
 | `outcome` | 上がったか・残り・テンパイ・ボギー・残りの段階・次のビジットの要求・基準ルート・理由（日本語） |
 | `alternatives` | 3 本で届いた残し方（Bogey と SETUP 帯からの開始だけ） |
 | `improvementJa` | テンパイを作る得点が届いたのにテンパイ以外が残ったときの注記 |
+
+`StandardRouteTableV1`（型は `standardRouteTable.ts`）: `three`＝残り 3 本の 2〜170 の基準ルート（Bogey は無い）と、
+CHECKOUT ランキングで基準ルートの次の案 `second`（推奨度 S・A のときだけ）。`two`＝残り 2 本で基準ルートが変わる 51〜70。
+LO の同梱の表（`scripts/import-standard-routes.ts`）も同じ関数で作るため、表を作る規則は 01AS にだけある。
 
 ### 記録の検証（`INCONSISTENT`）
 
