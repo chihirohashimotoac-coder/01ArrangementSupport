@@ -96,6 +96,22 @@ LO の同梱の表（`scripts/import-standard-routes.ts`）も同じ関数で作
 次のどれかに当たるラウンドは評価しません: 開始が 2 未満 / 3 本で取れない得点（163・166・169・172・173・175・176・178・179、181 以上）/
 `start - scored ≠ left` / 上がりなのに残りが 0 でない、またはその本数で上がれない残りから / 上がり以外で 3 本未満、または残りが 0・1。
 
+### 応答の不変条件（v1 の契約）
+
+`RoundResultV1` は、項目どうしで次を必ず満たします（`integration.test.ts` の契約テストで開始点 2〜360 を検査）。
+LO はこれと、送ったラウンドとの対応（同じ開始・残り・上がり）だけを確かめ、破れた応答は「応答を読めません」として表示しません。
+戦術（どのルートが良いか）を LO が計算し直すことはしません。
+
+| 対象 | 条件 |
+| --- | --- |
+| `INCONSISTENT` | `start`・`outcome` は `null` |
+| `start` | `left` は送った開始と同じ。`phase === 'checkout'` ⇔ `checkoutChance`。`phase === 'above-range'` ⇔ `left > 350` ⇔ `reason === 'OUT_OF_RANGE'`（このとき `recommended` は `null`、それ以外は第 1 案がある） |
+| `start.recommended` | `kind === 'checkout'` ⇔ `phase === 'checkout'`。`checkout` は `leave` が `null`、それ以外は `2 ≤ leave < start.left` |
+| `alternatives` | 3 件以下、`leave` は重複なし・`2 ≤ leave < start.left`。`checkout` 帯では空で、`improvementJa` も `null` |
+| `not-evaluated` | `outcome` は `null`、`alternatives` は空、`improvementJa` は `null`。`ZERO_SCORE` は 0 点で上がりでないラウンドだけ |
+| 上がり（`outcome.finished`） | `left` 0、`tenpai`・`tierJa`・`profileJa`・`standardRoute` は `null`、`bogey` は偽、`reasons`・`alternatives` は空、`improvementJa` は `null`、`start.phase` は `checkout` |
+| 上がり以外 | `left ≥ 2`、`tenpai` は真偽値、テンパイとボギーは同時に真にならない、テンパイなら `improvementJa` は `null` |
+
 ---
 
 ## 3. セキュリティ
@@ -136,14 +152,28 @@ LO の同梱の表（`scripts/import-standard-routes.ts`）も同じ関数で作
 
 ## 6. Service Worker と更新のタイミング
 
-01AS の Service Worker は `registerType: 'prompt'`（更新は利用者が「更新」を押したときだけ）です。
+**01AS だけをデプロイすれば、LO を再ビルド・再デプロイしなくても LO の評価は新しいエンジンに切り替わる。**
+アプリ本体の更新の仕方（`registerType: 'prompt'`・`skipWaiting: false`、利用者が「更新」を押したときだけ）は変えない。
+進行中の TRAINING・SIMULATION を更新のために止めたり、読み込み直したりはしない。
 
-- `engine.html` は precache から返す（`navigateFallbackDenylist` でアプリ本体へ差し替えない）。
-- **この版より前の Service Worker が入っている端末**では、新しい Service Worker が有効になるまで、
+| 仕組み | 内容 |
+| --- | --- |
+| `engine-version.json` | ビルドごとに出力する公開中の版（`protocol`・`appVersion`・`commit`・`supportedVersions`）。precache しない（`globPatterns` に json は入らない） |
+| LO の版確認 | 評価・表の要求の前に `fetch(engine-version.json, { cache: 'no-cache' })` で読み直す（1 分以内は再利用）。`no-cache` は GitHub Pages の `max-age=600` を待たずにサーバーへ再検証する |
+| `engine.html?v=<commit>` | LO は公開中の commit を付けて読み込む。HTTP キャッシュの古いページは使われない |
+| `engine.html` の SW ルート | precache から外し、ネットワーク優先（`oas-engine`、HTTP キャッシュも再検証、5 秒で諦めて最後に取れた 1 件）。`navigateFallbackDenylist` はクエリ付きでもアプリ本体に差し替えない |
+| ハッシュ付きの JS・CSS | 新しい `engine.html` が読むファイルは、まだ待機中の新しい SW の precache には無い。ネットワークから取り、`oas-engine-assets`（60 件・90 日）に保存してオフラインでも動かす |
+| 旧エンジンの入れ替え | 読み込み済みのエンジンが公開中と違う commit 向けなら、次の要求から新しいエンジンを使う。処理中の要求は古いエンジンで最後まで答え、その後に閉じる（1 回の評価で版は混ざらない） |
+| 結果の表示 | 評価には `engine.appVersion` / `engine.commit` を表示する。版を確認できなかった（オフラインなど）ときは「最新版か確認できません」と明示する |
+
+- 応答は `requestId` ごとに、それを処理したエンジン自身の情報（`engine`）を必ず含む。LO は読み込んだエンジンと一致しない応答を受け付けない。
+- 公開中の版が protocol v1 に対応しない（`supportedVersions` に 1 が無い）ときは、エンジンを読み込まずに「対応していません」と表示する。
+- **この仕組みより前の Service Worker が入っている端末**では、新しい Service Worker が有効になるまで、
   `engine.html` の要求に古い `index.html`（アプリ本体）が返り、LO の評価は「準備できません」（タイムアウト）になる。
   01AS を開いて「更新」を押すか、01AS のタブをすべて閉じて開き直すと解消する。LO はこの案内を表示する。
-- 以後の 01AS の更新も、利用者が 01AS の更新を適用した時点で LO の評価に反映される。
-  評価には `engine.appVersion` / `engine.commit` が付き、LO の画面で使ったエンジンの版を確認できる。
+  現在の本番（main）はまだ `engine.html` を持たないため、この状態は最初の 1 回だけ起こりうる。
+- LO の観戦画面の「アガリ候補」の表（`standard-routes`）は、端末ごとに 1 日 1 回だけ取得する（承認済みの方針）。
+  その日のうちの 01AS の更新は、翌日の取得で反映される。
 
 ---
 
