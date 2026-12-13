@@ -26,7 +26,7 @@ export interface VersionHistoryEntry {
 export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
   {
     label: 'v1.8.0 League Order との連携（アレンジ練習・試合履歴の評価）',
-    date: '2026-12-13',
+    date: '2026-12-14',
     summary:
       'League Order の画面の中からこのアプリを開けるようにし、League Order の試合履歴へ「残した数字」の評価を返す連携エンジンを追加しました。CHECKOUT / SETUP / NEXT VISIT / TRAINING / SIMULATION の推奨・採点・計算は変更していません。',
     changes: [
