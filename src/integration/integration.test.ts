@@ -139,6 +139,61 @@ describe('evaluateRound（既存エンジンとの一致）', () => {
   });
 });
 
+describe('evaluateRound（応答の不変条件：docs/INTEGRATION.md）', () => {
+  it('開始点 2〜360 のどの記録でも、状態ごとの不変条件を満たす', () => {
+    const violations: string[] = [];
+    const scores = [0, 3, 26, 41, 57, 60, 81, 100, 140, 180];
+    for (let start = 2; start <= 360; start++) {
+      const records: RoundInputV1[] = scores
+        .filter((scored) => scored <= start)
+        .map((scored) => ({ id: 'x', start, scored, left: start - scored, darts: 3, finished: false }));
+      records.push({ id: 'x', start, scored: start, left: 0, darts: 3, finished: true });
+      for (const round of records) {
+        const r = evaluateRound(round);
+        const at = `${round.start}/${round.scored}/${round.finished}`;
+        const { start: s, outcome: o, alternatives: alts } = r;
+        if (r.reason === 'INCONSISTENT') {
+          if (s !== null || o !== null) violations.push(`${at}: INCONSISTENT に start/outcome`);
+          continue;
+        }
+        if (!s) {
+          violations.push(`${at}: start がない`);
+          continue;
+        }
+        if (s.left !== round.start) violations.push(`${at}: start.left`);
+        if ((s.phase === 'checkout') !== s.checkoutChance) violations.push(`${at}: checkoutChance`);
+        if ((s.phase === 'above-range') !== (s.left > 350)) violations.push(`${at}: above-range`);
+        if ((s.phase === 'above-range') !== (r.reason === 'OUT_OF_RANGE')) violations.push(`${at}: OUT_OF_RANGE`);
+        const rec = s.recommended;
+        if (s.phase === 'above-range' ? rec !== null : rec === null) violations.push(`${at}: recommended の有無`);
+        if (rec && (rec.kind === 'checkout') !== (s.phase === 'checkout')) violations.push(`${at}: recommended.kind`);
+        if (rec && (rec.kind === 'checkout' ? rec.leave !== null : rec.leave === null || rec.leave < 2 || rec.leave >= s.left)) violations.push(`${at}: recommended.leave`);
+        if (alts.length > 3 || new Set(alts.map((a) => a.leave)).size !== alts.length) violations.push(`${at}: alternatives の件数・重複`);
+        if (alts.some((a) => a.leave < 2 || a.leave >= s.left)) violations.push(`${at}: alternatives.leave`);
+        if (s.phase === 'checkout' && (alts.length > 0 || r.improvementJa !== null)) violations.push(`${at}: checkout に代替案`);
+        if (r.status === 'not-evaluated') {
+          if (o !== null || alts.length > 0 || r.improvementJa !== null) violations.push(`${at}: not-evaluated に評価`);
+          if (r.reason === 'ZERO_SCORE' && (round.scored !== 0 || round.finished)) violations.push(`${at}: ZERO_SCORE`);
+          continue;
+        }
+        if (!o || r.reason !== null) {
+          violations.push(`${at}: evaluated の形`);
+          continue;
+        }
+        if (o.finished !== round.finished || o.left !== round.left) violations.push(`${at}: outcome が入力と違う`);
+        if (o.finished) {
+          const quiet = o.tenpai === null && !o.bogey && o.tierJa === null && o.profileJa === null && o.standardRoute === null && o.reasons.length === 0;
+          if (!quiet || alts.length > 0 || r.improvementJa !== null || s.phase !== 'checkout') violations.push(`${at}: 上がりの outcome`);
+        } else if (o.left < 2 || o.tenpai === null || (o.tenpai && (o.bogey || r.improvementJa !== null))) {
+          violations.push(`${at}: 未上がりの outcome`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+    // 開始点ごとに推奨を計算するため数秒かかる（既定の 5 秒に近いので明示する）。
+  }, 20_000);
+});
+
 describe('startEngineHost（オリジン・送信元の検証）', () => {
   const engine = { name: '01ArrangementSupport', appVersion: 'v0', commit: 'test', protocolVersion: 1 } as const;
   const setup = () => {
