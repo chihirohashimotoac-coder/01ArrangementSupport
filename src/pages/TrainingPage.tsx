@@ -23,8 +23,8 @@ import { generateQuestions, recentTailOf } from '../engine/training/sampling';
 import { gradeAnswer, type GradeResult } from '../engine/training/grade';
 import { buildFeedback, type TrainingFeedback } from '../engine/training/feedback';
 import { analyzeAimArea } from '../engine/aimArea/aimArea';
-import type { LeaveTier } from '../engine/setup/leaveQuality';
 import { trainingCategoryLabel } from '../data/trainingCategoryLabels';
+import { LEAVE_TIER_LABEL } from '../data/leaveTierLabels';
 import {
   appendRecord,
   clearHistory,
@@ -48,15 +48,6 @@ const MODE_LABEL: Record<TrainingMode, string> = {
   setup: 'SETUP',
   recovery: 'RECOVERY',
   mixed: 'MIXED',
-};
-
-/** 残り点の質を、結果画面に出す短いラベルへ変換する。 */
-const LEAVE_TIER_LABEL: Record<LeaveTier, string> = {
-  premium: 'テンパイ（狙って作りたい残り）',
-  good: 'テンパイ（2 本でも上がれる）',
-  playable: 'テンパイ',
-  bogey: 'ノーテン',
-  'out-of-range': '170 超え・次のラウンドでは上がれない',
 };
 
 const COUNT_OPTIONS: ReadonlyArray<{ label: string; value: number | null }> = [

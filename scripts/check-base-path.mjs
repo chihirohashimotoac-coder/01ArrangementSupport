@@ -35,9 +35,9 @@ execFileSync(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), 
 execFileSync('node', ['scripts/copy-spa-fallback.mjs', outDir], { cwd: root, stdio: 'inherit' });
 
 try {
-  // index.html と、GitHub Pages の SPA フォールバックである 404.html の両方を見る。
+  // index.html と、GitHub Pages の SPA フォールバックである 404.html、連携エンジンの engine.html を見る。
   // 404.html は深いパスで配信されるため、base を含まない参照があると壊れる。
-  for (const page of ['index.html', '404.html']) {
+  for (const page of ['index.html', '404.html', 'engine.html']) {
     const file = join(outDir, page);
     check(existsSync(file), `${page} が出力されていません。`);
     if (!existsSync(file)) continue;
@@ -58,7 +58,8 @@ try {
       html.includes(`${base}manifest.webmanifest`),
       `${page} の manifest link が base を含みません。`,
     );
-    check(html.includes('<div id="root">'), `${page} にアプリのマウント先がありません。`);
+    // engine.html は画面を持たない（連携エンジンの窓口だけ）。
+    if (page !== 'engine.html') check(html.includes('<div id="root">'), `${page} にアプリのマウント先がありません。`);
 
     // アプリの起動に必要な JS が実際に出力されているか。
     const scripts = refs.filter((ref) => ref.startsWith(base) && ref.endsWith('.js'));
@@ -87,6 +88,16 @@ try {
     }
   }
 
+  const versionFile = join(outDir, 'engine-version.json');
+  check(existsSync(versionFile), 'engine-version.json が出力されていません。');
+  if (existsSync(versionFile)) {
+    const version = JSON.parse(readFileSync(versionFile, 'utf8'));
+    check(
+      typeof version.commit === 'string' && typeof version.appVersion === 'string' && Array.isArray(version.supportedVersions),
+      `engine-version.json の形が正しくありません: ${JSON.stringify(version)}`,
+    );
+  }
+
   const sw = join(outDir, 'sw.js');
   check(existsSync(sw), 'sw.js が出力されていません。');
   if (existsSync(sw)) {
@@ -96,6 +107,9 @@ try {
     const entries = [...swSource.matchAll(/url:"([^"]+)"/g)].map((m) => m[1]);
     check(entries.length > 0, 'sw.js に precache のエントリがありません。');
     check(entries.includes('index.html'), 'sw.js が index.html を precache していません。');
+    // 連携エンジンはアプリ本体の更新待ちに縛られないよう、precache せずネットワーク優先で取る（docs/INTEGRATION.md §6）。
+    check(!entries.includes('engine.html'), 'sw.js が engine.html を precache しています（01AS の更新が LO の評価に届かなくなります）。');
+    check(swSource.includes('oas-engine'), 'sw.js に engine.html のネットワーク優先のルートがありません。');
     for (const entry of entries) {
       check(
         !entry.startsWith('/'),
