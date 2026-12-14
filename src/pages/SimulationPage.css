@@ -28,6 +28,8 @@
   gap: var(--space-4);
   min-width: 0;
 }
+/* 次のラウンドで先頭へ戻すとき、iOS PWA のステータスバーの下へ潜らせない（見た目は変えない）。 */
+.simulation__play { scroll-margin-top: calc(var(--app-safe-top, 0px) + var(--space-2)); }
 
 /* --- 設定 ----------------------------------------------------------------- */
 

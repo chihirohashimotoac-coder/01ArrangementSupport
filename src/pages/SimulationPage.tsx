@@ -281,6 +281,23 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
     entryRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [readyForNext]);
 
+  /*
+   * 「次のラウンドへ」で新しいラウンドが始まったら、プレイ画面の先頭（LEFT・DARTS・
+   * ラウンド・盤面）を画面の上端へ戻す。直前の得点入力へ寄せたスクロール位置のままだと、
+   * スマホでは LEFT が画面外に残り、手でスクロールし直す必要があった。
+   * 64rem 以上は盤面と状況が横 2 列に並び位置がずれないので、PC の挙動は変えない。
+   * 盤面を押し間違えないよう、滑らかにせず一度で移動する。
+   */
+  const playRef = useRef<HTMLElement>(null);
+  const scrollToPlay = useRef(false);
+  useLayoutEffect(() => {
+    if (!scrollToPlay.current) return;
+    scrollToPlay.current = false;
+    if (game?.phase !== 'aiming') return;
+    if (window.matchMedia?.('(min-width: 64rem)').matches) return;
+    playRef.current?.scrollIntoView?.({ block: 'start' });
+  }, [game]);
+
   const handleSubmitScore = () => {
     if (game === null) return;
     const parsed = Number(scoreDraft.trim());
@@ -292,6 +309,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
 
   const next = () => {
     if (game === null) return;
+    scrollToPlay.current = true;
     setGame(advanceRound(game));
     setScoreDraft('');
   };
@@ -546,7 +564,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
       )}
 
       {game !== null && game.phase !== 'finished' && round !== null && (
-        <section className="simulation__play" aria-label="SIMULATION プレイ中">
+        <section className="simulation__play" aria-label="SIMULATION プレイ中" ref={playRef}>
           <StatusBar
             remaining={displayLeft}
             dartsLeft={dartsLeftInRound(round)}
