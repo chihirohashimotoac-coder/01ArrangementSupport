@@ -995,7 +995,7 @@ describe('v1.3 テーマとユーザー向け文言', () => {
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
     expect(document.querySelector('meta[name="theme-color"]')).toHaveAttribute(
       'content',
-      '#e7e9ec',
+      '#eef1f5',
     );
     expect(JSON.parse(window.localStorage.getItem('oas.preferences.v1') ?? '{}').theme).toBe(
       'light',

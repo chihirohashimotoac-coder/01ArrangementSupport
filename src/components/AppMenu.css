@@ -8,9 +8,10 @@
   min-height: var(--tap);
   padding: 0 var(--space-3);
   color: var(--text);
-  background: transparent;
-  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: var(--radius-s);
+  box-shadow: var(--inner-highlight), var(--shadow-sm);
   cursor: pointer;
 }
 .menu-toggle__bars {
@@ -29,17 +30,22 @@
   transition: transform 320ms var(--ease-spring), opacity var(--dur-base) ease, width 320ms var(--ease-spring);
 }
 .menu-toggle__bars span:nth-child(1) { top: 0; }
-.menu-toggle__bars span:nth-child(2) { top: calc(50% - 1px); width: 70%; }
+.menu-toggle__bars span:nth-child(2) { top: calc(50% - 1px); width: 72%; }
 .menu-toggle__bars span:nth-child(3) { bottom: 0; }
+.menu-toggle[data-open='true'] {
+  border-color: var(--accent-border);
+  background: var(--surface-elevated);
+}
 .menu-toggle[data-open='true'] .menu-toggle__bars span:nth-child(1) { transform: translateY(0.375rem) rotate(45deg); }
 .menu-toggle[data-open='true'] .menu-toggle__bars span:nth-child(2) { opacity: 0; transform: translateX(-6px); }
 .menu-toggle[data-open='true'] .menu-toggle__bars span:nth-child(3) { transform: translateY(-0.375rem) rotate(-45deg); }
 .menu-toggle__label {
   font-size: var(--text-2xs);
-  font-weight: 700;
+  font-weight: 740;
+  letter-spacing: 0.04em;
 }
 @media (hover: hover) {
-  .menu-toggle:hover { border-color: var(--text-dim); }
+  .menu-toggle:hover { border-color: var(--border-strong); background: var(--surface-elevated); }
   .menu-toggle:hover .menu-toggle__bars span:nth-child(2) { width: 100%; }
 }
 /* とても狭い画面では MENU の文字を省き、アプリ名へ幅を回す。 */
@@ -51,8 +57,8 @@
 .app-menu { display: grid; gap: var(--space-2); }
 .app-menu > *,
 .app-menu li {
-  animation: menu-item-in 420ms var(--ease-out-expo) both;
-  animation-delay: calc(80ms + var(--menu-i, 0) * 35ms);
+  animation: menu-item-in 380ms var(--ease-out-expo) both;
+  animation-delay: calc(60ms + var(--menu-i, 0) * 28ms);
 }
 
 .app-menu button {
@@ -60,7 +66,7 @@
   text-align: left;
   color: var(--text);
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   cursor: pointer;
 }
 .app-menu button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -72,15 +78,16 @@
   min-height: 3.25rem;
   padding: 0 var(--space-3);
   font-size: var(--text-base);
-  font-weight: 750;
+  font-weight: 760;
   border-radius: var(--radius-s);
 }
 .app-menu__mark {
-  padding: 0.12rem 0.32rem 0.08rem;
-  border-radius: var(--radius-xs);
+  padding: 0.16rem 0.42rem 0.12rem;
+  border-radius: 5px;
   color: var(--accent-contrast);
-  background: var(--accent);
-  font-weight: 800;
+  background: var(--accent-grad);
+  box-shadow: var(--shadow-accent);
+  font-weight: 900;
   font-stretch: var(--stretch-numeral);
 }
 
@@ -94,16 +101,36 @@
 }
 
 .app-menu__modes,
-.app-menu__more { display: grid; margin: 0; padding: 0; list-style: none; }
+.app-menu__more { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .app-menu__modes button {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'label scope' 'sub sub';
-  gap: 0 var(--space-3);
-  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-4);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'icon label scope'
+    'icon sub sub';
+  align-items: center;
+  gap: 0.1rem var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  min-height: 3.5rem;
   border-radius: var(--radius-s);
 }
+.app-menu__mode-icon {
+  grid-area: icon;
+  display: inline-grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: var(--radius-s);
+  color: var(--mode-color, var(--accent-text));
+  background: var(--mode-bg, var(--accent-soft));
+  flex-shrink: 0;
+}
+.app-menu__modes button[data-mode='checkout'] { --mode-color: var(--mode-checkout); --mode-bg: var(--mode-checkout-soft); }
+.app-menu__modes button[data-mode='setup'] { --mode-color: var(--mode-setup); --mode-bg: var(--mode-setup-soft); }
+.app-menu__modes button[data-mode='training'] { --mode-color: var(--mode-training); --mode-bg: var(--mode-training-soft); }
+.app-menu__modes button[data-mode='simulation'] { --mode-color: var(--mode-simulation); --mode-bg: var(--mode-simulation-soft); }
+
 .app-menu__mode-label {
   grid-area: label;
   font-size: var(--text-lg);
@@ -114,8 +141,8 @@
 .app-menu__mode-scope {
   grid-area: scope;
   align-self: center;
-  font-size: var(--text-sm);
-  font-weight: 650;
+  font-size: var(--text-xs);
+  font-weight: 700;
   font-stretch: 84%;
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
@@ -123,24 +150,41 @@
 .app-menu__mode-sub { grid-area: sub; font-size: var(--text-xs); color: var(--text-dim); }
 
 .app-menu__more button {
-  display: grid;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
   min-height: var(--tap);
   border-radius: var(--radius-s);
 }
+.app-menu__more-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--radius-s);
+  color: var(--text-secondary);
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.app-menu__more-text { display: grid; min-width: 0; }
 .app-menu__more-label { font-size: var(--text-md); font-weight: 700; }
 .app-menu__more-sub { font-size: var(--text-xs); color: var(--text-dim); }
 
-/* 現在地。左端の札と、淡い面。 */
-.app-menu [aria-current='page'] { background: var(--accent-soft); }
+/* 現在地。左端の真鍮バーと淡い面。 */
+.app-menu [aria-current='page'] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
 .app-menu__modes [aria-current='page']::before,
 .app-menu__more [aria-current='page']::before,
 .app-menu__home[aria-current='page']::before {
   content: '';
   position: absolute;
   left: 0;
-  top: var(--space-3);
-  bottom: var(--space-3);
+  top: var(--space-2);
+  bottom: var(--space-2);
   width: 3px;
   border-radius: 2px;
   background: var(--accent);
@@ -156,7 +200,7 @@
   padding: var(--space-3);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
 }
 .app-menu__version {
   margin: var(--space-3) 0 0;
@@ -168,6 +212,6 @@
 .app-menu__version span { margin-left: 0.4rem; }
 
 @keyframes menu-item-in {
-  from { opacity: 0; transform: translateX(18px); }
+  from { opacity: 0; transform: translateX(16px); }
   to { opacity: 1; transform: none; }
 }

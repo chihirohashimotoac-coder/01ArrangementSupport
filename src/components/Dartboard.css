@@ -12,6 +12,8 @@
   max-width: min(100%, 32rem);
   height: auto;
   display: block;
+  border-radius: 50%;
+  filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.34));
   /* タッチ時のダブルタップズーム・遅延クリックを避ける */
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -20,7 +22,7 @@
 .dartboard__backdrop {
   fill: var(--board-surround);
   stroke: var(--board-edge);
-  stroke-width: 2;
+  stroke-width: 2.5;
 }
 
 .dartboard__segment {
@@ -276,8 +278,8 @@
   height: 7.5rem;
   border-radius: 50%;
   background: var(--board-surround, #111);
-  border: 3px solid #fff;
-  box-shadow: 0 0 0 2px #000, 0 6px 16px rgba(0, 0, 0, 0.45);
+  border: 3px solid #f0b429;
+  box-shadow: 0 0 0 2px #090c12, 0 8px 20px rgba(0, 0, 0, 0.55);
 }
 
 .dartboard__loupe-cross {
@@ -288,12 +290,15 @@
 }
 
 .dartboard__loupe-label {
-  padding: 0.15rem 0.5rem;
+  padding: 0.18rem 0.55rem;
   font-size: var(--text-sm);
   font-weight: 800;
-  color: #fff;
-  background: #000;
+  font-variant-numeric: tabular-nums;
+  color: #f2f4f8;
+  background: #0c1017;
+  border: 1px solid rgba(240, 180, 41, 0.55);
   border-radius: var(--radius-s);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
   white-space: nowrap;
 }
 

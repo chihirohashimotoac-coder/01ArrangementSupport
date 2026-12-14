@@ -16,8 +16,8 @@
   position: absolute;
   inset: 0;
   background: var(--scrim);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
   animation: modal-fade var(--dur-slow) var(--ease-out) both;
 }
 
@@ -31,8 +31,8 @@
   color: var(--text);
   background: var(--surface-elevated);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-m);
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--radius-l);
+  box-shadow: var(--inner-highlight), var(--shadow-lg);
   animation: modal-pop 280ms var(--ease-spring) both;
 }
 .modal__panel:focus { outline: none; }
@@ -42,7 +42,8 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-4) var(--space-4) var(--space-2) var(--space-5);
+  padding: var(--space-4) var(--space-4) var(--space-3) var(--space-5);
+  border-bottom: 1px solid var(--border);
 }
 .modal__titles { display: grid; gap: 0.1rem; min-width: 0; }
 .modal__eyebrow {
@@ -50,22 +51,21 @@
   font-weight: 800;
   font-stretch: var(--stretch-label);
   letter-spacing: 0.16em;
-  color: var(--text-dim);
+  color: var(--accent-text);
 }
 .modal__title {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 750;
+  font-weight: 780;
   line-height: var(--leading-tight);
 }
 
-/* 閉じる（×）。2 本の線を交差させて描く。 */
 .modal__close {
   position: relative;
   flex: 0 0 auto;
   width: var(--tap);
   height: var(--tap);
-  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0 0;
+  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1) calc(var(--space-2) * -1) 0;
   color: var(--text-secondary);
   background: transparent;
   border: 0;
@@ -97,7 +97,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--space-5) var(--space-4);
+  padding: var(--space-4) var(--space-5);
   font-size: var(--text-md);
   color: var(--text-secondary);
 }
@@ -125,8 +125,9 @@
 }
 .modal__button--primary {
   color: var(--accent-contrast);
-  background: var(--accent);
+  background: var(--accent-grad);
   border-color: var(--accent);
+  box-shadow: var(--shadow-accent);
 }
 .modal__button--danger {
   color: var(--danger-contrast, #fff);
@@ -135,7 +136,7 @@
 }
 @media (hover: hover) {
   .modal__button:not(.modal__button--primary):hover { background: var(--surface-highlight); }
-  .modal__button--primary:not(.modal__button--danger):hover { background: var(--accent-hover); }
+  .modal__button--primary:not(.modal__button--danger):hover { filter: brightness(1.06); }
 }
 
 /* --- ドロワー（ハンバーガーメニュー） ------------------------------------ */
@@ -144,15 +145,15 @@
   place-items: stretch end;
 }
 .modal--drawer .modal__panel {
-  width: min(88vw, 23rem);
+  width: min(88vw, 23.5rem);
   height: 100%;
   max-height: none;
   padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) 0;
   border-width: 0 0 0 1px;
-  border-radius: var(--radius-m) 0 0 var(--radius-m);
-  animation: drawer-in 340ms var(--ease-out-expo) both;
+  border-radius: var(--radius-l) 0 0 var(--radius-l);
+  animation: drawer-in 320ms var(--ease-out-expo) both;
 }
-.modal--drawer .modal__body { padding: 0 var(--space-4) var(--space-5); }
+.modal--drawer .modal__body { padding: var(--space-3) var(--space-4) var(--space-5); }
 
 /* --- 退場 ------------------------------------------------------------- */
 .modal[data-state='closing'] { pointer-events: none; }

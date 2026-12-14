@@ -82,8 +82,8 @@ export default defineConfig({
         scope: base,
         display: 'standalone',
         orientation: 'any',
-        background_color: '#15181b',
-        theme_color: '#15181b',
+        background_color: '#0c1017',
+        theme_color: '#0c1017',
         categories: ['sports', 'education', 'utilities'],
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

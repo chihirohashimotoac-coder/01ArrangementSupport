@@ -15,21 +15,27 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
+  box-shadow: var(--shadow-sm);
 }
 
-/* 答え（STANDARD / BEST）。一段浮かせ、数字を最大にする。 */
+/* 答え（STANDARD / BEST）。ブラスの頂部帯と一段高い階層で最優先の視線を集める。 */
 .route-card--primary {
   gap: var(--space-3);
   padding: var(--space-4) var(--space-4) var(--space-1);
-  background: var(--surface-elevated);
-  border-color: var(--border-strong);
-  box-shadow: var(--inner-highlight), var(--shadow-md);
+  background:
+    linear-gradient(180deg, var(--accent-soft) 0%, transparent 4.5rem),
+    var(--surface-elevated);
+  border: 1px solid var(--accent-border);
+  border-top: 3px solid var(--accent);
+  box-shadow: var(--inner-highlight), var(--shadow-lg);
   animation: reveal var(--dur-slow) var(--ease-out);
 }
 
 /* MY ROUTE は答えと一覧のあいだの階層。 */
 .route-card--personal {
-  border-color: var(--border-strong);
+  border-color: color-mix(in srgb, var(--mode-setup) 42%, var(--border));
+  border-left: 3px solid var(--mode-setup);
+  background: var(--surface-elevated);
 }
 
 .route-card__header {
@@ -41,21 +47,28 @@
 
 .route-card__badge {
   font-size: var(--text-2xs);
-  font-weight: 700;
+  font-weight: 800;
   font-stretch: var(--stretch-label);
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   line-height: 1;
   color: var(--text-secondary);
+  background: var(--surface-alt);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xs);
-  padding: 0.3rem 0.4rem 0.25rem;
+  padding: 0.34rem 0.5rem 0.28rem;
 }
 
-/* 答えの札だけ反転させる（いちばん先に読む札）。 */
+/* 答えの札だけブラスで反転させる（いちばん先に読む札）。 */
 .route-card--primary .route-card__badge {
   color: var(--accent-contrast);
   background: var(--accent);
   border-color: var(--accent);
+}
+
+.route-card--personal .route-card__badge {
+  color: var(--mode-setup);
+  background: var(--mode-setup-soft);
+  border-color: color-mix(in srgb, var(--mode-setup) 45%, transparent);
 }
 
 .route-card__grade-group { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-2); }
@@ -64,14 +77,14 @@
 .route-card__grade {
   display: grid;
   place-items: center;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: 1.85rem;
+  height: 1.85rem;
   font-size: var(--text-md);
   font-weight: 800;
   font-stretch: var(--stretch-label);
   line-height: 1;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-xs);
+  border: 1px solid color-mix(in srgb, currentColor 55%, transparent);
+  border-radius: var(--radius-s);
 }
 
 .route-card__grade--S { background: var(--grade-s-bg); color: var(--grade-s-fg); }
@@ -124,25 +137,29 @@
   white-space: nowrap;
   color: var(--text);
   background: var(--surface-alt);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-s);
   box-shadow: var(--inset-well);
   cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 
 /*
- * T / D / S の記号は数字と同じ大きさ・濃さで出す（2026-11-01 監査 D-M1。以前は 0.72em・淡色で
- * 読みにくかった）。そのうえで、色に頼らず**形**でも区別する。
- *   - トリプル: 二重の枠
- *   - ダブル: 上辺に外周の帯の印
+ * T / D / S の記号は数字と同じ大きさ・濃さで出す（2026-11-01 監査 D-M1）。
+ * そのうえで、色だけに頼らず**形**でも明確に区別する。
+ *   - トリプル: 二重の枠（3.5px インセット + ブラス色）
+ *   - ダブル: 上辺に外周の帯の印（4px ボーダー + エメラルド色）
  *   - シングル・BULL: 印なし（一重の枠）
  */
 .route-card__dart[data-dart^='T'] {
-  box-shadow: var(--inset-well), inset 0 0 0 2px var(--surface-alt), inset 0 0 0 3.5px var(--text-secondary);
+  box-shadow: var(--inset-well), inset 0 0 0 2px var(--surface-alt), inset 0 0 0 3.5px var(--ring-triple-edge);
 }
 
 .route-card__dart[data-dart^='D'] {
-  border-top: 4px solid var(--text-secondary);
+  border-top: 4px solid var(--ring-double-edge);
 }
 
 .route-card--primary .route-card__darts { gap: var(--space-1); }
@@ -153,6 +170,7 @@
   font-size: clamp(1.75rem, 8.6vw, 2.25rem);
   font-weight: 800;
   line-height: calc(3.5rem - 2px);
+  border-radius: var(--radius-m);
 }
 .route-card--primary .route-card__darts li { flex: 1 1 0; }
 .route-card--primary .route-card__darts li .route-card__dart { flex: 1 1 auto; }
@@ -184,7 +202,14 @@
 }
 
 @media (hover: hover) {
-  .route-card__dart:not([data-active='true']):hover { border-color: var(--border-strong); }
+  .route-card__dart:not([data-active='true']):hover {
+    border-color: var(--accent);
+    background: var(--surface-elevated);
+  }
+}
+
+.route-card__dart:active {
+  transform: translateY(1px);
 }
 
 .route-card__dart:focus-visible {
@@ -212,15 +237,15 @@
 
 /* 要約は「強み 1 行＋注意 1 行」（監査フェーズ 2 / 2-5）。 */
 .route-card__headline-line { margin: 0; }
-.route-card__headline-line + .route-card__headline-line { margin-top: 2px; }
+.route-card__headline-line + .route-card__headline-line { margin-top: 3px; }
 .route-card__headline-line[data-tone='caution'] { color: var(--text-secondary); }
 .route-card__headline-mark {
   display: inline-block;
   margin-right: 6px;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-size: var(--text-xs);
-  font-weight: 650;
+  font-weight: 700;
   line-height: 1.6;
   vertical-align: 1px;
   color: var(--warn-fg);

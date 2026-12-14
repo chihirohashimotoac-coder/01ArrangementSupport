@@ -257,6 +257,94 @@ test('BUST の「次のラウンドへ」も Enter で押せる', async ({ page 
   await expect(page.getByTestId('sim-progress')).toContainText('ROUND 2');
 });
 
+/*
+ * スマホ幅で次のラウンドへ進んだら、LEFT・DARTS・ラウンド・盤面がそのまま見え、
+ * 手でスクロールし直さずに次の 3 投を始められる（確定ボタン・Enter・BUST の 3 経路）。
+ */
+for (const [width, height] of [
+  [320, 568],
+  [360, 740],
+  [390, 844],
+  [430, 932],
+] as const) {
+  test(`${width}px: 次のラウンドへ進むと LEFT と盤面が画面内に戻る`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await startPerfectGame(page, 701);
+
+    const expectPlayVisible = async (round: number, left: string) => {
+      await expect(page.getByTestId('sim-progress')).toContainText(`ROUND ${round}`);
+      await expect(page.getByTestId('status-left')).toHaveText(left);
+      await expect(page.getByTestId('status-bar')).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId('sim-progress')).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId('dartboard')).toBeInViewport({ ratio: 1 });
+      // 投球の途中では位置を動かさない。
+      const before = await page.evaluate(() => window.scrollY);
+      await page.getByTestId('segment-t20').click();
+      expect(await page.evaluate(() => window.scrollY)).toBe(before);
+    };
+
+    // 1: 確定ボタン → 「次のラウンドへ」をタップ。
+    for (let dart = 0; dart < 3; dart += 1) await page.getByTestId('segment-t20').click();
+    await page.getByTestId('sim-score-input').fill('180');
+    await page.getByTestId('sim-score-submit').click();
+    await page.getByTestId('sim-next-round').click();
+    await expectPlayVisible(2, '521');
+
+    // 2: キーボードで合計を確定 → Enter で次へ。
+    for (let dart = 0; dart < 2; dart += 1) await page.getByTestId('segment-t20').click();
+    await page.keyboard.type('180');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('sim-next-round')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expectPlayVisible(3, '341');
+
+    // 3: 341 - 180 = 161 → 4: 161 - 180 で BUST → 5 は 161 のまま。
+    for (let dart = 0; dart < 2; dart += 1) await page.getByTestId('segment-t20').click();
+    await page.getByTestId('sim-score-input').fill('180');
+    await page.getByTestId('sim-score-submit').click();
+    await page.getByTestId('sim-next-round').click();
+    await expectPlayVisible(4, '161');
+    for (let dart = 0; dart < 2; dart += 1) await page.getByTestId('segment-t20').click();
+    // BUST の直後は先頭へ戻さず、案内と「次のラウンドへ」を見せたままにする。
+    // 案内の下端は画面の下端ちょうどに合うので、1px 未満の端数を許す。
+    await expect(page.getByTestId('sim-entry')).toBeInViewport({ ratio: 0.95 });
+    await page.getByTestId('sim-next-round').click();
+    await expectPlayVisible(5, '161');
+  });
+}
+
+test('PC 幅では、次のラウンドへ進んでもスクロール位置を変えない', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await startPerfectGame(page, 501);
+  for (let dart = 0; dart < 3; dart += 1) await page.getByTestId('segment-t20').click();
+  await page.keyboard.type('180');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('sim-next-round')).toBeFocused();
+
+  await page.evaluate(() => window.scrollTo(0, 40));
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(0);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('sim-progress')).toContainText('ROUND 2');
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+test('スマホ幅でゲームを終えたときは、プレイ画面の先頭へ戻さない', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await startPerfectGame(page, 40);
+  await page.getByTestId('segment-d20').click();
+  await page.getByTestId('sim-score-input').fill('40');
+  await page.getByTestId('sim-score-submit').click();
+  await expect(page.getByTestId('sim-next-round')).toBeFocused();
+
+  const before = await page.evaluate(() => window.scrollY);
+  // 先頭（0）にいると「先頭へ戻した」かどうかを見分けられない。
+  expect(before).toBeGreaterThan(0);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('sim-review')).toBeVisible();
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
 test('投擲リストに得点を出さない', async ({ page }) => {
   await startPerfectGame(page, 501);
   await page.getByTestId('segment-t20').click();

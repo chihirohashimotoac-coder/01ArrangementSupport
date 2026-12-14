@@ -28,6 +28,8 @@
   gap: var(--space-4);
   min-width: 0;
 }
+/* 次のラウンドで先頭へ戻すとき、iOS PWA のステータスバーの下へ潜らせない（見た目は変えない）。 */
+.simulation__play { scroll-margin-top: calc(var(--app-safe-top, 0px) + var(--space-2)); }
 
 /* --- 設定 ----------------------------------------------------------------- */
 
@@ -37,10 +39,11 @@
   gap: var(--space-3);
   min-width: 0;
   margin: 0;
-  padding: var(--space-3) var(--space-4) var(--space-4);
+  padding: var(--space-4);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
+  box-shadow: var(--inner-highlight), var(--shadow-sm);
 }
 
 .simulation__field legend {
@@ -50,14 +53,14 @@
   padding: 0;
   color: var(--text);
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 750;
 }
 
-/* 選択肢。ナビと同じセレクタースイッチ（凹んだ溝・選んだものが反転）。 */
+/* 選択肢。ナビと同じセレクタースイッチ（凹んだ溝・選んだものがブラスで反転）。 */
 .simulation__choices {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
   background: var(--surface-alt);
   border: 1px solid var(--border);
@@ -74,14 +77,15 @@
   gap: 0.1rem;
   min-height: 3rem;
   padding: var(--space-2);
-  color: var(--text);
+  color: var(--text-secondary);
   background: transparent;
   border: 0;
   border-radius: var(--radius-s);
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 750;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .simulation__choices button > span { font-stretch: 90%; }
@@ -102,11 +106,14 @@
 
 .simulation__choices button[aria-pressed='true'] small {
   color: var(--accent-contrast);
-  opacity: 0.78;
+  opacity: 0.85;
 }
 
 @media (hover: hover) {
-  .simulation__choices button:not([aria-pressed='true']):hover { background: var(--surface-elevated); }
+  .simulation__choices button:not([aria-pressed='true']):hover {
+    color: var(--text);
+    background: var(--surface-elevated);
+  }
 }
 
 .simulation__custom {
@@ -120,7 +127,7 @@
 .simulation__custom input {
   min-height: 3rem;
   padding: 0 var(--space-3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-s);
   background: var(--surface-alt);
   box-shadow: var(--inset-well);
@@ -129,6 +136,13 @@
   font-weight: 800;
   font-stretch: var(--stretch-numeral);
   font-variant-numeric: tabular-nums;
+  caret-color: var(--accent);
+}
+
+.simulation__custom input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--inset-well), 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .simulation__slider {
@@ -150,7 +164,7 @@
 }
 
 .simulation__slider strong {
-  color: var(--text);
+  color: var(--accent-text);
   font-size: var(--text-2xl);
   font-weight: 800;
   font-stretch: var(--stretch-numeral);
@@ -161,7 +175,7 @@
 .simulation__slider input[type='range'] {
   width: 100%;
   min-height: var(--tap);
-  accent-color: var(--text);
+  accent-color: var(--accent);
 }
 
 .simulation__hint {
@@ -186,7 +200,7 @@
 
 .simulation__field .simulation__help {
   border-radius: var(--radius-s);
-  background: transparent;
+  background: var(--surface-alt);
 }
 
 .simulation__help > summary {
@@ -197,7 +211,7 @@
   min-height: var(--tap);
   padding: 0 var(--space-3);
   color: var(--text-secondary);
-  font-weight: 600;
+  font-weight: 650;
   list-style: none;
   cursor: pointer;
 }
@@ -222,10 +236,10 @@
 
 .simulation__section-heading {
   margin: 0;
-  padding: var(--space-3) var(--space-3);
+  padding: var(--space-3) var(--space-4);
   color: var(--text);
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 750;
   border-bottom: 1px solid var(--border);
 }
 
@@ -302,23 +316,32 @@
   font-stretch: var(--stretch-numeral);
 }
 
-/* 主操作。チョーク色の面で反転させる。 */
+/* 主操作。ブラスアクセントで反転させる。 */
 .simulation__start {
   min-height: 3.25rem;
   padding: 0 var(--space-5);
   color: var(--accent-contrast);
   background: var(--accent);
   border: 1px solid var(--accent);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-sm);
   font-size: var(--text-base);
-  font-weight: 750;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 
 @media (hover: hover) {
-  .simulation__start:hover { background: var(--accent-hover); }
+  .simulation__start:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+}
+
+.simulation__start:active {
+  transform: translateY(1px);
 }
 
 /* --- プレイ中 ------------------------------------------------------------- */
@@ -512,17 +535,18 @@
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-4);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-m);
+  border: 1px solid var(--accent-border);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius-l);
   background: var(--surface-elevated);
-  box-shadow: var(--inner-highlight), var(--shadow-md);
+  box-shadow: var(--inner-highlight), var(--shadow-lg);
   animation: reveal var(--dur-slow) var(--ease-out);
 }
 
 .simulation__entry-title {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 750;
+  font-weight: 800;
 }
 
 .simulation__entry-title--ok {
@@ -550,7 +574,7 @@
   min-width: 0;
   min-height: 3.75rem;
   padding: 0 var(--space-3);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-s);
   background: var(--surface-alt);
   box-shadow: var(--inset-well);
@@ -560,13 +584,13 @@
   font-stretch: 74%;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  caret-color: var(--text);
+  caret-color: var(--accent);
 }
 
 .simulation__entry-field input:focus-visible {
   outline: none;
-  border-color: var(--text);
-  box-shadow: var(--inset-well), 0 0 0 1px var(--text);
+  border-color: var(--accent);
+  box-shadow: var(--inset-well), 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .simulation__entry-field button,
@@ -578,8 +602,17 @@
   background: var(--accent);
   color: var(--accent-contrast);
   font-size: var(--text-base);
-  font-weight: 750;
+  font-weight: 800;
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .simulation__entry-field button:not(:disabled):hover,
+  .simulation__entry button:not(:disabled):hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
 }
 
 .simulation__entry-field button {
@@ -606,7 +639,8 @@
 .simulation__review-title {
   margin: 0;
   font-size: var(--text-xl);
-  font-weight: 750;
+  font-weight: 800;
+  letter-spacing: -0.01em;
 }
 
 .simulation__review-status {
@@ -626,11 +660,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-4);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-m);
-  background: var(--surface-elevated);
-  box-shadow: var(--inner-highlight), var(--shadow-md);
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid var(--accent-border);
+  border-top: 3px solid var(--accent);
+  border-radius: var(--radius-l);
+  background:
+    linear-gradient(180deg, var(--accent-soft) 0%, transparent 5rem),
+    var(--surface-elevated);
+  box-shadow: var(--inner-highlight), var(--shadow-lg);
 }
 
 .simulation__review-status strong,
@@ -672,7 +709,7 @@
 .simulation__summary dt {
   color: var(--text-dim);
   font-size: var(--text-xs);
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .simulation__summary dd {
@@ -692,11 +729,12 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-4);
   border: 1px solid var(--border);
   border-left: 4px solid var(--border-strong);
   border-radius: 0 var(--radius-m) var(--radius-m) 0;
   background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
 
 .simulation__highlight[data-tone='good'] { border-left-color: var(--grade-s-fg); }
@@ -706,7 +744,7 @@
 .simulation__highlight h3 {
   margin: 0;
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 750;
   color: var(--text);
 }
 
@@ -746,7 +784,7 @@
   align-items: baseline;
   gap: 0.15rem var(--space-3);
   font-size: var(--text-base);
-  font-weight: 700;
+  font-weight: 750;
 }
 
 .simulation__focus-hit {
@@ -791,7 +829,7 @@
 }
 .simulation__focus-list > li:last-child { border-bottom: 0; }
 
-/* 次のゲームで意識すること。振り返りの結論なので、反転した札で見出しを付ける。 */
+/* 次のゲームで意識すること。振り返りの結論なので、ブラス札で見出しを付ける。 */
 .simulation__next-focus {
   margin: 0;
   display: flex;
@@ -799,21 +837,22 @@
   align-items: flex-start;
   gap: var(--space-2);
   padding: var(--space-4);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--accent-border);
   border-radius: var(--radius-m);
-  background: var(--surface);
+  background: var(--accent-soft);
   color: var(--text);
   font-size: var(--text-md);
   line-height: 1.7;
 }
 
 .simulation__next-focus strong {
-  padding: 0.25rem 0.4rem 0.2rem;
+  padding: 0.28rem 0.52rem 0.24rem;
   border-radius: var(--radius-xs);
   color: var(--accent-contrast);
   background: var(--accent);
   font-size: var(--text-xs);
-  font-weight: 700;
+  font-weight: 800;
+  letter-spacing: 0.04em;
   line-height: 1;
 }
 
@@ -832,16 +871,20 @@
   min-height: 3.25rem;
   padding: 0 var(--space-5);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-s);
-  background: transparent;
+  border-radius: var(--radius-m);
+  background: var(--surface);
   color: var(--text);
   font-size: var(--text-base);
-  font-weight: 650;
+  font-weight: 700;
   cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
 
 @media (hover: hover) {
-  .simulation__secondary:hover { border-color: var(--text-dim); }
+  .simulation__secondary:hover {
+    border-color: var(--accent-border);
+    background: var(--surface-elevated);
+  }
 }
 
 .simulation__start:focus-visible,
@@ -1048,15 +1091,17 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-areas:
+      'title title'
       'lead lead'
       'start ability'
       'direction ability'
       'maxmiss ability'
       '. go';
-    grid-template-rows: auto auto auto 1fr auto;
+    grid-template-rows: auto auto auto auto 1fr auto;
     align-items: start;
     gap: var(--space-4);
   }
+  .simulation__settings-title { grid-area: title; }
   .simulation__lead { grid-area: lead; }
   .simulation__field:nth-of-type(1) { grid-area: start; }
   .simulation__field:nth-of-type(2) { grid-area: ability; }

@@ -33,6 +33,15 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-s);
   cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .references__back:hover {
+    color: var(--text);
+    background: var(--surface-elevated);
+    border-color: var(--accent-border);
+  }
 }
 
 .references__back::before {
@@ -60,9 +69,9 @@
 
 .references__title {
   margin: 0;
-  font-size: clamp(1.2rem, 5.5vw, 1.5rem);
-  font-weight: 820;
-  letter-spacing: -0.01em;
+  font-size: clamp(1.25rem, 5.5vw, 1.6rem);
+  font-weight: 840;
+  letter-spacing: -0.015em;
   color: var(--text);
 }
 
@@ -79,10 +88,11 @@
   flex-direction: column;
   gap: 0.45rem;
   min-width: 0;
-  padding: 0.85rem 0.9rem;
+  padding: 0.95rem 1rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
+  box-shadow: var(--shadow-sm);
 }
 
 .references__legend-title,
@@ -168,10 +178,11 @@
   flex-direction: column;
   gap: 0.45rem;
   min-width: 0;
-  padding: 0.9rem;
+  padding: 1rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
+  box-shadow: var(--shadow-sm);
 }
 
 .references__item-head {
@@ -184,7 +195,7 @@
 
 .references__role {
   flex: 0 0 auto;
-  padding: 0.1rem 0.5rem;
+  padding: 0.14rem 0.52rem;
   font-size: var(--text-2xs);
   font-weight: 800;
   letter-spacing: 0.06em;
@@ -200,7 +211,7 @@
 
 .references__role--reference {
   color: var(--text-secondary);
-  background: var(--surface);
+  background: var(--surface-alt);
   border: 1px solid var(--border-strong);
 }
 
@@ -237,10 +248,10 @@
   max-width: 100%;
   font-size: var(--text-xs);
   line-height: 1.55;
-  color: var(--text);
+  color: var(--accent-text);
   text-decoration: underline;
-  text-decoration-color: var(--text-dim);
-  text-underline-offset: 0.18em;
+  text-decoration-color: color-mix(in srgb, var(--accent-text) 55%, transparent);
+  text-underline-offset: 0.2em;
   word-break: break-all;
   overflow-wrap: anywhere;
 }

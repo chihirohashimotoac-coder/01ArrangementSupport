@@ -13,23 +13,25 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding: var(--space-4);
+  padding: var(--space-4) var(--space-5);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-m);
+  border-radius: var(--radius-l);
+  box-shadow: var(--inner-highlight), var(--shadow-sm);
 }
 
 .settings__section h2 {
   margin: 0;
   font-size: var(--text-lg);
-  font-weight: 750;
+  font-weight: 800;
+  letter-spacing: -0.01em;
   color: var(--text);
 }
 
 .settings__section h3 {
   margin: var(--space-2) 0 0;
   font-size: var(--text-sm);
-  font-weight: 650;
+  font-weight: 700;
   color: var(--text-secondary);
 }
 
@@ -82,17 +84,18 @@
   padding: var(--space-2) var(--space-3);
   text-align: left;
   color: var(--text-secondary);
-  background: transparent;
+  background: var(--surface-alt);
   border: 1px solid var(--border);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
 
 .settings__theme button[aria-checked='true'] {
   color: var(--text);
   background: var(--surface-elevated);
-  border-color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--text);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent), var(--shadow-sm);
 }
 
 .settings__theme button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -106,17 +109,17 @@
   line-break: strict;
 }
 
-/* テーマの見本。実際の面の色（本体＋文字色）をそのまま小さく見せる。 */
+/* テーマの見本。実際の面の色（背景・ブラス・文字色）をそのまま小さく見せる。 */
 .settings__theme-swatch {
   flex: 0 0 auto;
   width: 2rem;
   height: 2rem;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-s);
 }
-/* テーマの見本は、それぞれのテーマの面と文字の色（実際の値。テーマに依存しないので直書きのままにし、トークン名を添える）。 */
-.settings__theme-swatch--light { background: linear-gradient(135deg, #f6f7f8 0 50%, #15181b 50% 100%); } /* light --surface / --text */
-.settings__theme-swatch--dark { background: linear-gradient(135deg, #1c2024 0 50%, #eeece7 50% 100%); } /* dark --surface / --text */
+/* テーマの見本は各テーマ固有の配色をそのまま表示する（テーマ非依存の固定色）。 */
+.settings__theme-swatch--light { background: linear-gradient(135deg, #f9fafb 0 46%, #b45309 46% 62%, #101828 62% 100%); } /* light --surface / --accent / --text */
+.settings__theme-swatch--dark { background: linear-gradient(135deg, #141a24 0 46%, #f0b429 46% 62%, #f2f4f8 62% 100%); } /* dark --surface / --accent / --text */
 
 /* --- 得意ダブル ------------------------------------------------------------ */
 
@@ -127,7 +130,7 @@
   display: flex;
   flex-direction: column;
   border: 1px solid var(--border);
-  border-radius: var(--radius-s);
+  border-radius: var(--radius-m);
   overflow: hidden;
 }
 
@@ -151,9 +154,9 @@
 
 .settings__rank {
   font-size: var(--text-sm);
-  font-weight: 700;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
-  color: var(--text-dim);
+  color: var(--accent-text);
 }
 
 .settings__id {
@@ -171,7 +174,7 @@
 
 .settings__move {
   display: flex;
-  gap: 2px;
+  gap: 3px;
 }
 
 .settings__move button,
@@ -179,14 +182,15 @@
   min-width: var(--tap);
   min-height: var(--tap);
   font-size: var(--text-md);
-  font-weight: 700;
+  font-weight: 750;
   font-stretch: var(--stretch-label);
   font-variant-numeric: tabular-nums;
   color: var(--text);
-  background: var(--surface);
+  background: var(--surface-alt);
   border: 1px solid var(--border);
   border-radius: var(--radius-s);
   cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 
 .settings__move button:disabled {
@@ -196,19 +200,28 @@
 
 .settings__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(3.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr));
   gap: var(--space-1);
+}
+
+.settings__grid button {
+  padding: 0 var(--space-2);
+  white-space: nowrap;
 }
 
 .settings__grid button[aria-pressed='true'] {
   color: var(--accent-contrast);
   background: var(--accent);
   border-color: var(--accent);
+  box-shadow: var(--shadow-sm);
 }
 
 @media (hover: hover) {
   .settings__grid button:not([aria-pressed='true']):hover,
-  .settings__move button:not(:disabled):hover { border-color: var(--text-dim); }
+  .settings__move button:not(:disabled):hover {
+    border-color: var(--accent-border);
+    background: var(--surface-elevated);
+  }
 }
 
 .settings__move button:focus-visible,

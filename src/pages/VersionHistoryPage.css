@@ -33,6 +33,15 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-s);
   cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .version-history__back:hover {
+    color: var(--text);
+    background: var(--surface-elevated);
+    border-color: var(--accent-border);
+  }
 }
 
 .version-history__back::before {
@@ -60,9 +69,9 @@
 
 .version-history__title {
   margin: 0;
-  font-size: clamp(1.2rem, 5.5vw, 1.5rem);
-  font-weight: 820;
-  letter-spacing: -0.01em;
+  font-size: clamp(1.25rem, 5.5vw, 1.6rem);
+  font-weight: 840;
+  letter-spacing: -0.015em;
   color: var(--text);
 }
 
@@ -81,6 +90,7 @@
   background: none;
   border: 0;
   border-radius: 0;
+  box-shadow: none;
 }
 
 /* 版ごとの札。開いた版だけを浮かせる。sticky の「トップへ戻る」に隠れない位置へ止める。 */
@@ -91,15 +101,16 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
+  box-shadow: var(--shadow-sm);
   transition: border-color var(--dur-base) ease, box-shadow var(--dur-slow) var(--ease-out);
 }
 .version-history__list .accordion__item + .accordion__item { border-top: 1px solid var(--border); }
 .version-history__list .accordion__item[data-open='true'] {
-  border-color: var(--border-strong);
+  border-color: var(--accent-border);
   box-shadow: var(--inner-highlight), var(--shadow-md);
 }
-.version-history__list .accordion__trigger { align-items: start; padding: 0.85rem 0.9rem; }
-.version-history__list .accordion__content { display: grid; gap: 0.45rem; padding: 0 0.9rem 0.9rem; }
+.version-history__list .accordion__trigger { align-items: start; padding: 0.9rem 1rem; }
+.version-history__list .accordion__content { display: grid; gap: 0.5rem; padding: 0 1rem 1rem; }
 
 .version-history__jump { max-width: 28rem; }
 

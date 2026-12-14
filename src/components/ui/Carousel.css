@@ -23,24 +23,42 @@
 }
 .carousel__slide[data-active='false'] { opacity: 0.35; }
 
+/*
+ * モバイル 390px/320px で 6 個の 44px ドットが 2 行に崩れないよう、
+ * 狭い幅ではドット行とボタン行を美しく整列させ、広い幅では 1 行に並べる。
+ */
 .carousel__controls {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
 }
 .carousel__dots {
   display: flex;
-  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   min-width: 0;
 }
-/* ドット。押せる面は 32px、見た目は細い札。現在のものは横へ伸び、自動送りの残り時間が満ちていく。 */
+@media (max-width: 30rem) {
+  .carousel__controls {
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: auto auto;
+    row-gap: var(--space-1);
+  }
+  .carousel__dots {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    justify-content: center;
+  }
+  .carousel__play { grid-column: 1; grid-row: 2; }
+  .carousel__arrows { grid-column: 3; grid-row: 2; justify-self: end; }
+}
+/* ドット。押せる面は 44×44px 以上（a11y 4-8 準拠）。 */
 .carousel__dot {
   display: inline-grid;
   place-items: center;
-  /* 押せる大きさは 44px 以上（2026-11-01 監査 4-8）。見た目の点の大きさは変えない。 */
   width: 2.75rem;
   height: 2.75rem;
   padding: 0;
@@ -51,19 +69,20 @@
 .carousel__dot span {
   position: relative;
   display: block;
-  width: 0.5rem;
-  height: 0.25rem;
+  width: 0.55rem;
+  height: 0.28rem;
   overflow: hidden;
-  border-radius: 2px;
+  border-radius: 99px;
   background: var(--border-strong);
-  transition: width 360ms var(--ease-spring), background-color var(--dur-base) ease;
+  transition: width 340ms var(--ease-spring), background-color var(--dur-base) ease;
 }
-.carousel__dot[aria-current='true'] span { width: 1.625rem; }
+.carousel__dot[aria-current='true'] span { width: 1.75rem; background: var(--accent-soft); }
 .carousel__dot[aria-current='true'] span::after {
   content: '';
   position: absolute;
   inset: 0;
   background: var(--accent);
+  border-radius: inherit;
   transform-origin: left;
 }
 .carousel[data-playing='true'] .carousel__dot[aria-current='true'] span::after {
@@ -82,8 +101,9 @@
   padding: 0;
   color: var(--text-secondary);
   background: var(--surface);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-s);
+  box-shadow: var(--inner-highlight), var(--shadow-sm);
   cursor: pointer;
 }
 .carousel__arrow span {
@@ -109,7 +129,11 @@
   border-left: 0.66rem solid currentColor;
 }
 @media (hover: hover) {
-  .carousel__arrow:hover, .carousel__play:hover { color: var(--text); border-color: var(--text-dim); }
+  .carousel__arrow:hover, .carousel__play:hover {
+    color: var(--text);
+    border-color: var(--border-strong);
+    background: var(--surface-elevated);
+  }
   .carousel__arrow--next:hover span { transform: translateX(1px) rotate(45deg); }
   .carousel__arrow--prev:hover span { transform: translateX(-1px) rotate(-135deg); }
 }

@@ -44,8 +44,8 @@ const TAB_LABEL: Record<Tab, string> = {
 };
 
 const THEME_COLOR: Record<Theme, string> = {
-  dark: '#15181b',
-  light: '#e7e9ec',
+  dark: '#0c1017',
+  light: '#eef1f5',
 };
 
 /** 版の呼称（「v1.4.9 …」の先頭）。呼称の無い版なら出さない。 */

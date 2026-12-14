@@ -3,6 +3,15 @@ import { Carousel, type CarouselSlide } from '../components/ui/Carousel';
 import { KineticText } from '../components/ui/Kinetic';
 import { ScoreMap } from '../components/ui/Infographic';
 import { Accordion } from '../components/ui/Accordion';
+import {
+  BookmarkIcon,
+  BookOpenIcon,
+  CrosshairIcon,
+  HistoryIcon,
+  LayersIcon,
+  ModeIcon,
+  ShieldCheckIcon,
+} from '../components/ui/Icons';
 import { ScoreInput } from '../components/ScoreInput';
 import { MAX_CHECKOUT, MAX_SETUP_REMAINING } from '../domain/checkoutRules';
 import { GRADE_S_OVERVIEW_JA, ROUTE_GRADE_LABEL_JA, routeGradeLabelJa } from '../data/gradeLabels';
@@ -136,7 +145,6 @@ const FAQ = [
 
 export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: HomePageProps) {
   const examples = useIdleExamples();
-  /** 入力欄は親の値に追従する作りなので、打ち込み中の値はここで持つ。 */
   const [quickValue, setQuickValue] = useState<number | null>(null);
 
   const slides: CarouselSlide[] = (examples ?? []).map((example) => ({
@@ -152,7 +160,11 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
           <span className="home-example__caption">STANDARD</span>
           <ol className="home-example__darts" aria-label="基準ルート">
             {example.dartIds.map((dartId, index) => (
-              <li key={`${dartId}-${index}`} style={{ '--chip-i': index } as CSSProperties}>
+              <li
+                key={`${dartId}-${index}`}
+                data-dart={dartId}
+                style={{ '--chip-i': index } as CSSProperties}
+              >
                 {displayDartId(dartId)}
               </li>
             ))}
@@ -195,16 +207,29 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
       )}
 
       <section className="home__hero" aria-labelledby="home-headline">
+        <svg className="home__board-motif" viewBox="0 0 240 240" aria-hidden="true" focusable="false">
+          <circle cx="120" cy="120" r="108" />
+          <circle cx="120" cy="120" r="92" />
+          <circle cx="120" cy="120" r="60" />
+          <circle cx="120" cy="120" r="50" />
+          <circle cx="120" cy="120" r="14" />
+          <circle cx="120" cy="120" r="5" />
+          <line x1="120" y1="12" x2="120" y2="228" />
+          <line x1="12" y1="120" x2="228" y2="120" />
+          <line x1="43.6" y1="43.6" x2="196.4" y2="196.4" />
+          <line x1="196.4" y1="43.6" x2="43.6" y2="196.4" />
+        </svg>
         <p className="home__eyebrow" aria-hidden="true">
-          <span>スティールダーツ</span>
-          <span>01 のアレンジ</span>
+          <span>STEEL DARTS</span>
+          <span>DOUBLE OUT</span>
+          <span>OFFLINE ENGINE</span>
         </p>
         <KineticText
           as="h1"
           className="home__headline"
           lines={['答えを覚えるより、', '判断の規則を身につける。']}
           emphasis="判断の規則"
-          delay={120}
+          delay={100}
           testId="home-headline"
         />
         <p className="home__lead">
@@ -221,21 +246,22 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
         </div>
       </section>
 
-      {/*
-        モードの一覧。カードを並べるのではなく、罫線で区切った 1 枚の表として置く。
-        右側の数字は、そのモードが扱う範囲（残り点・開始点数）。
-      */}
+      {/* モードの一覧。各モードの役割・アイコン・対象範囲をカードグリッドで示す。 */}
       <div className="home__modes">
         {modes.map((tab, index) => (
           <button
             key={tab.id}
             type="button"
             data-testid={`home-${tab.id}`}
+            data-mode={tab.id}
             style={{ '--mode-i': index } as CSSProperties}
             onClick={() => onSelect(tab.id)}
           >
-            <span className="home__mode-index" aria-hidden="true">
-              {String(index + 1).padStart(2, '0')}
+            <span className="home__mode-top" aria-hidden="true">
+              <span className="home__mode-icon">
+                <ModeIcon mode={tab.id} size={20} />
+              </span>
+              <span className="home__mode-index">{String(index + 1).padStart(2, '0')}</span>
             </span>
             <span className="home__mode-label">{tab.label}</span>
             <span className="home__mode-scope">{tab.scope}</span>
@@ -245,7 +271,7 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
         ))}
       </div>
 
-      <section className="home__section" aria-labelledby="home-examples-title">
+      <section className="home__section home__section--examples" aria-labelledby="home-examples-title">
         <div className="home__section-head">
           <h2 id="home-examples-title">例題で見る</h2>
           <p>よく出る残り点の基準ルート。スワイプか矢印で切り替え、そのまま CHECKOUT で開けます。</p>
@@ -257,7 +283,7 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
         )}
       </section>
 
-      <section className="home__section" aria-labelledby="home-map-title">
+      <section className="home__section home__section--map" aria-labelledby="home-map-title">
         <div className="home__section-head">
           <h2 id="home-map-title">残り点の地図</h2>
           <p>どの残り点を、どのモードで扱うか。</p>
@@ -275,9 +301,24 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
       </section>
 
       <ul className="home__points">
-        <li>すべての判断は決定論的な rule based engine で、オフラインでも動きます。</li>
-        <li>1 投ごとに実際の着弾を入れると、残り本数から候補を再計算します。</li>
-        <li>成立するルートを不正解にはせず、推奨度（S / A / B / C）と理由を示します。</li>
+        <li>
+          <span className="home__point-icon" aria-hidden="true">
+            <ShieldCheckIcon size={18} />
+          </span>
+          <span>すべての判断は決定論的な rule based engine で、オフラインでも動きます。</span>
+        </li>
+        <li>
+          <span className="home__point-icon" aria-hidden="true">
+            <CrosshairIcon size={18} />
+          </span>
+          <span>1 投ごとに実際の着弾を入れると、残り本数から候補を再計算します。</span>
+        </li>
+        <li>
+          <span className="home__point-icon" aria-hidden="true">
+            <LayersIcon size={18} />
+          </span>
+          <span>成立するルートを不正解にはせず、推奨度（S / A / B / C）と理由を示します。</span>
+        </li>
       </ul>
 
       <section className="home__section" aria-labelledby="home-faq-title">
@@ -287,10 +328,7 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
         <Accordion items={FAQ} headingLevel={3} multiple={false} testId="home-faq" />
       </section>
 
-      {/*
-        トップページの下部に、控えめな導線だけを置く。
-        固定表示にはしない（盤面へ重ねない / モバイルの操作とセーフエリアを塞がない）。
-      */}
+      {/* トップページ下部の補助導線。 */}
       <div className="home__more">
         <button
           type="button"
@@ -298,6 +336,7 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
           data-testid="home-version-history"
           onClick={() => onSelect('history')}
         >
+          <HistoryIcon size={16} />
           バージョン履歴
         </button>
         <button
@@ -306,6 +345,7 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
           data-testid="home-references"
           onClick={() => onSelect('references')}
         >
+          <BookOpenIcon size={16} />
           参考資料・出典
         </button>
         <button
@@ -314,6 +354,7 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
           data-testid="home-glossary"
           onClick={() => onSelect('glossary')}
         >
+          <BookmarkIcon size={16} />
           用語集
         </button>
       </div>

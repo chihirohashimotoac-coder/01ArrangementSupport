@@ -1,4 +1,4 @@
-/* 本文中の用語（監査フェーズ 2 / 2-8）。文の流れを崩さないよう、下線だけで示す。 */
+/* 本文中の用語（監査フェーズ 2 / 2-8）。文の流れを崩さず、真鍮色の点線で示す。 */
 .glossary-term__button {
   display: inline;
   margin: 0;
@@ -8,26 +8,33 @@
   font: inherit;
   color: inherit;
   text-decoration: underline dotted;
+  text-decoration-color: var(--accent-text);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 3px;
   cursor: help;
 }
 
+@media (hover: hover) {
+  .glossary-term__button:hover {
+    color: var(--accent-text);
+  }
+}
+
 .glossary-term__button:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
-  border-radius: 2px;
+  border-radius: 3px;
 }
 
 .glossary-term__meaning {
   display: block;
-  margin: 4px 0 6px;
-  padding: 6px 10px;
-  border-left: 3px solid var(--border);
-  border-radius: 4px;
+  margin: 6px 0 8px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-s) var(--radius-s) 0;
   background: var(--surface-alt);
   font-size: var(--text-sm);
   font-weight: 400;
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--text-secondary);
 }

@@ -1,8 +1,7 @@
 /*
  * 新しいバージョンのお知らせ。
  *
- * 画面上部に sticky で置く。スクロールしていても気づけるようにしたいが、
- * バージョン履歴の「トップへ戻る」バー（z-index: 3）より前には出さない。
+ * 画面上部に sticky で置く。iOS PWA のセーフエリアを考慮し --app-safe-top を使用する。
  */
 .update-banner {
   position: sticky;
@@ -16,9 +15,10 @@
   min-width: 0;
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
   background: var(--surface-elevated);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--accent-border);
+  border-left: 4px solid var(--accent);
   border-radius: var(--radius-m);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--inner-highlight), var(--shadow-md);
   animation: reveal var(--dur-slow) var(--ease-out);
 }
 
@@ -26,8 +26,8 @@
   flex: 1 1 10rem;
   min-width: 0;
   margin: 0;
-  font-size: clamp(0.76rem, 3vw, 0.88rem);
-  font-weight: 700;
+  font-size: clamp(0.78rem, 3vw, 0.9rem);
+  font-weight: 740;
   line-height: 1.5;
   color: var(--text);
 }
@@ -43,21 +43,27 @@
   min-height: 2.75rem;
   padding: 0 1rem;
   font-size: var(--text-sm);
-  font-weight: 650;
+  font-weight: 700;
   border-radius: var(--radius-s);
   cursor: pointer;
 }
 
 .update-banner__apply {
   color: var(--accent-contrast);
-  background: var(--accent);
+  background: var(--accent-grad);
   border: 1px solid var(--accent);
+  box-shadow: var(--shadow-accent);
 }
 
 .update-banner__dismiss {
   color: var(--text-secondary);
   background: transparent;
   border: 1px solid var(--border-strong);
+}
+
+@media (hover: hover) {
+  .update-banner__apply:hover { filter: brightness(1.06); }
+  .update-banner__dismiss:hover { color: var(--text); background: var(--surface-highlight); }
 }
 
 .update-banner__apply:focus-visible,

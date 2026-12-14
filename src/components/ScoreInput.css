@@ -25,6 +25,7 @@
 .score-input__label {
   font-size: var(--text-sm);
   font-weight: 700;
+  letter-spacing: 0.01em;
   color: var(--text);
 }
 
@@ -43,16 +44,19 @@
   min-height: 5.25rem;
   padding: 0 var(--space-4);
   background: var(--surface-alt);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-s);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-m);
   box-shadow: var(--inset-well);
-  transition: border-color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
 }
 
-/* 入力中は窓の縁だけを明るくする（光らせない）。 */
+/* 入力中はブラスアクセントの縁と柔らかな光彩で入力先を明確にする。 */
 .score-input__field:focus-within {
-  border-color: var(--text);
-  box-shadow: var(--inset-well), 0 0 0 1px var(--text);
+  border-color: var(--accent);
+  box-shadow: var(--inset-well), 0 0 0 2px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 
 .score-input__input {
@@ -63,13 +67,13 @@
   font-weight: 800;
   font-stretch: 74%;
   font-variant-numeric: tabular-nums lining-nums;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.02em;
   line-height: 1.05;
   text-align: center;
   color: var(--text);
   background: transparent;
   border: 0;
-  caret-color: var(--text);
+  caret-color: var(--accent);
 }
 
 /* 入力例（「例 103」）は数字ほど主張させない。 */
@@ -79,7 +83,7 @@
   font-stretch: 100%;
   letter-spacing: 0.04em;
   color: var(--text-dim);
-  opacity: 0.9;
+  opacity: 0.85;
 }
 
 /* 枠全体が :focus-within で強調されるので、入力欄そのものの outline は出さない。 */
@@ -90,9 +94,13 @@
 
 .score-input__error {
   margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--negative);
+  border-radius: 0 var(--radius-s) var(--radius-s) 0;
+  background: var(--warn-bg);
   font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--negative);
+  color: var(--warn-fg);
 }
 
 /* 範囲外の値を、もう一方のモードへ案内する（250 を CHECKOUT に入れたら SETUP へ）。 */
@@ -100,7 +108,12 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: space-between;
   gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-s);
 }
 
 .score-input__redirect-text {
@@ -119,6 +132,24 @@
   background: var(--accent);
   border: 1px solid var(--accent);
   border-radius: var(--radius-s);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+
+@media (hover: hover) {
+  .score-input__redirect-action:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+  }
+}
+
+.score-input__redirect-action:active {
+  transform: translateY(1px);
+}
+
+.score-input__redirect-action:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 /*
@@ -127,10 +158,11 @@
  */
 .score-input--compact .score-input__field {
   min-height: 3rem;
+  border-radius: var(--radius-s);
 }
 
 .score-input--compact .score-input__input {
   font-size: var(--text-xl);
-  font-weight: 700;
+  font-weight: 750;
   text-align: left;
 }

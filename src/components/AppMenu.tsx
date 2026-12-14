@@ -1,6 +1,13 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Modal } from './ui/Modal';
 import { RadioGroup } from './ui/RadioGroup';
+import {
+  BookmarkIcon,
+  BookOpenIcon,
+  HistoryIcon,
+  ModeIcon,
+  SlidersIcon,
+} from './ui/Icons';
 import type { Theme } from '../storage/preferences';
 import './AppMenu.css';
 
@@ -67,11 +74,17 @@ export interface AppMenuProps {
   readonly channelBadge?: string;
 }
 
-const MORE: ReadonlyArray<{ id: MenuDestination; label: string; sub: string; testId: string }> = [
-  { id: 'settings', label: '設定', sub: '得意ダブル（MY ROUTE）・テーマ', testId: 'nav-settings' },
-  { id: 'history', label: 'バージョン履歴', sub: '主な変更の一覧', testId: 'menu-history' },
-  { id: 'references', label: '参考資料・出典', sub: '判断・データの根拠', testId: 'menu-references' },
-  { id: 'glossary', label: '用語集', sub: 'テンパイ・ノーテン・NEXT VISIT などの意味', testId: 'menu-glossary' },
+const MORE: ReadonlyArray<{
+  id: MenuDestination;
+  label: string;
+  sub: string;
+  testId: string;
+  icon: ReactNode;
+}> = [
+  { id: 'settings', label: '設定', sub: '得意ダブル（MY ROUTE）・テーマ', testId: 'nav-settings', icon: <SlidersIcon size={18} /> },
+  { id: 'history', label: 'バージョン履歴', sub: '主な変更の一覧', testId: 'menu-history', icon: <HistoryIcon size={18} /> },
+  { id: 'references', label: '参考資料・出典', sub: '判断・データの根拠', testId: 'menu-references', icon: <BookOpenIcon size={18} /> },
+  { id: 'glossary', label: '用語集', sub: 'テンパイ・ノーテン・NEXT VISIT などの意味', testId: 'menu-glossary', icon: <BookmarkIcon size={18} /> },
 ];
 
 /**
@@ -91,7 +104,6 @@ export function AppMenu({
   versionLabel,
   channelBadge,
 }: AppMenuProps) {
-  // 上から順に少しずつ遅れて滑り込む（行の通し番号）。
   const delay = (index: number) => ({ '--menu-i': index }) as CSSProperties;
   const moreStart = 3 + modes.length;
 
@@ -121,9 +133,13 @@ export function AppMenu({
               <button
                 type="button"
                 data-testid={`menu-${mode.id}`}
+                data-mode={mode.id}
                 aria-current={current === mode.id ? 'page' : undefined}
                 onClick={() => onNavigate(mode.id)}
               >
+                <span className="app-menu__mode-icon" aria-hidden="true">
+                  <ModeIcon mode={mode.id} size={18} />
+                </span>
                 <span className="app-menu__mode-label">{mode.label}</span>
                 <span className="app-menu__mode-scope">{mode.scope}</span>
                 <span className="app-menu__mode-sub">{mode.sub}</span>
@@ -144,8 +160,13 @@ export function AppMenu({
                 aria-current={current === item.id ? 'page' : undefined}
                 onClick={() => onNavigate(item.id)}
               >
-                <span className="app-menu__more-label">{item.label}</span>
-                <span className="app-menu__more-sub">{item.sub}</span>
+                <span className="app-menu__more-icon" aria-hidden="true">
+                  {item.icon}
+                </span>
+                <span className="app-menu__more-text">
+                  <span className="app-menu__more-label">{item.label}</span>
+                  <span className="app-menu__more-sub">{item.sub}</span>
+                </span>
               </button>
             </li>
           ))}
