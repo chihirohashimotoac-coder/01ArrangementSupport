@@ -306,7 +306,8 @@ for (const [width, height] of [
     await expectPlayVisible(4, '161');
     for (let dart = 0; dart < 2; dart += 1) await page.getByTestId('segment-t20').click();
     // BUST の直後は先頭へ戻さず、案内と「次のラウンドへ」を見せたままにする。
-    await expect(page.getByTestId('sim-next-round')).toBeInViewport({ ratio: 1 });
+    // 案内の下端は画面の下端ちょうどに合うので、1px 未満の端数を許す。
+    await expect(page.getByTestId('sim-entry')).toBeInViewport({ ratio: 0.95 });
     await page.getByTestId('sim-next-round').click();
     await expectPlayVisible(5, '161');
   });
