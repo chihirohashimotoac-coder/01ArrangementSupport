@@ -192,21 +192,22 @@ CHECKOUT / SETUP では**実戦入力を開いているあいだだけ**出す�
 
 ## 6. 配色
 
-Dark を既定にし、Settings で Light / Dark を明示的に選択できる。選択は既存の
+Dark を既定にし、Settings（およびメニュー下部）で Light / Dark を明示的に選択できる。選択は既存の
 preferences storage に保存し、再読み込み・PWA 再起動後も維持する。System 選択肢は置かない。
-テーマ変更時は document の color scheme と `theme-color` も同期する。
+テーマ変更時は document の color scheme と `theme-color` も同期する（Dark `#0c1017` / Light `#eef1f5`）。
 
 色・surface・border・shadow・focus は `src/index.css` の semantic CSS token で一元管理し、
-各コンポーネントへテーマ固有色を直書きしない。Dark はグラファイト、Light はアルミを基調とし、
-主操作は反転（Dark: チョーク色の面 / Light: インク色の面）で示す。色は推奨度・判定・盤面など
-意味のある所にだけ使い、盤面の色は実際のダーツボードに合わせる。規則は `docs/DESIGN_SYSTEM.md`。
+各コンポーネントへテーマ固有色を直書きしない。Dark はミッドナイトスレート＋トーナメントブラス、
+Light はクールスレート＋バーントブラスを基調とし、主操作・最重要の基準ルート・選択中状態をブラスで
+明示する。モード識別色・リング補助色・推奨度・判定・盤面の色はすべて文字・記号・形状と併記し、
+盤面の色は実際のダーツボードに合わせる。規則は `docs/DESIGN_SYSTEM.md`。
 
 ## 7. アクセシビリティ
 
 - 全区画に `aria-label`（例:「トリプル20、60点」「ブル、50点」）
 - `role="button"` + `tabIndex` + Enter / Space で盤面をキーボード操作できる
 - タップ領域 44px 以上（`min-height: 2.75rem`）
-- `:focus-visible` で 2px のフォーカスリング（offset 2px。Dark はチョーク色、Light はインク色）
+- `:focus-visible` で 2px のフォーカスリング（offset 2px。Dark は `#f7c948`、Light は `#9a4308`）
 - 採点結果は `aria-live="polite"`、制限時間は `role="timer"`
 - `prefers-reduced-motion: reduce` でアニメーションを無効化（待ち時間も 0。カルーセルは自動送りしない）
 - モーダルは Tab を閉じ込め、Esc で閉じ、開く前の要素へフォーカスを戻す

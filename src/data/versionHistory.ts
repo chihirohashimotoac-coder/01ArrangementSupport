@@ -25,6 +25,20 @@ export interface VersionHistoryEntry {
 /** 新しい順。先頭が現在の版。 */
 export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
   {
+    label: 'v1.9.0 UI/UX 全面刷新（Oche Brass & Championship Slate）',
+    date: '2026-12-14',
+    summary:
+      '競技用スコアボードの視認性とブランドの一貫性を高めるため、全画面の配色・カード階層・アイコン・レスポンシブ配置を全面的に刷新しました。CHECKOUT / SETUP / NEXT VISIT / TRAINING / SIMULATION の推奨・採点・計算と、保存済みの設定・学習履歴・League Order 連携は変更していません。',
+    changes: [
+      '従来の無彩色ベースから、深いチャコールスレートとトーナメントブラスの配色体系（Oche Brass & Championship Slate）へ刷新しました。Dark / Light の両テーマで本文コントラスト比 4.5:1 以上を満たします。',
+      'モード別のアクセントカラーと統一 SVG アイコンを導入し、ホームの 4 モードカード・ハンバーガーメニュー・ヘッダーの視認性と識別性を高めました。',
+      'STANDARD / BEST の基準ルートカードに頂部アクセント帯と立体階層を設け、トリプル（二重枠＋ブラス）・ダブル（上辺帯＋エメラルド）を色と形の両方で瞬時に見分けられるようにしました。',
+      '残り点の入力欄、StatusBar の残り本数表示、TRAINING の設定・学習履歴ダッシュボード、SIMULATION の設定・GAME REVIEW、設定画面のテーマ見本、各種サブページまで全画面のコンポーネント外観を統一しました。',
+      'ホーム画面の PC 2 列レイアウト（例題で見る／残り点の地図）と、モバイル幅でのカルーセルインジケーターの折り返し配置を改善しました。',
+    ],
+    current: true,
+  },
+  {
     label: 'v1.8.0 League Order との連携（アレンジ練習・試合履歴の評価）',
     date: '2026-12-14',
     summary:
@@ -36,7 +50,6 @@ export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
       'このアプリを更新すると、League Order を更新しなくても、League Order の評価が次から新しい版で行われます（公開中の版を engine-version.json で知らせます）。練習中の TRAINING・SIMULATION が更新のために再読み込みされることはありません。',
       'League Order とのやり取りは、許可した League Order の画面とだけ、決まった形式のメッセージで行います。それ以外の相手からの依頼には応えません。',
     ],
-    current: true,
   },
   {
     label: 'v1.7.0 「戻る」と途中保存、実戦入力と TRAINING を 1 画面で',

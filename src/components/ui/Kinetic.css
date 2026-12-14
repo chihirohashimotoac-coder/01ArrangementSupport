@@ -5,7 +5,7 @@
 .kinetic__char {
   display: inline-block;
   white-space: pre;
-  animation: kinetic-rise 720ms var(--ease-out-expo) both;
+  animation: kinetic-rise 680ms var(--ease-out-expo) both;
   animation-delay: var(--k-delay);
 }
 .kinetic__char--em {
@@ -16,17 +16,17 @@
 /* 強調の札は文字ごとに切れないよう、左右の端だけ角を丸める。 */
 .kinetic__char--em:first-of-type,
 .kinetic__char:not(.kinetic__char--em) + .kinetic__char--em {
-  padding-left: 0.08em;
+  padding-left: 0.1em;
   border-radius: var(--radius-xs) 0 0 var(--radius-xs);
 }
 .kinetic__char--em:has(+ .kinetic__char:not(.kinetic__char--em)),
 .kinetic__char--em:last-child {
-  padding-right: 0.08em;
+  padding-right: 0.1em;
   border-radius: 0 var(--radius-xs) var(--radius-xs) 0;
 }
 
 @keyframes kinetic-rise {
-  0% { opacity: 0; transform: translateY(105%) rotate(6deg); filter: blur(4px); }
+  0% { opacity: 0; transform: translateY(105%) rotate(4deg); filter: blur(3px); }
   60% { opacity: 1; filter: blur(0); }
   100% { opacity: 1; transform: none; filter: none; }
 }
@@ -40,23 +40,22 @@
 .rolling {
   display: inline-flex;
   overflow: hidden;
-  /* 桁が上下へはみ出して見えないよう、行の高さで切る。 */
   line-height: inherit;
   vertical-align: bottom;
 }
 .rolling__digit {
   display: inline-block;
-  animation: rolling-in 520ms var(--ease-spring) both;
-  animation-delay: calc(var(--r-i) * 40ms);
+  animation: rolling-in 480ms var(--ease-spring) both;
+  animation-delay: calc(var(--r-i) * 36ms);
 }
 @keyframes rolling-in {
-  from { opacity: 0; transform: translateY(70%); filter: blur(2px); }
+  from { opacity: 0; transform: translateY(65%); filter: blur(2px); }
   to { opacity: 1; transform: none; filter: none; }
 }
 
 /* --- 一度きりの「スタンプ」（BUST / CHECKOUT! / GAME SHOT） ---------------- */
 @keyframes stamp-in {
-  0% { opacity: 0; transform: scale(1.8); letter-spacing: 0.5em; filter: blur(6px); }
-  55% { opacity: 1; transform: scale(0.94); letter-spacing: 0.06em; filter: none; }
+  0% { opacity: 0; transform: scale(1.65); letter-spacing: 0.42em; filter: blur(5px); }
+  55% { opacity: 1; transform: scale(0.95); letter-spacing: 0.06em; filter: none; }
   100% { opacity: 1; transform: none; }
 }

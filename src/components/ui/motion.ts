@@ -23,7 +23,7 @@ export function prefersReducedMotion(): boolean {
  * IntersectionObserver が無い環境では最初から true を返す（演出なしで最終形を出す）。
  * 一度 true になったら戻さない（スクロールのたびに繰り返し再生しない）。
  */
-export function useInView<T extends Element>(rootMargin = '0px 0px -8% 0px') {
+export function useInView<T extends Element>(rootMargin = '0px') {
   const ref = useRef<T | null>(null);
   const [inView, setInView] = useState(() => typeof IntersectionObserver === 'undefined');
 

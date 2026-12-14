@@ -1,14 +1,15 @@
 /*
- * Design system — "Calibrated Instrument"（docs/DESIGN_SYSTEM.md）
+ * Design system — "Oche Brass & Championship Slate"（docs/DESIGN_SYSTEM.md）
  *
- * 1. 本体は無彩色（Dark = グラファイト / Light = アルミ）。操作の主役は
- *    チョーク色（Dark）・インク色（Light）の反転で示し、装飾の色は持たない。
- * 2. 色は「意味」にだけ使う。推奨度 S / A / B / C、判定（良い・見直し・誤り）、
- *    盤面の実物の配色、盤面で指している的（target）。
- * 3. 数字が主役。残り点・ターゲット・本数は Archivo の可変幅（condensed）と
- *    等幅数字（tabular-nums）で、桁がそろう計器の表示として組む。
- *
- * 各コンポーネントはここの semantic token だけを参照し、テーマ固有色を直書きしない。
+ * 1. プロ・スティールダーツ競技場の精密スコアボードと真鍮バレルから着想を得た二相テーマ。
+ *    - Dark（既定）: Championship Night（ミッドナイトスレート × チョーク白 × 真鍮アンバー）
+ *    - Light: Daylight Arena（ポーセリンスレート × 深いインク × バーントアンバー）
+ * 2. 明確な 4 段階のサーフェス階層（凹み窓 → 地 → カード → 浮上カード）と繊細な光の縁取りで、
+ *    競技中でも「残り点」「推奨ルート」「次の操作」へ一瞬で視線が届く。
+ * 3. 推奨度 S / A / B / C・判定・モード識別・盤面の的は、WCAG AA（4.5:1 以上）を満たす
+ *    意味トークンで一元管理し、色に加えて文字・記号・形状を必ず併記する。
+ * 4. 数字が主役。既存のローカル同梱可変フォント Archivo 01AS（condensed + tabular-nums）と
+ *    システム日本語フォントのみで構成し、外部フォント・外部依存を追加しない。
  */
 
 /* Archivo（SIL OFL 1.1, src/assets/fonts/OFL-Archivo.txt）。ラテン文字のみ同梱し、
@@ -30,7 +31,7 @@
   /* --- Typography ------------------------------------------------------- */
   --font-sans: 'Archivo 01AS', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP',
     'Noto Sans CJK JP', 'Yu Gothic UI', 'Yu Gothic', Meiryo, system-ui, sans-serif;
-  /* 計器の数字。幅を詰めて大きく組む。 */
+  /* スコアボードの数字。幅を詰めて大きく組む。 */
   --stretch-numeral: 78%;
   --stretch-label: 92%;
   --text-2xs: 0.6875rem;
@@ -55,89 +56,105 @@
   --space-7: 2rem;
   --space-8: 3rem;
 
-  /* --- Shape：階層ごとに半径を変える（全部を同じ角丸にしない） ------------- */
-  --radius-xs: 3px; /* バッジ・タグ */
-  --radius-s: 6px; /* チップ・ボタン・入力 */
-  --radius-m: 10px; /* パネル */
+  /* --- Shape：階層ごとに半径を変える -------------------------------------- */
+  --radius-xs: 4px; /* バッジ・タグ */
+  --radius-s: 8px; /* チップ・ボタン・入力 */
+  --radius-m: 14px; /* カード・パネル */
+  --radius-l: 18px; /* ヒーロー・モーダル */
   --tap: 2.75rem; /* 44px */
 
   /* --- Motion ------------------------------------------------------------ */
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
-  /* 立ち上がりが速く、最後にゆっくり止まる（文字・帯が伸びる動き）。 */
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-  /* わずかに行き過ぎて戻る（つまみ・山形・スタンプ）。 */
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
   --dur-fast: 120ms;
-  --dur-base: 180ms;
-  --dur-slow: 260ms;
+  --dur-base: 190ms;
+  --dur-slow: 280ms;
 
   /* --- Layout ------------------------------------------------------------ */
   --content-max: 76rem;
   --reading-max: 44rem;
 }
 
-/* Dark（既定）: Tungsten graphite + chalk. */
+/* Dark（既定）: Championship Night — ミッドナイトスレート × 真鍮アンバー */
 :root,
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --background: #15181b;
-  --background-deep: #15181b;
-  --surface: #1c2024;
-  --surface-alt: #111417; /* 凹んだ窓（入力欄・数字の表示窓） */
-  --surface-elevated: #23282d;
-  --surface-highlight: #2b3137;
-  --chip: #23282d;
-  --text: #eeece7;
-  --text-secondary: #b5b9be;
-  --text-dim: #8e949b;
-  --border: #2d3338;
-  --border-strong: #434b53;
-  /* 主操作。チョーク色の面にインクの文字（反転）。 */
-  --accent: #eeece7;
-  --accent-hover: #ffffff;
-  --accent-soft: rgba(238, 236, 231, 0.08);
-  --accent-contrast: #15181b;
-  --success: #6fd6a2;
-  --success-soft: rgba(111, 214, 162, 0.12);
-  --warning: #e8c46a;
-  --warning-soft: rgba(232, 196, 106, 0.12);
-  --danger: #f28b85;
-  --danger-soft: rgba(242, 139, 133, 0.12);
-  /* 取り消せない操作の主ボタン（白文字で 4.5:1 以上）。 */
-  --danger-solid: #b3261e;
+  --background: #0c1017;
+  --background-deep: #070a0f;
+  --bg-glow: radial-gradient(64rem 34rem at 50% -10%, rgba(240, 180, 41, 0.085), transparent 62%),
+    radial-gradient(46rem 28rem at 92% 14%, rgba(74, 222, 154, 0.045), transparent 60%);
+  --surface: #141a24;
+  --surface-alt: #090c12; /* 凹んだ窓（入力欄・数字の表示窓・セグメント溝） */
+  --surface-elevated: #1b2330; /* 浮上カード（STANDARD / BEST・得点入力・モーダル） */
+  --surface-highlight: #232d3d;
+  --chip: #18202c;
+  --text: #f2f4f8;
+  --text-secondary: #b6c0cf;
+  --text-dim: #8e9bb0; /* 全サーフェスで WCAG AA 4.5:1 以上（最小 5.61:1） */
+  --border: #253042;
+  --border-strong: #394860;
+  /* 主アクセント: Tournament Brass Gold（対 #0c1017 コントラスト 10.22:1） */
+  --accent: #f0b429;
+  --accent-hover: #f7c948;
+  --accent-soft: rgba(240, 180, 41, 0.14);
+  --accent-border: rgba(240, 180, 41, 0.42);
+  --accent-text: #f5c242;
+  --accent-contrast: #0c1017;
+  --accent-grad: linear-gradient(135deg, #f7c948 0%, #e5a11a 100%);
+  /* モード別の控えめな識別色（アイコン・上部アクセント・地図帯） */
+  --mode-checkout: #4ade9a;
+  --mode-checkout-soft: rgba(74, 222, 154, 0.13);
+  --mode-setup: #6bb8ff;
+  --mode-setup-soft: rgba(107, 184, 255, 0.13);
+  --mode-training: #f5c242;
+  --mode-training-soft: rgba(245, 194, 66, 0.13);
+  --mode-simulation: #ff8a8a;
+  --mode-simulation-soft: rgba(255, 138, 138, 0.13);
+  /* リング別の控えめな輪郭アクセント（形と併記） */
+  --ring-triple-edge: #f0b429;
+  --ring-double-edge: #4ade9a;
+  --success: #4ade9a;
+  --success-soft: rgba(74, 222, 154, 0.14);
+  --warning: #f5c242;
+  --warning-soft: rgba(245, 194, 66, 0.14);
+  --danger: #ff8a8a;
+  --danger-soft: rgba(255, 138, 138, 0.14);
+  /* 取り消せない操作の主ボタン（白文字で 5.62:1） */
+  --danger-solid: #c62828;
   --danger-contrast: #ffffff;
-  /* モーダルの背面を沈める幕。 */
-  --scrim: rgba(5, 7, 9, 0.62);
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 6px 18px rgba(0, 0, 0, 0.32);
-  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.42);
-  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --inset-well: inset 0 1px 3px rgba(0, 0, 0, 0.45);
-  --focus-ring: #eeece7;
+  --scrim: rgba(4, 7, 12, 0.72);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.38);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-lg: 0 22px 52px rgba(0, 0, 0, 0.56);
+  --shadow-accent: 0 6px 20px rgba(240, 180, 41, 0.22);
+  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --inset-well: inset 0 2px 5px rgba(0, 0, 0, 0.52);
+  --focus-ring: #f7c948;
   --positive: var(--success);
   --positive-bg: var(--success-soft);
   --negative: var(--danger);
   --warn-bg: var(--danger-soft);
-  --warn-fg: #f6aca7;
+  --warn-fg: #ffa4a4;
   --caution-bg: var(--warning-soft);
-  --caution-fg: #efd38c;
-  --grade-s-bg: rgba(111, 214, 162, 0.13);
-  --grade-s-fg: #7fdcac;
-  --grade-a-bg: rgba(132, 182, 245, 0.13);
-  --grade-a-fg: #97c1f7;
-  --grade-b-bg: rgba(232, 196, 106, 0.13);
-  --grade-b-fg: #ebcb7b;
-  --grade-c-bg: rgba(242, 139, 133, 0.13);
-  --grade-c-fg: #f5a19c;
+  --caution-fg: #f7d06b;
+  --grade-s-bg: rgba(74, 222, 154, 0.14);
+  --grade-s-fg: #4ade9a;
+  --grade-a-bg: rgba(107, 184, 255, 0.14);
+  --grade-a-fg: #6bb8ff;
+  --grade-b-bg: rgba(245, 194, 66, 0.14);
+  --grade-b-fg: #f5c242;
+  --grade-c-bg: rgba(255, 138, 138, 0.14);
+  --grade-c-fg: #ff8a8a;
   /* 盤面で「いま指している的」。盤面の focus とルートのチップを同じ色で結ぶ。 */
-  --target: #e3a64a;
-  --target-soft: rgba(227, 166, 74, 0.14);
-  --board-surround: #0d0f11;
-  --board-edge: #3d444b;
-  --board-wire: #b9bec4;
-  --board-number: #eeece7;
-  --segment-dark: #1d1f22;
-  --segment-light: #eee2c4;
+  --target: #f7c948;
+  --target-soft: rgba(247, 201, 72, 0.16);
+  --board-surround: #090c11;
+  --board-edge: #3a4659;
+  --board-wire: #c3cbd6;
+  --board-number: #f2f4f8;
+  --segment-dark: #191d24;
+  --segment-light: #efe3c5;
   --segment-red: #cd2c33;
   --segment-green: #17834a;
   /* 狙う的は赤・緑の区画との明るさの比を 3:1 以上にする（2026-11-01 監査 D-M3）。 */
@@ -147,62 +164,79 @@
   --focus-stroke: #ffe1a6;
 }
 
-/* Light: Aluminum + ink. */
+/* Light: Daylight Arena — ポーセリンスレート × 深いインク × バーントアンバー */
 :root[data-theme='light'] {
   color-scheme: light;
-  --background: #e7e9ec;
-  --background-deep: #e7e9ec;
-  --surface: #f6f7f8;
-  --surface-alt: #e0e3e6;
+  --background: #eef1f5;
+  --background-deep: #e2e7ef;
+  --bg-glow: radial-gradient(60rem 30rem at 50% -10%, rgba(180, 83, 9, 0.065), transparent 62%),
+    radial-gradient(44rem 26rem at 92% 14%, rgba(12, 110, 70, 0.045), transparent 60%);
+  --surface: #f9fafb;
+  --surface-alt: #e4e9f0;
   --surface-elevated: #ffffff;
-  --surface-highlight: #d6dade;
+  --surface-highlight: #dae1eb;
   --chip: #ffffff;
-  --text: #15181b;
-  --text-secondary: #444b53;
-  --text-dim: #5b626b;
-  --border: #ccd1d6;
-  --border-strong: #a4abb3;
-  --accent: #15181b;
-  --accent-hover: #2b3036;
-  --accent-soft: rgba(21, 24, 27, 0.06);
-  --accent-contrast: #f6f7f8;
-  --success: #11704a;
-  --success-soft: rgba(17, 112, 74, 0.09);
-  --warning: #7d5800;
-  --warning-soft: rgba(176, 125, 0, 0.11);
-  --danger: #b0271f;
-  --danger-soft: rgba(176, 39, 31, 0.08);
-  --danger-solid: #a3231c;
+  --text: #101828;
+  --text-secondary: #3b475c;
+  --text-dim: #4e5d75; /* 全サーフェスで WCAG AA 4.5:1 以上（最小 5.47:1） */
+  --border: #cfd7e3;
+  --border-strong: #9aa7ba;
+  /* 主アクセント: Burnt Brass（白文字で 5.02:1、ホバー 7.09:1） */
+  --accent: #b45309;
+  --accent-hover: #92400e;
+  --accent-soft: rgba(180, 83, 9, 0.1);
+  --accent-border: rgba(180, 83, 9, 0.36);
+  --accent-text: #9a4308;
+  --accent-contrast: #ffffff;
+  --accent-grad: linear-gradient(135deg, #c25e0c 0%, #9a4308 100%);
+  --mode-checkout: #09633e;
+  --mode-checkout-soft: rgba(9, 99, 62, 0.1);
+  --mode-setup: #1753a6;
+  --mode-setup-soft: rgba(23, 83, 166, 0.1);
+  --mode-training: #9a4308;
+  --mode-training-soft: rgba(154, 67, 8, 0.1);
+  --mode-simulation: #b42318;
+  --mode-simulation-soft: rgba(180, 35, 24, 0.1);
+  --ring-triple-edge: #b45309;
+  --ring-double-edge: #09633e;
+  --success: #09633e;
+  --success-soft: rgba(9, 99, 62, 0.1);
+  --warning: #854d0e;
+  --warning-soft: rgba(133, 77, 14, 0.11);
+  --danger: #b42318;
+  --danger-soft: rgba(180, 35, 24, 0.09);
+  --danger-solid: #b42318;
   --danger-contrast: #ffffff;
-  --scrim: rgba(21, 24, 27, 0.42);
-  --shadow-sm: 0 1px 2px rgba(21, 24, 27, 0.08);
-  --shadow-md: 0 6px 18px rgba(21, 24, 27, 0.08);
-  --shadow-lg: 0 16px 40px rgba(21, 24, 27, 0.12);
-  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --inset-well: inset 0 1px 3px rgba(21, 24, 27, 0.12);
-  --focus-ring: #15181b;
+  --scrim: rgba(16, 24, 40, 0.48);
+  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.08);
+  --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.08), 0 2px 6px rgba(16, 24, 40, 0.05);
+  --shadow-lg: 0 18px 44px rgba(16, 24, 40, 0.14);
+  --shadow-accent: 0 4px 14px rgba(180, 83, 9, 0.22);
+  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --inset-well: inset 0 1px 3px rgba(16, 24, 40, 0.12);
+  --focus-ring: #9a4308;
   --positive: var(--success);
   --positive-bg: var(--success-soft);
   --negative: var(--danger);
   --warn-bg: var(--danger-soft);
-  --warn-fg: #a3231c;
+  --warn-fg: #a61f15;
   --caution-bg: var(--warning-soft);
-  --caution-fg: #6e4e00;
-  --grade-s-bg: rgba(17, 112, 74, 0.1);
-  --grade-s-fg: #0f6a45;
-  --grade-a-bg: rgba(31, 95, 184, 0.1);
-  --grade-a-fg: #1c58ab;
-  --grade-b-bg: rgba(125, 88, 0, 0.11);
-  --grade-b-fg: #6e4e00;
-  --grade-c-bg: rgba(176, 39, 31, 0.09);
-  --grade-c-fg: #a3231c;
-  --target: #845000;
-  --target-soft: rgba(176, 112, 10, 0.12);
-  --board-surround: #1a1d20;
-  --board-edge: #5a626a;
-  --board-wire: #d3d7dc;
-  --board-number: #f6f7f8;
-  --segment-dark: #212428;
+  --caution-fg: #78450b;
+  --grade-s-bg: rgba(9, 99, 62, 0.11);
+  --grade-s-fg: #09633e;
+  --grade-a-bg: rgba(23, 83, 166, 0.11);
+  --grade-a-fg: #1753a6;
+  --grade-b-bg: rgba(133, 77, 14, 0.11);
+  --grade-b-fg: #854d0e;
+  --grade-c-bg: rgba(180, 35, 24, 0.1);
+  --grade-c-fg: #b42318;
+  --target: #9a4308;
+  --target-soft: rgba(154, 67, 8, 0.12);
+  --board-surround: #151a22;
+  --board-edge: #536074;
+  --board-wire: #d6dce4;
+  --board-number: #f9fafb;
+  --segment-dark: #1d222b;
   --segment-light: #f0e5c8;
   --segment-red: #c82c35;
   --segment-green: #147c45;
@@ -218,7 +252,9 @@ html { background: var(--background); }
 body {
   min-height: 100dvh;
   overflow-x: hidden;
-  background: var(--background);
+  background-color: var(--background);
+  background-image: var(--bg-glow);
+  background-repeat: no-repeat;
   color: var(--text);
   font-family: var(--font-sans);
   font-size: 16px;
@@ -259,16 +295,15 @@ p { text-wrap: pretty; }
 
 /*
  * 画面の切り替え（モード・設定・履歴など）で、新しい画面がわずかに浮き上がって現れる。
- * 答えの位置を前提にしたスクロールは、入力を終えたときにだけ起きるので、この入場とは重ならない。
  */
 @keyframes view-in {
-  from { opacity: 0; transform: translateY(10px); }
+  from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
 }
 
 /*
  * 動きを減らす設定では、すべての動きを止めて最終形をすぐに出す。
- * 待ち時間（delay）も 0 にする。残すと、文字や帯が待ち時間のあいだ見えないままになる。
+ * 待ち時間（delay）も 0 にする。
  */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

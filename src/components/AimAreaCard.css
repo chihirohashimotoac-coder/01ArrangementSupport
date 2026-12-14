@@ -12,6 +12,7 @@
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-m);
+  box-shadow: var(--shadow-sm);
 }
 
 .aim-area__title {
@@ -23,9 +24,13 @@
 }
 
 .aim-area__kicker {
-  font-size: var(--text-xs);
-  font-weight: 600;
-  color: var(--text-dim);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  padding: 0.14rem 0.45rem;
+  border-radius: var(--radius-xs);
 }
 
 .aim-area__name {
