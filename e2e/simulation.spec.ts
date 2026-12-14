@@ -305,6 +305,8 @@ for (const [width, height] of [
     await page.getByTestId('sim-next-round').click();
     await expectPlayVisible(4, '161');
     for (let dart = 0; dart < 2; dart += 1) await page.getByTestId('segment-t20').click();
+    // BUST の直後は先頭へ戻さず、案内と「次のラウンドへ」を見せたままにする。
+    await expect(page.getByTestId('sim-next-round')).toBeInViewport({ ratio: 1 });
     await page.getByTestId('sim-next-round').click();
     await expectPlayVisible(5, '161');
   });
@@ -335,6 +337,8 @@ test('スマホ幅でゲームを終えたときは、プレイ画面の先頭�
   await expect(page.getByTestId('sim-next-round')).toBeFocused();
 
   const before = await page.evaluate(() => window.scrollY);
+  // 先頭（0）にいると「先頭へ戻した」かどうかを見分けられない。
+  expect(before).toBeGreaterThan(0);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('sim-review')).toBeVisible();
   expect(await page.evaluate(() => window.scrollY)).toBe(before);
