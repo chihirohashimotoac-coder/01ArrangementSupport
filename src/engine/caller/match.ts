@@ -533,7 +533,45 @@ export type RestoreError = 'NOT_OBJECT' | 'UNKNOWN_SCHEMA' | 'MODEL_MISMATCH' | 
  * 製品の試合だけが対象（校正ハーネスの σ 直接指定の試合は復元しない）。
  */
 export function restoreMatch(raw: unknown): { ok: true; state: CallerMatchState } | { ok: false; error: RestoreError } {
-  if (!isObj(raw)) return { ok: false, error: 'NOT_OBJECT' };
+  // 例外（壊れた値・Proxy の罠など）は外へ出さず CORRUPT にする。呼び出し側は戻り値だけを見ればよい
+  try {
+    if (!isObj(raw)) return { ok: false, error: 'NOT_OBJECT' };
+    if (!isPlainData(raw)) return { ok: false, error: 'CORRUPT' };
+    return restoreChecked(raw);
+  } catch {
+    return { ok: false, error: 'CORRUPT' };
+  }
+}
+
+/** 調べる節点数の上限（共有参照を組み合わせた入力で走査が爆発しないように）。正規の状態は 13 節点（Bo9 の 482 ビジット後も同じ）。 */
+const PLAIN_DATA_NODE_LIMIT = 100_000;
+
+/**
+ * 保存値が JSON・構造化複製で作れる素のデータだけか。値を読む前に、プロパティ記述子だけで調べる（getter を呼ばない）。
+ * 素の配列・オブジェクト（プロトタイプが Array / Object）、自身のプロパティは列挙可能なデータ（配列の length を除く）、
+ * シンボルのキーなし、循環参照なし、値は文字列・数値・真偽値・null・undefined。
+ */
+function isPlainData(root: object): boolean {
+  let budget = PLAIN_DATA_NODE_LIMIT;
+  const ancestors = new Set<object>();
+  const visit = (v: unknown): boolean => {
+    if (v === null || v === undefined || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return true;
+    if (typeof v !== 'object') return false;
+    if ((budget -= 1) < 0 || ancestors.has(v)) return false;
+    const isArray = Array.isArray(v);
+    if (Object.getPrototypeOf(v) !== (isArray ? Array.prototype : Object.prototype)) return false;
+    if (Object.getOwnPropertySymbols(v).length > 0) return false;
+    ancestors.add(v);
+    const ok = Object.entries(Object.getOwnPropertyDescriptors(v)).every(
+      ([k, d]) => (isArray && k === 'length') || (d.enumerable === true && 'value' in d && visit(d.value)),
+    );
+    ancestors.delete(v);
+    return ok;
+  };
+  return visit(root);
+}
+
+function restoreChecked(raw: Record<string, unknown>): { ok: true; state: CallerMatchState } | { ok: false; error: RestoreError } {
   if (raw.schemaVersion !== CALLER_MATCH_SCHEMA_VERSION) return { ok: false, error: 'UNKNOWN_SCHEMA' };
   if (raw.modelVersion !== CALLER_MODEL_ID) return { ok: false, error: 'MODEL_MISMATCH' };
   const n = raw.mode === 'solo' ? 1 : 2;

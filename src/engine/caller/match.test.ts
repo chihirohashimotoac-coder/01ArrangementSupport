@@ -198,6 +198,9 @@ describe('R04 決定性と直列化（エンジン）', () => {
       (m) => Object.defineProperty(m.legWins, 0, { value: 5, enumerable: false }),
       (m) => Object.defineProperty(m, 'leg', { get: () => 1, enumerable: true }),
       (m) => (m[Symbol('x')] = 1),
+      // 例外を投げる getter・循環参照は、例外ではなく CORRUPT（監査 P1-8 Minor 1）
+      (m) => Object.defineProperty(m, 'leg', { get: () => { throw new Error('boom'); }, enumerable: true }),
+      (m) => (m.players[0].self = m.players[0]),
     ];
     const holeAccepted = holes.filter((edit) => {
       const m = structuredClone(mid);
@@ -205,6 +208,13 @@ describe('R04 決定性と直列化（エンジン）', () => {
       return restoreMatch(m).ok;
     });
     expect(holeAccepted.length).toBe(0);
+    // どんな値でも例外を外へ出さない（すべての罠が例外を投げる Proxy）
+    const trap = () => {
+      throw new Error('trap');
+    };
+    const hostile = new Proxy({}, { get: trap, getPrototypeOf: trap, ownKeys: trap, getOwnPropertyDescriptor: trap, has: trap });
+    expect(restoreMatch(hostile).ok).toBe(false);
+    expect(restoreMatch({ ...structuredClone(mid), players: new Proxy(structuredClone(mid).players, { get: trap }) }).ok).toBe(false);
     // 作り直した値に undefined のキーがあっても、JSON（キーが消える）と構造化複製（残る）のどちらの保存も通る
     const live = throwNextDart(startVisit(productSolo(7)));
     expect(restoreMatch(structuredClone(live)).ok).toBe(true);
