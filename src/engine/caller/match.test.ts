@@ -193,6 +193,11 @@ describe('R04 決定性と直列化（エンジン）', () => {
       // 素のオブジェクト以外（Map・Date など）を同じキーの素のオブジェクトの位置に置く
       (m) => (m.players[0].ability = Object.assign(new Map(), m.players[0].ability)),
       (m) => (m.players[0].ability = Object.setPrototypeOf({ ...m.players[0].ability }, null)),
+      // 列挙不可・アクセサ・シンボルのプロパティ（Object.keys に出ない）で値を変える（監査 P1-7 Minor 1）
+      (m) => Object.defineProperty(m, 'legWinner', { value: 99, enumerable: false }),
+      (m) => Object.defineProperty(m.legWins, 0, { value: 5, enumerable: false }),
+      (m) => Object.defineProperty(m, 'leg', { get: () => 1, enumerable: true }),
+      (m) => (m[Symbol('x')] = 1),
     ];
     const holeAccepted = holes.filter((edit) => {
       const m = structuredClone(mid);

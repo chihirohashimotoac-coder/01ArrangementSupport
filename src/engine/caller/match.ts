@@ -468,6 +468,12 @@ function sameValue(expected: unknown, saved: unknown): boolean {
   if (typeof expected !== typeof saved) return false;
   if (typeof expected !== 'object' || expected === null || saved === null) return expected === saved;
   if (Array.isArray(expected) !== Array.isArray(saved)) return false;
+  // JSON・構造化複製の結果は素の配列・オブジェクトで、自身のプロパティは列挙可能なデータだけ（length を除く）。
+  // Date や Map（キーが無く {} に見える）、列挙不可やアクセサ・シンボルのプロパティ（Object.keys に出ない）は拒否する
+  if (Object.getPrototypeOf(saved) !== (Array.isArray(saved) ? Array.prototype : Object.prototype)) return false;
+  if (Object.getOwnPropertySymbols(saved).length > 0) return false;
+  const descriptors = Object.entries(Object.getOwnPropertyDescriptors(saved)).filter(([k]) => !(Array.isArray(saved) && k === 'length'));
+  if (descriptors.some(([, d]) => !d.enumerable || !('value' in d))) return false;
   if (Array.isArray(expected)) {
     const other = saved as unknown[];
     // 空き要素（delete arr[i]）や添字以外のキー（arr.extra = 1）は every が飛ばすので、キーが 0..n-1 ちょうどかも照合する
@@ -477,8 +483,6 @@ function sameValue(expected: unknown, saved: unknown): boolean {
     };
     return expected.length === other.length && dense(expected) && dense(other) && expected.every((v, i) => sameValue(v, other[i]));
   }
-  // JSON・構造化複製の結果は素のオブジェクト。Date や Map などはキーが無く {} と同じに見えるので型で拒否する
-  if (Object.getPrototypeOf(saved) !== Object.prototype) return false;
   const x = expected as Record<string, unknown>;
   const y = saved as Record<string, unknown>;
   const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
