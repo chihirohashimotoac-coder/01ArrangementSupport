@@ -2,24 +2,61 @@
  * CALLER の校正（オフライン専用）。
  *
  *   npm run calibrate:caller            … 全節点を校正し、校正表を書き出す
- *   npm run calibrate:caller -- --rows=0,1  … 指定行だけ（診断用）
+ *   npm run calibrate:caller -- --refit=15-0-solo,15-1-solo --trials=8000 --seed=0x5eed0003
+ *     … 独立評価で未達だったセルの節点だけを、新しい探索 seed と多い試行数で探索し直す（他の節点は今の表のまま）
  *
  * 1. First9 共通校正: 各行の序盤 σ を、単独の序盤 3 ビジットの First9 が行の値になるよう二分探索。
  * 2. 後半 σ: 各行 × 3DA 節点 × モード（単独 1 Leg / 同実力 2 人 Bo3）で 3DA が節点の値になるよう二分探索。
  * 探索は共通乱数（同じ探索 seed）で行う。評価は別の seed で audit.ts が行う（探索値を合格扱いしない）。
  */
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { runPool } from './pool';
 import type { FitResult, Task } from './tasks';
 import { CALIBRATION_FIRST9_ROWS } from './grid';
-import { writeCalibrationTable, type TableRow } from './writeTable';
+import { writeCalibrationGate, writeCalibrationTable, type TableRow } from './writeTable';
 import { averageAtPosition, KNOT_POSITIONS } from '../../src/engine/caller/ability';
+import { CALLER_CALIBRATION } from '../../src/data/callerCalibration.generated';
 import { sigmaForFirst9Ppr, sigmaForPpr } from '../../src/engine/simulation/accuracy';
 
 export const MODEL_VERSION = 'caller-model-1';
 export const FIT = { firstSeed: 0x5eed0001, lateSeed: 0x5eed0002, firstTrials: 4000, soloTrials: 1500, dualTrials: 600, iterations: 11 };
 
+/** 未達セルの節点だけを探索し直す（独立評価の seed は使わない）。 */
+async function refit(spec: string, trials: number, seed: number) {
+  const started = Date.now();
+  const keys = spec.split(',').map((k) => /^(\d+)-(\d+)-(solo|dual)$/.exec(k.trim()));
+  if (keys.some((m) => m === null)) throw new Error(`--refit の形式が不正です: ${spec}`);
+  const rows = CALLER_CALIBRATION.rows;
+  const tasks: Task[] = keys.map((m) => {
+    const [r, k, mode] = [Number(m![1]), Number(m![2]), m![3] as 'solo' | 'dual'];
+    const row = rows[r];
+    return { kind: 'fit-late', id: `late-${r}-${k}-${mode}`, mode, first9: row.first9, average: row.averages[k], firstSigma: row.firstSigma,
+      guess: row.lateSigma[mode][k], seed, trials, iterations: FIT.iterations };
+  });
+  const res = await runPool<FitResult>(tasks, { onDone: (t, r, ms, d) => console.log(`[${d}/${tasks.length}] ${t.id} ${r.status} sigma=${r.sigma.toFixed(4)} value=${r.value.toFixed(3)} ${ms}ms`) });
+  const failed = [...res].filter(([, v]) => v.status !== 'fit').map(([k]) => k);
+  if (failed.length > 0) throw new Error(`挟み込みに失敗: ${failed.join(',')}`);
+  const table: TableRow[] = rows.map((row, r) => ({
+    first9: row.first9, firstSigma: row.firstSigma, averages: [...row.averages],
+    lateSigma: {
+      solo: row.lateSigma.solo.map((v, k) => res.get(`late-${r}-${k}-solo`)?.sigma ?? v),
+      dual: row.lateSigma.dual.map((v, k) => res.get(`late-${r}-${k}-dual`)?.sigma ?? v),
+    },
+  }));
+  const fitLog = JSON.parse(readFileSync('docs/reports/caller-calibration-fit.json', 'utf8'));
+  fitLog.refits = [...(fitLog.refits ?? []), { seed, trials, minutes: (Date.now() - started) / 60000,
+    knots: Object.fromEntries([...res].map(([k, v]) => [k, { sigma: v.sigma, value: v.value, n: v.attempts.length }])) }];
+  writeFileSync('docs/reports/caller-calibration-fit.json', JSON.stringify(fitLog, null, 1));
+  writeCalibrationTable({ modelVersion: MODEL_VERSION, rows: table, note: `${TABLE_NOTE} 再探索: ${fitLog.refits.map((x: { seed: number; trials: number; knots: object }) => `seed=${x.seed} 試行=${x.trials} 節点=${Object.keys(x.knots).join('/')}`).join('；')}。` });
+  writeCalibrationGate({ modelVersion: MODEL_VERSION, status: 'unverified', modelHash: null, evalSeeds: [], uncalibratedCells: [], note: '独立評価の前。' });
+}
+
+const TABLE_NOTE = `探索 seed first=${FIT.firstSeed} late=${FIT.lateSeed}、試行 First9=${FIT.firstTrials} / 単独=${FIT.soloTrials} Leg / 対戦=${FIT.dualTrials} Bo3。合否は audit:caller の独立評価で判定する。`;
+
 async function main() {
+  const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
+  const spec = arg('refit');
+  if (spec !== undefined) return refit(spec, Number(arg('trials') ?? 8000), Number(arg('seed') ?? 0x5eed0003));
   const started = Date.now();
   const rows = CALIBRATION_FIRST9_ROWS;
   const firstTasks: Task[] = rows.map((first9, r) => ({
@@ -57,11 +94,11 @@ async function main() {
   const failed = [...first.entries(), ...late.entries()].filter(([, v]) => v.status !== 'fit').map(([k]) => k);
   writeCalibrationTable({
     modelVersion: MODEL_VERSION,
-    status: 'calibrated',
     rows: table,
-    uncalibratedCells: [],
-    note: `探索 seed first=${FIT.firstSeed} late=${FIT.lateSeed}、試行 First9=${FIT.firstTrials} / 単独=${FIT.soloTrials} Leg / 対戦=${FIT.dualTrials} Bo3。合否は audit:caller の独立評価で判定する。`,
+    note: TABLE_NOTE,
   });
+  // 探索直後の表は未検証。独立評価（audit:caller）が合否を書くまで、どのセルも入力を許可しない。
+  writeCalibrationGate({ modelVersion: MODEL_VERSION, status: 'unverified', modelHash: null, evalSeeds: [], uncalibratedCells: [], note: '独立評価の前。' });
   mkdirSync('docs/reports', { recursive: true });
   writeFileSync(
     'docs/reports/caller-calibration-fit.json',

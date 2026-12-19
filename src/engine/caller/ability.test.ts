@@ -42,6 +42,8 @@ describe('実力別プリセットと候補範囲', () => {
     expect(validateAbility({ first9: 70, average: 75.1 })).toBe('AVERAGE_OUT_OF_RANGE');
     expect(validateAbility({ first9: 130, average: 120.1 })).toBe('AVERAGE_OUT_OF_RANGE');
     expect(validateAbility({ first9: 70.05, average: 60 })).toBe('TOO_MANY_DECIMALS');
+    expect(validateAbility({ first9: 70.000000001, average: 60 })).toBe('TOO_MANY_DECIMALS');
+    expect(validateAbility({ first9: 70, average: 59.99999999 })).toBe('TOO_MANY_DECIMALS');
     expect(validateAbility({ first9: Number.NaN, average: 60 })).toBe('NOT_FINITE');
     expect(validateAbility({ first9: 70, average: Infinity })).toBe('NOT_FINITE');
     expect(validateAbility({ first9: 70.1, average: 60.3 })).toBeNull();
@@ -57,7 +59,6 @@ describe('実力別プリセットと候補範囲', () => {
 
 describe('校正表と補間', () => {
   it('校正表は検証済みの状態で、行・節点の数と単調性が整合する', () => {
-    expect(CALLER_CALIBRATION.status).toBe('calibrated');
     const rows = CALLER_CALIBRATION.rows;
     for (let i = 1; i < rows.length; i += 1) {
       expect(rows[i].first9).toBeGreaterThan(rows[i - 1].first9);

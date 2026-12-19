@@ -20,6 +20,9 @@ export const MODEL_FILES = [
   'src/data/callerCalibration.generated.ts',
 ];
 
+/** 独立評価の出力（合否）。評価の入力ではないので、どのハッシュにも含めない。 */
+export const GATE_FILE = 'src/data/callerCalibrationGate.generated.ts';
+
 function sha(files: readonly string[], root: string): string {
   const h = createHash('sha256');
   for (const f of [...files].sort()) {
@@ -59,7 +62,7 @@ export function importClosure(entries: readonly string[], root: string): string[
 
 export function modelHashes(root = process.cwd()) {
   const closure = importClosure(['src/engine/caller/match.ts', 'src/engine/caller/stats.ts'], root);
-  const deps = closure.filter((f) => !MODEL_FILES.includes(f));
+  const deps = closure.filter((f) => !MODEL_FILES.includes(f) && f !== GATE_FILE);
   const harness = readdirSync(resolve(root, 'scripts/caller')).filter((f) => f.endsWith('.ts')).map((f) => `scripts/caller/${f}`);
   return {
     modelHash: sha(MODEL_FILES, root),

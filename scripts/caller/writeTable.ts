@@ -14,9 +14,7 @@ export interface TableRow {
 
 export interface TableInput {
   modelVersion: string;
-  status: 'placeholder' | 'calibrated';
   rows: TableRow[];
-  uncalibratedCells: Array<[number, number]>;
   note: string;
 }
 
@@ -38,7 +36,7 @@ export function writeCalibrationTable(input: TableInput, root = process.cwd()): 
  * - firstSigma: 1〜9 投目の散布幅 σ（mm）。First9 共通校正。
  * - averages: 3DA の節点（各行の下端・下端と中点の間・中点・中点と上端の間・上端）。
  * - lateSigma: 後半 σ（mm）。単独（solo）と同実力 2 人 Bo3（dual）を別々に校正。
- * - uncalibratedCells: 校正ゲートに合格していないセル [行区間, 節点区間]。入力を許可しない。
+ * 入力を許可するかどうか（独立評価の合否）は callerCalibrationGate.generated.ts が持つ。
  *
  * 推定モデルの係数であり、実戦の選手分布を測った値ではない。
  */
@@ -51,21 +49,60 @@ export interface CallerCalibrationRow {
 
 export interface CallerCalibration {
   readonly modelVersion: string;
-  readonly status: 'placeholder' | 'calibrated';
   readonly rows: readonly CallerCalibrationRow[];
-  readonly uncalibratedCells: ReadonlyArray<readonly [number, number]>;
 }
 
 export const CALLER_CALIBRATION: CallerCalibration = {
   modelVersion: '${input.modelVersion}',
-  status: '${input.status}',
   rows: [
 ${rows}
   ],
-  uncalibratedCells: [${input.uncalibratedCells.map(([a, b]) => `[${a}, ${b}]`).join(', ')}],
 };
 `;
   const path = resolve(root, 'src/data/callerCalibration.generated.ts');
+  writeFileSync(path, text);
+  return path;
+}
+
+export interface GateInput {
+  modelVersion: string;
+  /** unverified: 独立評価の前（または不合格）。どのセルも入力を許可しない。 */
+  status: 'unverified' | 'verified';
+  /** 評価したときの modelHash（エンジン本体と校正表）。 */
+  modelHash: string | null;
+  evalSeeds: number[];
+  uncalibratedCells: Array<[number, number]>;
+  note: string;
+}
+
+/** 独立評価の合否（src/data/callerCalibrationGate.generated.ts）。校正表とは別ファイルにし、modelHash に含めない。 */
+export function writeCalibrationGate(input: GateInput, root = process.cwd()): string {
+  const text = `/**
+ * CALLER 校正表の独立評価の合否（自動生成・手編集禁止）。
+ * 生成: npm run calibrate:caller（unverified に戻す）→ npm run audit:caller（評価結果を書く）。
+ * ${input.note}
+ *
+ * - status が verified でなければ、どのセルも入力を許可しない（探索直後の表を合格扱いしない）。
+ * - uncalibratedCells: 独立評価に合格していないセル [行区間, 節点区間]。入力を許可しない。
+ * - modelHash: 評価したエンジン本体と校正表のハッシュ。一致は unit test で確認する。
+ */
+export interface CallerCalibrationGate {
+  readonly modelVersion: string;
+  readonly status: 'unverified' | 'verified';
+  readonly modelHash: string | null;
+  readonly evalSeeds: readonly number[];
+  readonly uncalibratedCells: ReadonlyArray<readonly [number, number]>;
+}
+
+export const CALLER_CALIBRATION_GATE: CallerCalibrationGate = {
+  modelVersion: '${input.modelVersion}',
+  status: '${input.status}',
+  modelHash: ${input.modelHash === null ? 'null' : `'${input.modelHash}'`},
+  evalSeeds: [${input.evalSeeds.join(', ')}],
+  uncalibratedCells: [${input.uncalibratedCells.map(([a, b]) => `[${a}, ${b}]`).join(', ')}],
+};
+`;
+  const path = resolve(root, 'src/data/callerCalibrationGate.generated.ts');
   writeFileSync(path, text);
   return path;
 }

@@ -12,6 +12,7 @@ import {
   CALLER_CALIBRATION,
   type CallerCalibrationRow,
 } from '../../data/callerCalibration.generated';
+import { CALLER_CALIBRATION_GATE } from '../../data/callerCalibrationGate.generated';
 
 export type CallerMode = 'solo' | 'dual';
 
@@ -116,9 +117,9 @@ export type AbilityError =
   | 'AVERAGE_OUT_OF_RANGE'
   | 'CELL_NOT_CALIBRATED';
 
-/** 小数 1 桁以内か（浮動小数の表現誤差は許す）。 */
+/** 0.1 刻みの値そのものか（入力文字列 "70.1" を数値にした値は通り、70.000000001 は通らない）。 */
 export function hasAtMostOneDecimal(value: number): boolean {
-  return Math.abs(value * 10 - Math.round(value * 10)) < 1e-7;
+  return Math.round(value * 10) / 10 === value;
 }
 
 /**
@@ -151,7 +152,9 @@ export function cellOf(first9: number, average: number): { row: number; knot: nu
 export function isCalibratedCell(first9: number, average: number): boolean {
   const cell = cellOf(first9, average);
   if (cell === null) return false;
-  return !CALLER_CALIBRATION.uncalibratedCells.some(
+  const gate = CALLER_CALIBRATION_GATE;
+  if (gate.status !== 'verified' || gate.modelVersion !== CALLER_CALIBRATION.modelVersion) return false;
+  return !gate.uncalibratedCells.some(
     ([row, knot]) => row === cell.row && knot === cell.knot,
   );
 }

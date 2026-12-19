@@ -5,21 +5,31 @@
  *
  * - 評価点（各モード）: 校正節点（角）・行上の節点間の中点・行間の節点位置の中点・セル中心。
  *   3DA・First9 は入力として有効な 0.1 刻みに丸めた点を使う（セルの内側にとどまる）。
+ *   節点が 0.1 刻みに乗らない場合（例 37.5 / 26.75）は、節点そのものの座標も別に評価する。
  *   σ は製品と同じ sigmaForAbility（補間）で求める。
  * - 探索 seed とは別の評価 seed 2 つ。各 seed で単独 2,000 Leg・同実力 2 人 1,000 Bo3。
+ *   表を作り直したら、前回と違う新しい評価 seed で表全体を評価し直す（評価 seed を調整に再利用しない）。
  * - 合格: 各 seed・各モードで First9 と 3DA の絶対誤差がそれぞれ 2 点以内、研究上限による打ち切り 0。
  * - セルは、角・辺の中点・中心のすべてが両モード・両 seed で合格したときだけ「校正済み」。
  *   プリセットは全数合格が必須。
- * 結果: docs/reports/caller-calibration-audit.json（集計のみ。生の投擲データは保存しない）。
+ * 結果: docs/reports/caller-calibration-audit.json（集計のみ。生の投擲データは保存しない）と、
+ * 合否 src/data/callerCalibrationGate.generated.ts。不合格があれば終了コード 1。
  */
 import { writeFileSync } from 'node:fs';
+import { writeCalibrationGate } from './writeTable';
 import { runPool } from './pool';
 import type { Task } from './tasks';
 import { modelHashes } from './modelHash';
 import { CALLER_CALIBRATION } from '../../src/data/callerCalibration.generated';
 import { CALLER_PRESETS, KNOT_POSITIONS, averageAtPosition, averageBoundsFor, sigmaForAbility, type CallerMode } from '../../src/engine/caller/ability';
 
-export const EVAL = { seeds: [0xe7a10001, 0xe7a10002], soloTrials: 2000, dualTrials: 1000, tolerance: 2 };
+/**
+ * 評価 seed の履歴（一度表の調整に関わった seed は再利用しない）:
+ * - [0xe7a10001, 0xe7a10002]: 初版の表（監査指摘でモデルを修正し表を作り直したため使わない）
+ * - [0xe7a20001, 0xe7a20002]: 作り直した表。First9 120〜130 × 3DA 下端寄りの 4 セルが単独で未達 → 該当節点を再探索
+ * - [0xe7a30001, 0xe7a30002]: 再探索後。125 / 113.75 単独が 2.07 で未達 → First9 105〜130 の単独の全節点を 8,000 Leg で再探索
+ */
+export const EVAL = { seeds: [0xe7a40001, 0xe7a40002], soloTrials: 2000, dualTrials: 1000, tolerance: 2 };
 const r1 = (v: number) => Math.round(v * 10) / 10;
 /** 0.1 刻みへ丸める。範囲の端を越える場合は内側へ（入力として有効な点にする）。 */
 function inside(first9: number, average: number): number {
@@ -30,14 +40,20 @@ function inside(first9: number, average: number): number {
   return v;
 }
 
-interface Point { id: string; first9: number; average: number; type: 'anchor' | 'row-edge' | 'gap-edge' | 'center'; cells: Array<[number, number]> }
+interface Point { id: string; first9: number; average: number; type: 'anchor' | 'anchor-exact' | 'row-edge' | 'gap-edge' | 'center'; cells: Array<[number, number]> }
 
 function points(): Point[] {
   const rows = CALLER_CALIBRATION.rows.map((r) => r.first9);
   const out: Point[] = [];
   const cellsAround = (ri: number[], ki: number[]) => ri.flatMap((r) => ki.map((k) => [r, k] as [number, number])).filter(([r, k]) => r >= 0 && r < rows.length - 1 && k >= 0 && k < 4);
   rows.forEach((f9, r) => {
-    KNOT_POSITIONS.forEach((u, k) => out.push({ id: `a-${r}-${k}`, first9: f9, average: inside(f9, averageAtPosition(f9, u)), type: 'anchor', cells: cellsAround([r - 1, r], [k - 1, k]) }));
+    KNOT_POSITIONS.forEach((u, k) => {
+      const exact = averageAtPosition(f9, u);
+      const cells = cellsAround([r - 1, r], [k - 1, k]);
+      out.push({ id: `a-${r}-${k}`, first9: f9, average: inside(f9, exact), type: 'anchor', cells });
+      // 節点が 0.1 刻みに乗らないときは、節点そのもの（入力値ではない）も評価する。
+      if (r1(exact) !== exact) out.push({ id: `ax-${r}-${k}`, first9: f9, average: exact, type: 'anchor-exact', cells });
+    });
     for (let k = 0; k < 4; k += 1) {
       const u = (KNOT_POSITIONS[k] + KNOT_POSITIONS[k + 1]) / 2;
       out.push({ id: `h-${r}-${k}`, first9: f9, average: inside(f9, averageAtPosition(f9, u)), type: 'row-edge', cells: cellsAround([r - 1, r], [k]) });
@@ -104,7 +120,6 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     modelVersion: CALLER_CALIBRATION.modelVersion,
-    tableStatus: CALLER_CALIBRATION.status,
     hashes: modelHashes(),
     evaluation: EVAL,
     method: 'Points: anchors, row-edge midpoints, gap-edge midpoints, cell centers; averages rounded to 0.1. sigma via product sigmaForAbility. Pass: |F9|<=2 and |3DA|<=2 per seed and mode, capped=0. Cell calibrated iff all its corner/edge/center points pass in both modes and seeds.',
@@ -119,6 +134,16 @@ async function main() {
     rows,
   };
   writeFileSync('docs/reports/caller-calibration-audit.json', JSON.stringify(report));
+  const passed = presetPass && capped === 0;
+  writeCalibrationGate({
+    modelVersion: CALLER_CALIBRATION.modelVersion,
+    status: passed ? 'verified' : 'unverified',
+    modelHash: report.hashes.modelHash,
+    evalSeeds: EVAL.seeds,
+    uncalibratedCells: report.failedCells,
+    note: `独立評価 ${report.generatedAt}: ${report.counts.pass}/${report.counts.conditions} 条件合格、プリセット${presetPass ? '全合格' : '未達'}。`,
+  });
+  if (failures.length > 0 || !passed) process.exitCode = 1;
   console.log(JSON.stringify({ counts: report.counts, maxAbsError: report.maxAbsError, presetPass, failedCells: report.failedCells, highDouble: highDouble.length }, null, 1));
 }
 
