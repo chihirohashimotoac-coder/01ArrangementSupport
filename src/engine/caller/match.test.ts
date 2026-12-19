@@ -100,6 +100,15 @@ describe('R04 決定性と直列化（エンジン）', () => {
     for (const bad of [{ ...mid, current: {} }, { ...mid, current: { ...mid.current, darts: 'x' } }, { ...mid, turn: 1 }, { ...mid, legWins: [] }]) {
       expect(restoreMatch(bad)).toEqual({ ok: false, error: 'CORRUPT' });
     }
+    // 0 投のまま上がった・保存された投とルールが合わない途中ビジットは拒否（監査 P1-1 Major 1）
+    const opened = JSON.parse(serializeMatch(startVisit(solo(1))));
+    expect(restoreMatch(opened).ok).toBe(true);
+    expect(restoreMatch({ ...opened, current: { ...opened.current, finished: 'checkout', remaining: 0 } })).toEqual({ ok: false, error: 'CORRUPT' });
+    const tampered = structuredClone(mid);
+    tampered.current.darts[0].score += 1;
+    expect(restoreMatch(tampered)).toEqual({ ok: false, error: 'CORRUPT' });
+    // 勝ち数と状態の不整合（Leg 中なのに勝者がいる）
+    expect(restoreMatch({ ...mid, legWinner: 0 })).toEqual({ ok: false, error: 'CORRUPT' });
     expect(restoreMatch('x')).toEqual({ ok: false, error: 'NOT_OBJECT' });
   });
 

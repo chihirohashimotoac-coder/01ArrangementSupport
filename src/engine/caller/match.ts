@@ -13,7 +13,7 @@
  * 真の試合状態だけを持つ。画面に出す「確認済みのスコア」とは別に管理する（contract.ts）。
  */
 import { applyDart } from '../../domain/checkoutRules';
-import { MISS_DART, type Dart } from '../../domain/dart';
+import { MISS_DART, findDart, type Dart } from '../../domain/dart';
 import { TRANSITION_DARTS } from '../simulation/accuracy';
 import { aimSegmentForDart, type Landing, type Point } from '../simulation/boardGeometry';
 import { throwWithSigma } from '../simulation/throwSimulator';
@@ -449,19 +449,51 @@ const isInt = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 const isPos = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
-/** 途中のビジットの形（壊れていれば続きを投げる前に CORRUPT として止める）。 */
+/**
+ * 途中のビジットを保存された投から再計算して照合する（壊れていれば続きを投げる前に CORRUPT として止める）。
+ * 投ごとの開始残点・得点・判定・終了状態・残点が、ルール（applyDart）と一致しなければ拒否する。
+ */
 function isVisitInProgress(v: unknown, playerCount: number): boolean {
   if (!isObj(v)) return false;
-  return (
-    isInt(v.player, 0, playerCount - 1) &&
-    isInt(v.start, 2, START_SCORE) &&
-    isInt(v.remaining, 0, START_SCORE) &&
-    Array.isArray(v.darts) &&
-    v.darts.length <= 3 &&
-    v.darts.every(isObj) &&
-    (v.plan === null || (isObj(v.plan) && Array.isArray(v.plan.darts) && isInt(v.plan.step, 0, 2))) &&
-    (v.finished === null || ['normal', 'bust', 'checkout'].includes(v.finished as string))
-  );
+  if (!isInt(v.player, 0, playerCount - 1) || !isInt(v.start, 2, START_SCORE) || v.start === 1) return false;
+  if (!Array.isArray(v.darts) || v.darts.length > 3) return false;
+  if (!(v.plan === null || (isObj(v.plan) && Array.isArray(v.plan.darts) && isInt(v.plan.step, 0, 2)))) return false;
+  let remaining = v.start;
+  let finished: VisitResult | null = null;
+  for (const [i, d] of v.darts.entries()) {
+    if (!isObj(d) || finished !== null || d.index !== i + 1 || d.remainingBefore !== remaining) return false;
+    const dart = typeof d.dartId === 'string' ? findDart(d.dartId) : undefined;
+    if (dart === undefined || d.score !== dart.score) return false;
+    if (d.result === 'bounce' ? dart.id !== MISS_DART.id || d.point !== null : d.result !== 'board' && d.result !== 'out') return false;
+    const applied = applyDart(remaining, dart);
+    if (d.outcome !== applied.outcome) return false;
+    if (applied.outcome === 'bust') {
+      remaining = v.start;
+      finished = 'bust';
+    } else {
+      remaining = applied.remainingAfter;
+      if (applied.outcome === 'checkout') finished = 'checkout';
+      else if (i === 2) finished = 'normal';
+    }
+  }
+  return v.remaining === remaining && v.finished === finished;
+}
+
+/** 試合全体の整合（手番・勝ち数・勝者・状態）。 */
+function isConsistentMatch(s: CallerMatchState): boolean {
+  const need = legsToWin(s.bestOf);
+  const won = s.legWins.reduce((a, b) => a + b, 0);
+  if (won !== s.leg - (s.status === 'in-leg' ? 1 : 0)) return false;
+  if (s.mode === 'solo' && (s.turn !== 0 || s.legStarter !== 0 || s.firstStarter !== 0)) return false;
+  if (s.status === 'in-leg') {
+    if (s.legWinner !== null || s.matchWinner !== null || s.legWins.some((w) => w >= need)) return false;
+    if (s.players.some((p) => p.remaining === 0)) return false;
+    if (s.current !== null && (s.current.player !== s.turn || s.current.start !== s.players[s.turn].remaining)) return false;
+    return true;
+  }
+  if (s.current !== null || s.legWinner === null || s.players[s.legWinner].remaining !== 0) return false;
+  if (s.status === 'leg-complete') return s.matchWinner === null && s.legWins.every((w) => w < need);
+  return s.matchWinner === s.legWinner && s.legWins[s.matchWinner] === need;
 }
 
 export type RestoreError ='NOT_OBJECT' | 'UNKNOWN_SCHEMA' | 'MODEL_MISMATCH' | 'CORRUPT';
@@ -513,7 +545,9 @@ export function restoreMatch(raw: unknown): { ok: true; state: CallerMatchState 
     ['in-leg', 'leg-complete', 'match-complete'].includes(raw.status as string) &&
     (raw.current === null || isVisitInProgress(raw.current, n));
   if (!ok) return { ok: false, error: 'CORRUPT' };
-  return { ok: true, state: structuredClone(raw) as unknown as CallerMatchState };
+  const state = structuredClone(raw) as unknown as CallerMatchState;
+  if (!isConsistentMatch(state)) return { ok: false, error: 'CORRUPT' };
+  return { ok: true, state };
 }
 
 /** 2 つの状態が同じか（テスト・競合検出用）。 */
