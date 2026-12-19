@@ -459,29 +459,33 @@ const isInt = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 
 /**
- * 保存値と作り直した値が同じか。型・値・キーを保って比べる（JSON 文字列化は Infinity と null を区別しないので使わない）。
- * 値が undefined のキーは、保存（JSON / 構造化複製）で消えうるので無いものとして扱う。数値は === で比べる
- * （JSON は -0 を 0 にするので区別しない。NaN は一致しないので拒否される）。
+ * 作り直した値（expected）と保存値（saved）が同じか。型・値・キーを保って比べる（JSON 文字列化は Infinity と null を
+ * 区別しないので使わない）。数値は === で比べる（JSON は -0 を 0 にするので区別しない。NaN は一致しないので拒否される）。
+ * キー: 保存値のキーはすべて作り直した値にもなければならない（値が undefined の余分なキーも拒否）。作り直した値の
+ * 値が undefined のキーだけは、JSON 保存で消えるので保存値に無くてよい（構造化複製では残る）。
  */
-function sameValue(a: unknown, b: unknown): boolean {
-  if (typeof a !== typeof b) return false;
-  if (typeof a !== 'object' || a === null || b === null) return a === b;
-  if (Array.isArray(a) !== Array.isArray(b)) return false;
-  if (Array.isArray(a)) {
-    const other = b as unknown[];
+function sameValue(expected: unknown, saved: unknown): boolean {
+  if (typeof expected !== typeof saved) return false;
+  if (typeof expected !== 'object' || expected === null || saved === null) return expected === saved;
+  if (Array.isArray(expected) !== Array.isArray(saved)) return false;
+  if (Array.isArray(expected)) {
+    const other = saved as unknown[];
     // 空き要素（delete arr[i]）や添字以外のキー（arr.extra = 1）は every が飛ばすので、キーが 0..n-1 ちょうどかも照合する
     const dense = (arr: unknown[]) => {
       const keys = Object.keys(arr);
       return keys.length === arr.length && keys.every((k, i) => k === String(i));
     };
-    return a.length === other.length && dense(a) && dense(other) && a.every((v, i) => sameValue(v, other[i]));
+    return expected.length === other.length && dense(expected) && dense(other) && expected.every((v, i) => sameValue(v, other[i]));
   }
-  const x = a as Record<string, unknown>;
-  const y = b as Record<string, unknown>;
-  const keysOf = (o: Record<string, unknown>) => Object.keys(o).filter((k) => o[k] !== undefined).sort();
-  const kx = keysOf(x);
-  const ky = keysOf(y);
-  return kx.length === ky.length && kx.every((k, i) => k === ky[i] && sameValue(x[k], y[k]));
+  // JSON・構造化複製の結果は素のオブジェクト。Date や Map などはキーが無く {} と同じに見えるので型で拒否する
+  if (Object.getPrototypeOf(saved) !== Object.prototype) return false;
+  const x = expected as Record<string, unknown>;
+  const y = saved as Record<string, unknown>;
+  const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+  return (
+    Object.keys(y).every((k) => has(x, k) && sameValue(x[k], y[k])) &&
+    Object.keys(x).every((k) => x[k] === undefined || has(y, k))
+  );
 }
 
 interface Progress {

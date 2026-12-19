@@ -187,6 +187,12 @@ describe('R04 決定性と直列化（エンジン）', () => {
       // 添字以外のキー（構造化複製でも残る）も拒否する（監査 P1-5 Minor 1）
       (m) => (m.legWins.extra = 1),
       (m) => (m.current.darts.extra = 1),
+      // 値が undefined の余分なキー（構造化複製では残る）も拒否する（監査 P1-6 Minor 1）
+      (m) => (m.players[0].ability.extra = undefined),
+      (m) => (m.extra = undefined),
+      // 素のオブジェクト以外（Map・Date など）を同じキーの素のオブジェクトの位置に置く
+      (m) => (m.players[0].ability = Object.assign(new Map(), m.players[0].ability)),
+      (m) => (m.players[0].ability = Object.setPrototypeOf({ ...m.players[0].ability }, null)),
     ];
     const holeAccepted = holes.filter((edit) => {
       const m = structuredClone(mid);
@@ -194,6 +200,10 @@ describe('R04 決定性と直列化（エンジン）', () => {
       return restoreMatch(m).ok;
     });
     expect(holeAccepted.length).toBe(0);
+    // 作り直した値に undefined のキーがあっても、JSON（キーが消える）と構造化複製（残る）のどちらの保存も通る
+    const live = throwNextDart(startVisit(productSolo(7)));
+    expect(restoreMatch(structuredClone(live)).ok).toBe(true);
+    expect(restoreMatch(JSON.parse(serializeMatch(live))).ok).toBe(true);
     // 0 と -0 は区別しない（JSON は -0 を 0 にし、IndexedDB は -0 を保つ）
     const zero = JSON.parse(serializeMatch(productSolo(7)));
     zero.legWins[0] = -0;
