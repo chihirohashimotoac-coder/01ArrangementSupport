@@ -6,8 +6,6 @@
  * - firstSigma: 1〜9 投目の散布幅 σ（mm）。First9 共通校正。
  * - averages: 3DA の節点（各行の下端・下端と中点の間・中点・中点と上端の間・上端）。
  * - lateSigma: 後半 σ（mm）。単独（solo）と同実力 2 人 Bo3（dual）を別々に校正。
- * - search: 表の調整に関わった seed と試行数（fit = 探索、refit = 再探索、consulted-eval = 再探索する節点の判断に使った評価）。
- *   独立評価（audit:caller）は、これらと試合 seed が重なる評価 seed では合否を書かない。
  * 入力を許可するかどうか（独立評価の合否）は callerCalibrationGate.generated.ts が持つ。
  *
  * 推定モデルの係数であり、実戦の選手分布を測った値ではない。
@@ -19,16 +17,9 @@ export interface CallerCalibrationRow {
   readonly lateSigma: { readonly solo: readonly number[]; readonly dual: readonly number[] };
 }
 
-export interface CallerCalibrationSearch {
-  readonly use: 'fit' | 'refit' | 'consulted-eval';
-  readonly seed: number;
-  readonly trials: number;
-}
-
 export interface CallerCalibration {
   readonly modelVersion: string;
   readonly rows: readonly CallerCalibrationRow[];
-  readonly search: readonly CallerCalibrationSearch[];
 }
 
 export const CALLER_CALIBRATION: CallerCalibration = {
@@ -68,17 +59,5 @@ export const CALLER_CALIBRATION: CallerCalibration = {
       lateSigma: { solo: [9.971907, 7.555087, 4.951468, 3.71887, 2.326282], dual: [15.902804, 12.633194, 8.737327, 7.060004, 4.861841] } },
     { first9: 130, firstSigma: 3.611544, averages: [95, 105, 115, 117.5, 120],
       lateSigma: { solo: [10.686616, 7.927742, 4.844302, 3.952251, 3.034718], dual: [17.623308, 13.569547, 9.140699, 7.856494, 6.303923] } },
-  ],
-  search: [
-    { use: 'fit', seed: 0x5eed0001, trials: 4000 },
-    { use: 'fit', seed: 0x5eed0002, trials: 1500 },
-    { use: 'consulted-eval', seed: 0xe7a10001, trials: 2000 },
-    { use: 'consulted-eval', seed: 0xe7a10002, trials: 2000 },
-    { use: 'consulted-eval', seed: 0xe7a20001, trials: 2000 },
-    { use: 'consulted-eval', seed: 0xe7a20002, trials: 2000 },
-    { use: 'refit', seed: 0x5eed0003, trials: 8000 },
-    { use: 'consulted-eval', seed: 0xe7a30001, trials: 2000 },
-    { use: 'consulted-eval', seed: 0xe7a30002, trials: 2000 },
-    { use: 'refit', seed: 0x5eed0004, trials: 8000 },
   ],
 };

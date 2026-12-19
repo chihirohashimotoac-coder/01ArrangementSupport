@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { EVAL, seedOverlap } from '../../../scripts/caller/auditConfig';
+import { EVAL, EVAL_TRIALS, readLedger, seedOverlap, tuningEntries } from '../../../scripts/caller/auditConfig';
 import { modelHashes } from '../../../scripts/caller/modelHash';
 import { CALLER_CALIBRATION } from '../../data/callerCalibration.generated';
 import { CALLER_CALIBRATION_GATE } from '../../data/callerCalibrationGate.generated';
@@ -30,12 +30,18 @@ describe('CALLER 校正の独立評価', () => {
     });
   });
 
-  it('評価 seed は表の調整に関わった seed（探索・再探索・判断に使った評価）と試合 seed で重ならない', () => {
-    expect(CALLER_CALIBRATION.search.length).toBeGreaterThan(0);
+  it('評価 seed は台帳で表の調整に関わった seed と試合 seed で重ならず、いまの表の評価として記録されている', () => {
+    const ledger = readLedger(process.cwd());
     expect(EVAL.seeds).toEqual(report.evaluation.seeds);
-    expect(seedOverlap(CALLER_CALIBRATION.search, EVAL.seeds, Math.max(EVAL.soloTrials, EVAL.dualTrials))).toEqual([]);
-    // 検査そのものの確認: 探索 seed を評価に使えば重なりが出る（監査 P1-7 Major 2 の再現）
-    expect(seedOverlap(CALLER_CALIBRATION.search, [CALLER_CALIBRATION.search[0].seed], 10)).toHaveLength(10);
+    expect(seedOverlap(tuningEntries(ledger), EVAL.seeds, EVAL_TRIALS)).toEqual([]);
+    // 最後の探索・再探索より後に、いまの評価 seed の評価が記録されている
+    const lastFit = ledger.reduce((last, e, i) => (e.use === 'eval' ? last : i), -1);
+    const after = ledger.slice(lastFit + 1).filter((e) => e.use === 'eval').map((e) => e.seed);
+    expect(EVAL.seeds.every((seed) => after.includes(seed))).toBe(true);
+    // 検査そのものの確認: 再探索を追記すると、それより前の評価 seed は調整に関わった扱いになり重なりが出る（監査 P1-7 Major 2・P1-8 Major 2）
+    const refitted = [...ledger, { use: 'refit' as const, seed: 0x5eed0099, trials: 10, at: null }];
+    expect(seedOverlap(tuningEntries(refitted), EVAL.seeds, EVAL_TRIALS)).toHaveLength(2 * EVAL_TRIALS);
+    expect(seedOverlap(tuningEntries(ledger), [ledger[0].seed], 10)).toHaveLength(10);
   });
 
   it('プリセット全合格・打ち切り 0、未校正セルは評価の不合格セルと一致する', () => {
