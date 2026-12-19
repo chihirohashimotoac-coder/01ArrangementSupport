@@ -1,0 +1,71 @@
+/**
+ * CALLER の校正表（src/data/callerCalibration.generated.ts）を書き出す。
+ * 製品へ入るのは、この小さな係数表だけ（ハーネスと試行結果は入れない）。
+ */
+import { writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+export interface TableRow {
+  first9: number;
+  firstSigma: number;
+  averages: number[];
+  lateSigma: { solo: number[]; dual: number[] };
+}
+
+export interface TableInput {
+  modelVersion: string;
+  status: 'placeholder' | 'calibrated';
+  rows: TableRow[];
+  uncalibratedCells: Array<[number, number]>;
+  note: string;
+}
+
+const r6 = (v: number) => Math.round(v * 1e6) / 1e6;
+
+export function writeCalibrationTable(input: TableInput, root = process.cwd()): string {
+  const rows = input.rows
+    .map(
+      (row) =>
+        `    { first9: ${row.first9}, firstSigma: ${r6(row.firstSigma)}, averages: [${row.averages.map(r6).join(', ')}],\n` +
+        `      lateSigma: { solo: [${row.lateSigma.solo.map(r6).join(', ')}], dual: [${row.lateSigma.dual.map(r6).join(', ')}] } },`,
+    )
+    .join('\n');
+  const text = `/**
+ * CALLER の校正表（自動生成・手編集禁止）。
+ * 生成: npm run calibrate:caller（scripts/caller/）。
+ * ${input.note}
+ *
+ * - firstSigma: 1〜9 投目の散布幅 σ（mm）。First9 共通校正。
+ * - averages: 3DA の節点（各行の下端・下端と中点の間・中点・中点と上端の間・上端）。
+ * - lateSigma: 後半 σ（mm）。単独（solo）と同実力 2 人 Bo3（dual）を別々に校正。
+ * - uncalibratedCells: 校正ゲートに合格していないセル [行区間, 節点区間]。入力を許可しない。
+ *
+ * 推定モデルの係数であり、実戦の選手分布を測った値ではない。
+ */
+export interface CallerCalibrationRow {
+  readonly first9: number;
+  readonly firstSigma: number;
+  readonly averages: readonly number[];
+  readonly lateSigma: { readonly solo: readonly number[]; readonly dual: readonly number[] };
+}
+
+export interface CallerCalibration {
+  readonly modelVersion: string;
+  readonly status: 'placeholder' | 'calibrated';
+  readonly rows: readonly CallerCalibrationRow[];
+  readonly uncalibratedCells: ReadonlyArray<readonly [number, number]>;
+}
+
+export const CALLER_CALIBRATION: CallerCalibration = {
+  modelVersion: '${input.modelVersion}',
+  status: '${input.status}',
+  rows: [
+${rows}
+  ],
+  uncalibratedCells: [${input.uncalibratedCells.map(([a, b]) => `[${a}, ${b}]`).join(', ')}],
+};
+`;
+  const path = resolve(root, 'src/data/callerCalibration.generated.ts');
+  writeFileSync(path, text);
+  return path;
+}
