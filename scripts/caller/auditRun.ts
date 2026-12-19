@@ -1,7 +1,7 @@
 /**
- * CALLER 校正表の独立評価（オフライン専用）。
+ * CALLER 校正表の独立評価の本体（オフライン専用）。直接は起動しない。
  *
- *   npm run audit:caller
+ *   npm run audit:caller   （入口 audit.ts がスナップショットを作り、その中でこのファイルを起動する）
  *
  * - 評価点（各モード）: 校正節点（角）・行上の節点間の中点・行間の節点位置の中点・セル中心。
  *   3DA・First9 は入力として有効な 0.1 刻みに丸めた点を使う（セルの内側にとどまる）。
@@ -15,14 +15,14 @@
  * 結果: docs/reports/caller-calibration-audit.json（集計のみ。生の投擲データは保存しない）と、
  * 合否 src/data/callerCalibrationGate.generated.ts。不合格があれば終了コード 1。
  *
- * 評価は src/ と scripts/ を一時ディレクトリへ写したスナップショットから行う（親プロセス・worker のバンドル・ハッシュの
- * すべてが同じコピーを読む）。評価中に作業ツリーが変わっても、証跡のハッシュは実際に評価したコードのものになる。
+ * 評価は src/ と scripts/ を一時ディレクトリへ写したスナップショットの中だけで行う（親プロセス・worker のバンドル・ハッシュの
+ * すべてが同じコピーを読む。スナップショットの外で起動されたら何も書かずに終了する）。評価中に作業ツリーが変わっても、証跡のハッシュは実際に評価したコードのものになる。
  * いまの作業ツリーと一致するかは unit test（calibrationReport.test.ts）が確かめる。
  */
-import { spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, sep } from 'node:path';
+import { SNAPSHOT_MARKER, SNAPSHOT_PREFIX } from './auditSnapshot';
 import { writeCalibrationGate } from './writeTable';
 import { runPool } from './pool';
 import type { Task } from './tasks';
@@ -170,20 +170,28 @@ async function main(outRoot: string) {
   console.log(JSON.stringify({ counts: report.counts, maxAbsError: report.maxAbsError, presetPass, failedCells: report.failedCells, highDouble: highDouble.length, legFactors }, null, 1));
 }
 
-/** src/ と scripts/ を写したスナップショットの中で、このスクリプト自身を実行し直す。 */
-function runInSnapshot(): void {
-  const snap = mkdtempSync(join(tmpdir(), 'caller-audit-'));
-  try {
-    for (const d of ['src', 'scripts']) cpSync(d, join(snap, d), { recursive: true });
-    for (const f of ['package.json', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json']) cpSync(f, join(snap, f));
-    symlinkSync(resolve('node_modules'), join(snap, 'node_modules'), 'dir');
-    const r = spawnSync('npx', ['vite-node', 'scripts/caller/audit.ts'], { cwd: snap, stdio: 'inherit', env: { ...process.env, CALLER_AUDIT_OUT: process.cwd() } });
-    process.exitCode = r.status ?? 1;
-  } finally {
-    rmSync(snap, { recursive: true, force: true });
-  }
+/**
+ * スナップショットの中で起動されたことを確かめる（作業ツリーから直接評価して、評価したコードと記録するハッシュが
+ * 食い違うのを防ぐ）。cwd が公開入口 audit.ts の作った一時ディレクトリで、入口が書いた印と起動時の印が一致し、
+ * 出力先（作業ツリー）とは別の場所であること。
+ */
+function snapshotOutRoot(): string | null {
+  const out = process.env.CALLER_AUDIT_OUT;
+  const token = process.env.CALLER_AUDIT_TOKEN;
+  if (out === undefined || token === undefined || token.length < 32) return null;
+  const cwd = realpathSync(process.cwd());
+  const outReal = realpathSync(out);
+  const inTmp = cwd.startsWith(join(realpathSync(tmpdir()), SNAPSHOT_PREFIX));
+  const marker = join(cwd, SNAPSHOT_MARKER);
+  const marked = existsSync(marker) && readFileSync(marker, 'utf8') === token;
+  const separate = cwd !== outReal && !cwd.startsWith(outReal + sep) && !outReal.startsWith(cwd + sep);
+  return inTmp && marked && separate ? outReal : null;
 }
 
-const outRoot = process.env.CALLER_AUDIT_OUT;
-if (outRoot === undefined) runInSnapshot();
-else void main(outRoot);
+const outRoot = snapshotOutRoot();
+if (outRoot === null) {
+  console.error('独立評価は npm run audit:caller（スナップショットを作って評価する入口）から起動してください。何も書かずに終了します。');
+  process.exitCode = 1;
+} else {
+  void main(outRoot);
+}
