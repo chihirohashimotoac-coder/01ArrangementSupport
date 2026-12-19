@@ -119,13 +119,15 @@ async function main() {
   const highDouble = rows.filter((r) => r.dblHit !== null && r.dblHit > 0.8).map((r) => `${r.first9}/${r.average}/${r.mode}:${r.dblHit}`);
   const pairResults = pairs.map((pair, i) => ({ pair, seeds: EVAL.seeds.map((seed) => results.get(`pair-${i}|dual|${seed}`)) }));
   // Leg ごとの好不調倍率（仮説: 平均 1・変動係数 0.10 の対数正規）。倍率は実力によらず試合 seed から決まり、
-  // 全評価点が同じ評価 seed（共通乱数）を使うので、点をまたいで足すと同じ抽選を重複して数える。
-  // 重複のない代表として、中級プリセットの節点（単独・対戦 × 2 seed）で実際に投げた Leg の倍率を集計する。
+  // 全評価点・単独と対戦が同じ評価 seed（共通乱数）を使うので、混ぜると同じ抽選を重複して数える
+  // （試行 i の単独の選手と対戦の選手 0 の第 1 Leg は同じ抽選）。重複のない代表として、中級プリセットの節点の
+  // 単独（評価 seed 2 つ × 2,000 Leg、各 Leg 別の試合 seed）だけを集計する。
   const mid = pts.find((x) => x.first9 === 70 && x.average === 60 && x.type === 'anchor')!;
-  const lf = (['solo', 'dual'] as const).flatMap((mode) => EVAL.seeds.map((seed) => results.get(`${mid.id}|${mode}|${seed}`)!.legFactors))
+  const lf = EVAL.seeds.map((seed) => results.get(`${mid.id}|solo|${seed}`)!.legFactors)
     .reduce((a, m) => ({ n: a.n + m.n, sum: a.sum + m.sum, sumSq: a.sumSq + m.sumSq, min: Math.min(a.min, m.min), max: Math.max(a.max, m.max) }), { n: 0, sum: 0, sumSq: 0, min: Infinity, max: -Infinity });
   const lfMean = lf.sum / lf.n;
-  const legFactors = { source: `${mid.id} solo/dual × seeds`, draws: lf.n, mean: +lfMean.toFixed(5), cv: +(Math.sqrt(lf.sumSq / lf.n - lfMean * lfMean) / lfMean).toFixed(5), min: +lf.min.toFixed(4), max: +lf.max.toFixed(4) };
+  const lfSd = Math.sqrt(lf.sumSq / lf.n - lfMean * lfMean);
+  const legFactors = { source: `${mid.id} solo × seeds`, draws: lf.n, mean: +lfMean.toFixed(5), standardError: +(lfSd / Math.sqrt(lf.n)).toFixed(5), cv: +(lfSd / lfMean).toFixed(5), min: +lf.min.toFixed(4), max: +lf.max.toFixed(4) };
   const report = {
     generatedAt: new Date().toISOString(),
     modelVersion: CALLER_CALIBRATION.modelVersion,
@@ -150,6 +152,7 @@ async function main() {
     status: passed ? 'verified' : 'unverified',
     modelHash: report.hashes.modelHash,
     tableHash: calibrationTableHash(CALLER_CALIBRATION),
+    dependencyHash: report.hashes.dependencyHash,
     evalSeeds: EVAL.seeds,
     uncalibratedCells: report.failedCells,
     note: `独立評価 ${report.generatedAt}: ${report.counts.pass}/${report.counts.conditions} 条件合格、プリセット${presetPass ? '全合格' : '未達'}。`,

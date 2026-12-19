@@ -38,6 +38,7 @@ describe('CALLER 校正の独立評価', () => {
       modelVersion: CALLER_CALIBRATION.modelVersion,
       modelHash: modelHashes().modelHash,
       tableHash: calibrationTableHash(CALLER_CALIBRATION),
+      dependencyHash: modelHashes().dependencyHash,
     });
     expect(CALLER_CALIBRATION_GATE.evalSeeds).toEqual(report.evaluation.seeds);
     expect(CALLER_CALIBRATION_GATE.uncalibratedCells.map((c) => [...c])).toEqual(report.failedCells);

@@ -72,6 +72,8 @@ export interface GateInput {
   modelHash: string | null;
   /** 評価した係数表の内容のハッシュ（calibrationTableHash）。実行時にいまの表と照合する。 */
   tableHash: string | null;
+  /** 評価したときの dependencyHash（投擲に使う既存モジュール）。保存した試合のモデル ID に含める。 */
+  dependencyHash: string | null;
   evalSeeds: number[];
   uncalibratedCells: Array<[number, number]>;
   note: string;
@@ -87,7 +89,8 @@ export function writeCalibrationGate(input: GateInput, root = process.cwd()): st
  * - status が verified でなければ、どのセルも入力を許可しない（探索直後の表を合格扱いしない）。
  * - uncalibratedCells: 独立評価に合格していないセル [行区間, 節点区間]。入力を許可しない。
  * - modelHash: 評価したエンジン本体と校正表のハッシュ。一致は unit test で確認する。
- *   保存した試合はこの値を含むモデル ID を持ち、違うモデルでは再開しない。
+ * - dependencyHash: 評価したときの、投擲に使う既存モジュールのハッシュ。
+ *   保存した試合は modelHash と dependencyHash を含むモデル ID を持ち、違うモデルでは再開しない。
  * - tableHash: 評価した係数表の内容のハッシュ。実行時にいまの表と一致しなければ、どのセルも許可しない。
  */
 export interface CallerCalibrationGate {
@@ -95,6 +98,7 @@ export interface CallerCalibrationGate {
   readonly status: 'unverified' | 'verified';
   readonly modelHash: string | null;
   readonly tableHash: string | null;
+  readonly dependencyHash: string | null;
   readonly evalSeeds: readonly number[];
   readonly uncalibratedCells: ReadonlyArray<readonly [number, number]>;
 }
@@ -104,6 +108,7 @@ export const CALLER_CALIBRATION_GATE: CallerCalibrationGate = {
   status: '${input.status}',
   modelHash: ${input.modelHash === null ? 'null' : `'${input.modelHash}'`},
   tableHash: ${input.tableHash === null ? 'null' : `'${input.tableHash}'`},
+  dependencyHash: ${input.dependencyHash === null ? 'null' : `'${input.dependencyHash}'`},
   evalSeeds: [${input.evalSeeds.join(', ')}],
   uncalibratedCells: [${input.uncalibratedCells.map(([a, b]) => `[${a}, ${b}]`).join(', ')}],
 };
