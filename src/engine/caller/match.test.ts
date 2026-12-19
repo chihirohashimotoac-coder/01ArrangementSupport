@@ -184,6 +184,9 @@ describe('R04 決定性と直列化（エンジン）', () => {
       (m) => delete m.players[0],
       (m) => delete m.legWins[0],
       (m) => delete m.current.darts[0],
+      // 添字以外のキー（構造化複製でも残る）も拒否する（監査 P1-5 Minor 1）
+      (m) => (m.legWins.extra = 1),
+      (m) => (m.current.darts.extra = 1),
     ];
     const holeAccepted = holes.filter((edit) => {
       const m = structuredClone(mid);

@@ -469,10 +469,12 @@ function sameValue(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   if (Array.isArray(a)) {
     const other = b as unknown[];
-    // 空き要素（delete arr[i]）は every が飛ばすので、添字ごとに存在も照合する
-    if (a.length !== other.length) return false;
-    for (let i = 0; i < a.length; i += 1) if (!(i in a) || !(i in other) || !sameValue(a[i], other[i])) return false;
-    return true;
+    // 空き要素（delete arr[i]）や添字以外のキー（arr.extra = 1）は every が飛ばすので、キーが 0..n-1 ちょうどかも照合する
+    const dense = (arr: unknown[]) => {
+      const keys = Object.keys(arr);
+      return keys.length === arr.length && keys.every((k, i) => k === String(i));
+    };
+    return a.length === other.length && dense(a) && dense(other) && a.every((v, i) => sameValue(v, other[i]));
   }
   const x = a as Record<string, unknown>;
   const y = b as Record<string, unknown>;
