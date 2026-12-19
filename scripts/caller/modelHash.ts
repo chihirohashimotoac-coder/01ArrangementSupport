@@ -69,5 +69,7 @@ export function modelHashes(root = process.cwd()) {
     dependencyHash: sha(deps, root),
     harnessHash: sha(harness, root),
     dependencyFiles: deps,
+    /** 3 つのハッシュの対象すべて（独立評価は、worker のバンドルが読むソースがこの中にあることを確かめる）。 */
+    files: [...MODEL_FILES, ...deps, ...harness].sort(),
   };
 }

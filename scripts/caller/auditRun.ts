@@ -21,12 +21,12 @@
  */
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, sep } from 'node:path';
-import { EVAL, SNAPSHOT_MARKER, SNAPSHOT_PREFIX, findLinks, seedOverlap } from './auditConfig';
+import { join, resolve, sep } from 'node:path';
+import { EVAL, EVAL_TRIALS, LEDGER_FILE, SNAPSHOT_MARKER, SNAPSHOT_PREFIX, appendLedger, findNonRegular, readLedger, seedOverlap, tuningEntries } from './auditConfig';
 import { writeCalibrationGate } from './writeTable';
 import { runPool } from './pool';
 import type { Task } from './tasks';
-import { modelHashes } from './modelHash';
+import { GATE_FILE, modelHashes } from './modelHash';
 import { CALLER_CALIBRATION } from '../../src/data/callerCalibration.generated';
 import { CALLER_PRESETS, KNOT_POSITIONS, averageAtPosition, averageBoundsFor, calibrationTableHash, sigmaForAbility, type CallerMode } from '../../src/engine/caller/ability';
 
@@ -86,21 +86,28 @@ async function main(outRoot: string) {
   // cwd はスナップショット。ハッシュも評価もこのコピーから取る
   const hashes = modelHashes();
   // 評価の入口で拒否する条件（どれかに当たれば何も書かずに終了コード 1）:
-  // ハッシュの対象がスナップショットの外にある / 評価 seed が表の調整に関わった seed と試合 seed で重なる（探索から独立していない）
-  const outside = hashes.dependencyFiles.filter((f) => f.startsWith('..') || isAbsolute(f));
-  const overlap = CALLER_CALIBRATION.search.length === 0 ? null : seedOverlap(CALLER_CALIBRATION.search, EVAL.seeds, Math.max(EVAL.soloTrials, EVAL.dualTrials));
-  if (outside.length > 0 || overlap === null || overlap.length > 0) {
-    console.error(
-      outside.length > 0
-        ? `ハッシュの対象がスナップショットの外にあります: ${outside.join(', ')}`
-        : overlap === null
-          ? '校正表に探索の seed の記録（search）がありません。'
-          : `評価 seed ${EVAL.seeds.join('/')} の試合 seed ${overlap.length} 件が、表の調整に関わった seed と重なります。新しい評価 seed を使ってください。`,
-    );
+  // ハッシュの対象の実体がスナップショットの外にある / 台帳に探索の記録がない / 評価 seed が表の調整に関わった seed と試合 seed で重なる
+  const cwd = realpathSync(process.cwd());
+  const inside = (f: string) => realpathSync(resolve(cwd, f)).startsWith(cwd + sep);
+  const outside = hashes.files.filter((f) => !inside(f));
+  const ledger = readLedger(outRoot);
+  const overlap = seedOverlap(tuningEntries(ledger), EVAL.seeds, EVAL_TRIALS);
+  const problem =
+    outside.length > 0
+      ? `ハッシュの対象がスナップショットの外にあります: ${outside.join(', ')}`
+      : !ledger.some((e) => e.use === 'fit')
+        ? `${LEDGER_FILE} に探索の記録がありません。`
+        : overlap.length > 0
+          ? `評価 seed ${EVAL.seeds.join('/')} の試合 seed ${overlap.length} 件が、表の調整に関わった seed と重なります。新しい評価 seed を使ってください。`
+          : null;
+  if (problem !== null) {
+    console.error(problem);
     console.error('証跡とゲートを書かずに終了します。');
     process.exitCode = 1;
     return;
   }
+  // 評価を始める前に、使う seed を台帳へ追記する（中断しても記録が残る）
+  appendLedger(outRoot, EVAL.seeds.map((seed) => ({ use: 'eval' as const, seed, trials: EVAL_TRIALS })));
   const pts = points();
   const tasks: Task[] = [];
   for (const p of pts) for (const mode of ['solo', 'dual'] as CallerMode[]) for (const seed of EVAL.seeds) {
@@ -113,7 +120,13 @@ async function main(outRoot: string) {
   const avg = (t: Task) => ('average' in t ? t.average : 0);
   tasks.sort((x, y) => avg(x) - avg(y));
   let darts = 0;
+  const hashed = new Set(hashes.files);
   const results = await runPool<EvalResult>(tasks, {
+    // worker のバンドルが読んだソースは、すべてハッシュの対象でスナップショットの中（ゲートは評価の出力で、ハーネスは σ を直接渡すので使わない）
+    onBundle: (inputs) => {
+      const stray = inputs.filter((f) => (f !== GATE_FILE && !hashed.has(f)) || !inside(f));
+      if (stray.length > 0) throw new Error(`ハッシュの対象外を読むバンドルは評価しません: ${stray.join(', ')}`);
+    },
     onDone: (t, r, ms, done) => {
       darts += r.pooled?.physicalDarts ?? r.players?.reduce((s, p) => s + p.physicalDarts, 0) ?? 0;
       if (done % 50 === 0 || done === tasks.length) console.log(`[${done}/${tasks.length}] ${t.id} ${ms}ms`);
@@ -201,7 +214,7 @@ function snapshotOutRoot(): string | null {
   const marked = existsSync(marker) && readFileSync(marker, 'utf8') === token;
   const separate = cwd !== outReal && !cwd.startsWith(outReal + sep) && !outReal.startsWith(cwd + sep);
   // コピーの中にシンボリックリンクがあると、評価中にコピーの外を読みうる
-  const noLinks = ['src', 'scripts'].every((d) => findLinks(join(cwd, d)).length === 0);
+  const noLinks = ['src', 'scripts'].every((d) => findNonRegular(join(cwd, d)).length === 0);
   return inTmp && marked && separate && noLinks ? outReal : null;
 }
 

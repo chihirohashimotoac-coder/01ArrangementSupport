@@ -10,7 +10,14 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Task } from './tasks';
 
-export async function runPool<T = unknown>(tasks: Task[], options: { workers?: number; onDone?: (task: Task, result: T, ms: number, done: number) => void } = {}): Promise<Map<string, T>> {
+export interface PoolOptions<T> {
+  workers?: number;
+  onDone?: (task: Task, result: T, ms: number, done: number) => void;
+  /** バンドルが実際に読んだソース（cwd からの相対パス）。worker を起動する前に呼ぶ。例外を投げれば何も実行しない。 */
+  onBundle?: (inputs: readonly string[]) => void;
+}
+
+export async function runPool<T = unknown>(tasks: Task[], options: PoolOptions<T> = {}): Promise<Map<string, T>> {
   // バンドルは自分だけが書ける一時ディレクトリ（mkdtemp は 0700）に置き、終わったら消す
   const dir = mkdtempSync(join(tmpdir(), 'caller-harness-'));
   try {
@@ -20,8 +27,9 @@ export async function runPool<T = unknown>(tasks: Task[], options: { workers?: n
   }
 }
 
-async function runBundled<T>(tasks: Task[], options: { workers?: number; onDone?: (task: Task, result: T, ms: number, done: number) => void }, outfile: string): Promise<Map<string, T>> {
-  await build({ entryPoints: [resolve('scripts/caller/worker.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error' });
+async function runBundled<T>(tasks: Task[], options: PoolOptions<T>, outfile: string): Promise<Map<string, T>> {
+  const built = await build({ entryPoints: [resolve('scripts/caller/worker.ts')], bundle: true, platform: 'node', format: 'esm', outfile, logLevel: 'error', metafile: true });
+  options.onBundle?.(Object.keys(built.metafile.inputs));
   const count = Math.min(options.workers ?? availableParallelism(), Math.max(1, tasks.length));
   const results = new Map<string, T>();
   const queue = [...tasks];

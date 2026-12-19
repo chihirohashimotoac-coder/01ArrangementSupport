@@ -9,18 +9,19 @@
  */
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, lstatSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { SNAPSHOT_MARKER, SNAPSHOT_PREFIX, findLinks } from './auditConfig';
+import { SNAPSHOT_MARKER, SNAPSHOT_PREFIX, copyRegularTree } from './auditConfig';
 
 const snap = mkdtempSync(join(tmpdir(), SNAPSHOT_PREFIX));
 try {
-  for (const d of ['src', 'scripts']) cpSync(d, join(snap, d), { recursive: true });
-  for (const f of ['package.json', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json']) cpSync(f, join(snap, f));
-  // 評価するソースにシンボリックリンクがあれば、コピーの外（作業ツリー）を読みうるので評価しない
-  const links = ['src', 'scripts'].flatMap((d) => findLinks(join(snap, d)));
-  if (links.length > 0) throw new Error(`src/・scripts/ にシンボリックリンクがあるため評価しません: ${links.join(', ')}`);
+  // 通常のファイルとしてだけ写す（src/・scripts/ 自身を含め、シンボリックリンクや特殊ファイルがあれば評価しない）
+  for (const d of ['src', 'scripts']) copyRegularTree(d, join(snap, d));
+  for (const f of ['package.json', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json']) {
+    if (!lstatSync(f).isFile()) throw new Error(`通常のファイルではありません: ${f}`);
+    copyFileSync(f, join(snap, f));
+  }
   // node_modules はリンクで共有する（評価するエンジンと worker は Node 組込み以外の package を import しない）
   symlinkSync(resolve('node_modules'), join(snap, 'node_modules'), 'dir');
   const token = randomBytes(32).toString('hex');
