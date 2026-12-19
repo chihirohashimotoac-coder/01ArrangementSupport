@@ -82,6 +82,7 @@ export function compact(stats: PlayerStats) {
     completeFirst9: s.completeFirst9,
     winningDarts: s.winningDarts,
     reasons: stats.reasons,
+    selections: stats.selections,
     obstructed: stats.obstructed,
     switched: stats.switched,
     nonTopPlans: stats.nonTopPlans,

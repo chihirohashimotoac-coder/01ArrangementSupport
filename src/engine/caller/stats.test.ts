@@ -50,7 +50,10 @@ describe('R13 選手統計の集計', () => {
     expect(sum.completeFirst9).toEqual({ n: 1, mean: 100, sd: 0 });
     expect(s.busts).toBe(1);
     expect(s.legsWon).toBe(1);
-    expect(sum.winningDarts.p50).toBe(17);
+    // 勝者 Leg の投数は実投数（記録投数 17 ではない。早期 BUST の 1 投は 1 と数える）
+    expect(sum.winningDarts.p50).toBe(15);
+    // ルートを選んだ回数（計画の 1 投目）は 理由/評価 別に数える
+    expect(s.selections['scoring/-']).toBe(visits.flatMap((v) => v.darts).length);
     // BULL を狙って BULL に入った = ダブル狙い 1/1。3 本で上がれる残りから始まったビジットは 101 の 1 回で成功。
     expect(sum.doubleHitRate).toBe(1);
     expect(s.checkoutOpportunities).toBe(1);

@@ -52,10 +52,12 @@ export interface PlayerStats {
   checkoutSuccesses: number;
   earlyBins: number[];
   allBins: number[];
-  /** 勝った Leg の記録投数。 */
+  /** 勝った Leg の実投数（物理投数。記録投数ではない）。 */
   winningDarts: number[];
   /** 選択理由の内訳（投数）。 */
   reasons: Record<string, number>;
+  /** ルートを選んだ回数（計画の 1 投目）を `理由/評価` 別に数える（A 評価の意図的選択の頻度など）。 */
+  selections: Record<string, number>;
   /** 遮蔽された投・切替・A 評価以下の計画を選んだ投。 */
   obstructed: number;
   switched: number;
@@ -87,6 +89,7 @@ export function emptyStats(): PlayerStats {
     allBins: Array(8).fill(0),
     winningDarts: [],
     reasons: {},
+    selections: {},
     obstructed: 0,
     switched: 0,
     nonTopPlans: 0,
@@ -122,6 +125,10 @@ export function addVisit(stats: PlayerStats, visit: CallerVisit): void {
       if (dart.dartId === dart.aim) stats.doubleHits += 1;
     }
     stats.reasons[dart.planReason] = (stats.reasons[dart.planReason] ?? 0) + 1;
+    if (dart.planStep === 0) {
+      const key = `${dart.planReason}/${dart.planGrade ?? '-'}`;
+      stats.selections[key] = (stats.selections[key] ?? 0) + 1;
+    }
     if (dart.obstructed) stats.obstructed += 1;
     if (dart.switched) stats.switched += 1;
     if (dart.planRank !== null && dart.planRank > 0) stats.nonTopPlans += 1;
@@ -133,7 +140,7 @@ export function closeLeg(stats: PlayerStats, legVisits: readonly CallerVisit[], 
   stats.legsPlayed += 1;
   if (won) {
     stats.legsWon += 1;
-    stats.winningDarts.push(legVisits.reduce((sum, v) => sum + v.recordedDarts, 0));
+    stats.winningDarts.push(legVisits.reduce((sum, v) => sum + v.actualDarts, 0));
   }
   const early = legVisits.filter((v) => v.visitNumber <= 3);
   const recorded = early.reduce((sum, v) => sum + v.recordedDarts, 0);
@@ -157,6 +164,7 @@ export function mergeStats(into: PlayerStats, from: PlayerStats): void {
     into.allBins[i] += from.allBins[i];
   }
   for (const [k, v] of Object.entries(from.reasons)) into.reasons[k] = (into.reasons[k] ?? 0) + v;
+  for (const [k, v] of Object.entries(from.selections)) into.selections[k] = (into.selections[k] ?? 0) + v;
 }
 
 const ratio = (num: number, den: number): number | null => (den > 0 ? num / den : null);
