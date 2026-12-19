@@ -7,10 +7,15 @@ import { findDart } from '../../domain/dart';
 import type { CallerDart, CallerVisit, VisitResult } from './match';
 import { addVisit, closeLeg, emptyStats, mergeStats, quantile, scoreBin, summarize } from './stats';
 
-function dart(aim: string, dartId: string, result: CallerDart['result'] = 'board'): CallerDart {
+/** 着弾 ID の物理区画（単打は外側の S とする）。 */
+const regionOf = (id: string) => (id === 'MISS' ? 'OUT' : id === 'BULL' ? 'DB' : id.startsWith('S') && id !== 'SB' ? `SO${id.slice(1)}` : id);
+
+/** fixture の 1 投。座標（point）は集計に使わないので持たない。 */
+function dart(aim: string, dartId: string, result: CallerDart['result'] = dartId === 'MISS' ? 'out' : 'board'): CallerDart {
   return {
     index: 1, legDart: 1, planKind: 'scoring', planReason: 'scoring', planKey: aim, planStep: 0, planGrade: null, planRank: null,
-    planned: aim, aim, obstructed: false, switched: false, blockedAtAim: false, result, dartId, region: null, point: null,
+    planned: aim, aim, obstructed: false, switched: false, blockedAtAim: false, result, dartId,
+    region: result === 'bounce' ? null : regionOf(dartId), point: null,
     score: 0, remainingBefore: 0, outcome: 'continue', sigma: 1,
   };
 }
@@ -22,19 +27,25 @@ function visit(n: number, start: number, scored: number, result: VisitResult, da
   };
 }
 
-/** 投擲列を applyDart で 1 投ずつ判定してビジットを作る（BUST・上がりの投で終わる）。 */
-function judged(n: number, start: number, ids: readonly string[]): CallerVisit {
+/**
+ * 着弾列を applyDart で 1 投ずつ判定してビジットを作る（BUST・上がりの投で終わる）。
+ * 着弾 MISS は盤外（out）、BOUNCE は BOUNCE OUT（0 点・無着弾）。狙いは aims（省略時は着弾と同じ、盤外・BOUNCE は T20）。
+ */
+function judged(n: number, start: number, landings: readonly string[], aims?: readonly string[]): CallerVisit {
   let remaining = start;
   const darts: CallerDart[] = [];
   let result: VisitResult = 'normal';
-  for (const id of ids) {
+  for (const [i, landing] of landings.entries()) {
+    const bounce = landing === 'BOUNCE';
+    const id = bounce ? 'MISS' : landing;
+    const aim = aims?.[i] ?? (id === 'MISS' ? 'T20' : id);
     const applied = applyDart(remaining, findDart(id)!);
-    darts.push({ ...dart(id, id), index: darts.length + 1, score: findDart(id)!.score, remainingBefore: remaining, outcome: applied.outcome });
+    darts.push({ ...dart(aim, id, bounce ? 'bounce' : undefined), index: darts.length + 1, score: findDart(id)!.score, remainingBefore: remaining, outcome: applied.outcome });
     if (applied.outcome === 'bust') { result = 'bust'; break; }
     remaining = applied.remainingAfter;
     if (applied.outcome === 'checkout') { result = 'checkout'; break; }
   }
-  if (darts.length !== ids.length || (result === 'normal' && darts.length !== 3)) throw new Error(`成立しない投擲列: ${start} ${ids.join(' ')}`);
+  if (darts.length !== landings.length || (result === 'normal' && darts.length !== 3)) throw new Error(`成立しない投擲列: ${start} ${landings.join(' ')}`);
   return visit(n, start, result === 'bust' ? 0 : start - remaining, result, darts);
 }
 
@@ -81,6 +92,8 @@ describe('R13 選手統計の集計', () => {
     const loser = [judged(1, 501, ['T15', 'MISS', 'MISS']), judged(2, 456, ['S20', 'S6', 'MISS'])];
     expect(loser.map((v) => v.scored)).toEqual([45, 26]);
     loser.forEach((v) => addVisit(s, v));
+    // 盤外の 3 投は MISS として数える（監査 P1-5 Minor 2）
+    expect(s.misses).toBe(3);
     closeLeg(s, loser, false);
     expect(summarize(s).first9).toBeCloseTo((3 * 71) / 6, 10);
     expect(summarize(s).completeFirst9.n).toBe(0);
@@ -98,8 +111,12 @@ describe('R13 選手統計の集計', () => {
 
   it('MISS（盤外）と BOUNCE OUT、通常 0 と BUST を分けて数える', () => {
     const s = emptyStats();
-    addVisit(s, visit(1, 501, 0, 'normal', [dart('T20', 'MISS', 'out'), dart('T20', 'MISS', 'bounce'), dart('T20', 'MISS', 'out')]));
-    addVisit(s, visit(2, 40, 0, 'bust', [dart('D20', 'S20'), dart('D10', 'S20')]));
+    const visits = [judged(1, 501, ['MISS', 'BOUNCE', 'MISS']), judged(2, 40, ['S20', 'S20'], ['D20', 'D10'])];
+    expect(visits.map((v) => `${v.result}:${v.scored}:${v.darts.map((d) => `${d.result}/${d.region}`).join(',')}`)).toEqual([
+      'normal:0:out/OUT,bounce/null,out/OUT',
+      'bust:0:board/SO20,board/SO20',
+    ]);
+    visits.forEach((v) => addVisit(s, v));
     expect(s.misses).toBe(2);
     expect(s.bounces).toBe(1);
     expect(s.zeroNormal).toBe(1);
