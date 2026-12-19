@@ -43,11 +43,12 @@ export const BEST_OF_OPTIONS = [1, 3, 5, 7, 9] as const;
 export type BestOf = (typeof BEST_OF_OPTIONS)[number];
 
 /**
- * 保存した試合が持つモデル ID。係数表の版と、独立評価したエンジン本体・係数表のハッシュ（ゲートの modelHash）。
+ * 保存した試合が持つモデル ID。係数表の版と、独立評価したエンジン本体・係数表のハッシュ（ゲートの modelHash）、
+ * 投擲に使う既存モジュール（ルール・評価・散布など）のハッシュ（dependencyHash）。
  * エンジン・表を変えると評価のやり直しが必要になり（calibrationReport.test.ts）、ハッシュが変わるので、
  * 古いモデルで始めた試合は MODEL_MISMATCH として保留する（新しいモデルで続きを作り直さない）。
  */
-export const CALLER_MODEL_ID = `${CALLER_CALIBRATION.modelVersion}#${CALLER_CALIBRATION_GATE.modelHash ?? 'unverified'}`;
+export const CALLER_MODEL_ID = `${CALLER_CALIBRATION.modelVersion}#${CALLER_CALIBRATION_GATE.modelHash ?? 'unverified'}#${CALLER_CALIBRATION_GATE.dependencyHash ?? 'unverified'}`;
 
 /** Leg ごとの好不調（σ の共通倍率）。平均 1・変動係数 0.10 の対数正規という仮説。 */
 export const LEG_FORM_CV = 0.1;
@@ -207,7 +208,8 @@ export function createMatch(config: CallerMatchConfig, seed: number): CallerMatc
     const legRandom = streamFrom(legSeed);
     const legFactor = drawLegFactor(legRandom);
     return {
-      ability: { ...p.ability },
+      // 保存する実力は数値 2 つだけ（プリセットの id・名称などは試合状態に入れない。復元の照合と一致させる）。
+      ability: { first9: p.ability.first9, average: p.ability.average },
       persona: drawPersona(p.ability.first9, deriveSeed(seed, playerTag(j, TAG.persona))),
       baseSigma: p.baseSigma ?? sigmaForAbility(p.ability, mode),
       legFactor,
@@ -456,11 +458,25 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const isInt = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 
-/** キー順に依存しない比較用の文字列。 */
-function canonical(value: unknown): string {
-  return JSON.stringify(value, (_key, v: unknown) =>
-    isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v,
-  );
+/**
+ * 保存値と作り直した値が同じか。型・値・キーを保って比べる（JSON 文字列化は Infinity と null を区別しないので使わない）。
+ * 値が undefined のキーは、保存（JSON / 構造化複製）で消えうるので無いものとして扱う。数値は === で比べる
+ * （JSON は -0 を 0 にするので区別しない。NaN は一致しないので拒否される）。
+ */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (typeof a !== typeof b) return false;
+  if (typeof a !== 'object' || a === null || b === null) return a === b;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) {
+    const other = b as unknown[];
+    return a.length === other.length && a.every((v, i) => sameValue(v, other[i]));
+  }
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const keysOf = (o: Record<string, unknown>) => Object.keys(o).filter((k) => o[k] !== undefined).sort();
+  const kx = keysOf(x);
+  const ky = keysOf(y);
+  return kx.length === ky.length && kx.every((k, i) => k === ky[i] && sameValue(x[k], y[k]));
 }
 
 interface Progress {
@@ -539,10 +555,9 @@ export function restoreMatch(raw: unknown): { ok: true; state: CallerMatchState 
     return { ok: false, error: uncalibrated ? 'MODEL_MISMATCH' : 'CORRUPT' };
   }
   const target = progressOf(saved);
-  const expected = canonical(raw);
   for (;;) {
     const order = compareProgress(progressOf(state), target);
-    if (order === 0) return canonical(state) === expected ? { ok: true, state } : { ok: false, error: 'CORRUPT' };
+    if (order === 0) return sameValue(state, raw) ? { ok: true, state } : { ok: false, error: 'CORRUPT' };
     if (order > 0 || state.status === 'match-complete') return { ok: false, error: 'CORRUPT' };
     state = advance(state);
   }

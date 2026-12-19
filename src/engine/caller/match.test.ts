@@ -23,6 +23,7 @@ import {
   type CallerVisit,
 } from './match';
 import { deriveSeed, streamFrom } from './rng';
+import { CALLER_PRESETS } from './ability';
 
 const SIGMA = { firstSigma: 16, lateSigma: 18 };
 /** 製品と同じ（校正表の σ）。復元は製品の試合だけが対象。 */
@@ -111,6 +112,15 @@ describe('R04 決定性と直列化（エンジン）', () => {
     expect(s.leg).toBeGreaterThanOrEqual(2);
   });
 
+  it('実力別プリセットをそのまま渡して始めた試合も復元できる（id・名称は試合状態に入れない。監査 P1-3 Major 1）', () => {
+    const failures = CALLER_PRESETS.filter((preset) => {
+      const s = throwNextDart(startVisit(createMatch({ players: [{ ability: preset }, { ability: preset }], bestOf: 3 }, 7)));
+      const r = restoreMatch(JSON.parse(serializeMatch(s)));
+      return !r.ok || Object.keys(s.players[0].ability).join() !== 'first9,average';
+    });
+    expect(failures.map((p) => p.id)).toEqual([]);
+  });
+
   it('知らない版・モデルの違い・壊れた値は復元エラー（作り直さない）', () => {
     const raw = JSON.parse(serializeMatch(productSolo(1)));
     expect(restoreMatch({ ...raw, schemaVersion: 99 })).toEqual({ ok: false, error: 'UNKNOWN_SCHEMA' });
@@ -118,7 +128,9 @@ describe('R04 決定性と直列化（エンジン）', () => {
     // 評価前の版（監査 P1-2 Major 3: f2509eb の保存は 'caller-model-1' だけを持つ）は、いまのモデルで再開しない
     expect(restoreMatch({ ...raw, modelVersion: 'caller-model-1' })).toEqual({ ok: false, error: 'MODEL_MISMATCH' });
     expect(raw.modelVersion).toBe(CALLER_MODEL_ID);
-    expect(CALLER_MODEL_ID).toMatch(/^caller-model-1#[0-9a-f]{64}$/);
+    expect(CALLER_MODEL_ID).toMatch(/^caller-model-1#[0-9a-f]{64}#[0-9a-f]{64}$/);
+    // 依存モジュールのハッシュを含まない ID（e11e0f0 までの形）も、いまのモデルでは再開しない（監査 P1-3 Major 3）
+    expect(restoreMatch({ ...raw, modelVersion: CALLER_MODEL_ID.split('#').slice(0, 2).join('#') })).toEqual({ ok: false, error: 'MODEL_MISMATCH' });
     const broken = structuredClone(raw);
     broken.players[0].rng.aim = -1;
     expect(restoreMatch(broken)).toEqual({ ok: false, error: 'CORRUPT' });
@@ -160,6 +172,17 @@ describe('R04 決定性と直列化（エンジン）', () => {
       return restoreMatch(m).ok;
     });
     expect(accepted.map(([name]) => name)).toEqual([]);
+    // JSON の 1e999 は Infinity になる。文字列化では null と区別できないが、型・値で比べて拒否する（監査 P1-3 Major 2）
+    const infinite = JSON.parse(serializeMatch(productDual(11)).replace('"legWinner":null', '"legWinner":1e999'));
+    expect(infinite.legWinner).toBe(Infinity);
+    expect(restoreMatch(infinite)).toEqual({ ok: false, error: 'CORRUPT' });
+    const nanLeg = JSON.parse(serializeMatch(productSolo(7)));
+    nanLeg.players[0].legFactor = Number.NaN;
+    expect(restoreMatch(nanLeg)).toEqual({ ok: false, error: 'CORRUPT' });
+    // 0 と -0 は区別しない（JSON は -0 を 0 にし、IndexedDB は -0 を保つ）
+    const zero = JSON.parse(serializeMatch(productSolo(7)));
+    zero.legWins[0] = -0;
+    expect(restoreMatch(zero).ok).toBe(true);
     // 2 人戦の開始直後に手番だけを後攻へ変える（後攻が最初に投げる）
     const start = JSON.parse(serializeMatch(productDual(11)));
     expect(restoreMatch(start).ok).toBe(true);
