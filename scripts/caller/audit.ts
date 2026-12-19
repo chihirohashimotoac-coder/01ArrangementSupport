@@ -14,8 +14,15 @@
  *   プリセットは全数合格が必須。
  * 結果: docs/reports/caller-calibration-audit.json（集計のみ。生の投擲データは保存しない）と、
  * 合否 src/data/callerCalibrationGate.generated.ts。不合格があれば終了コード 1。
+ *
+ * 評価は src/ と scripts/ を一時ディレクトリへ写したスナップショットから行う（親プロセス・worker のバンドル・ハッシュの
+ * すべてが同じコピーを読む）。評価中に作業ツリーが変わっても、証跡のハッシュは実際に評価したコードのものになる。
+ * いまの作業ツリーと一致するかは unit test（calibrationReport.test.ts）が確かめる。
  */
-import { writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { writeCalibrationGate } from './writeTable';
 import { runPool } from './pool';
 import type { Task } from './tasks';
@@ -75,9 +82,9 @@ interface Moments { n: number; sum: number; sumSq: number; min: number; max: num
 interface EvalResult { trials: number; completedLegs: number; cappedLegs: number; completedMatches: number; pooled?: Pooled; players?: Array<{ physicalDarts: number }>; legFactors: Moments }
 interface Row { id: string; type: Point['type']; first9: number; average: number; mode: CallerMode; seed: number; outF9: number; outDA: number; legs: number; capped: number; dblHit: number | null; pass: boolean }
 
-async function main() {
+async function main(outRoot: string) {
   const started = Date.now();
-  // 評価に使うコード・係数表をここで固定する（worker のバンドルはこの後に作られる）
+  // cwd はスナップショット。ハッシュも評価もこのコピーから取る
   const hashes = modelHashes();
   const pts = points();
   const tasks: Task[] = [];
@@ -147,13 +154,7 @@ async function main() {
     legFactors,
     rows,
   };
-  // 評価中にコード・係数表が変わったら、どちらを評価したか分からないので証跡もゲートも書かない
-  if (JSON.stringify(modelHashes()) !== JSON.stringify(hashes)) {
-    console.error('評価中にエンジン・依存・ハーネス・係数表のいずれかが変わりました。証跡とゲートを更新せずに終了します。再実行してください。');
-    process.exitCode = 1;
-    return;
-  }
-  writeFileSync('docs/reports/caller-calibration-audit.json', JSON.stringify(report));
+  writeFileSync(join(outRoot, 'docs/reports/caller-calibration-audit.json'), JSON.stringify(report));
   const passed = presetPass && capped === 0;
   writeCalibrationGate({
     modelVersion: CALLER_CALIBRATION.modelVersion,
@@ -164,9 +165,25 @@ async function main() {
     evalSeeds: EVAL.seeds,
     uncalibratedCells: report.failedCells,
     note: `独立評価 ${report.generatedAt}: ${report.counts.pass}/${report.counts.conditions} 条件合格、プリセット${presetPass ? '全合格' : '未達'}。`,
-  });
+  }, outRoot);
   if (failures.length > 0 || !passed) process.exitCode = 1;
   console.log(JSON.stringify({ counts: report.counts, maxAbsError: report.maxAbsError, presetPass, failedCells: report.failedCells, highDouble: highDouble.length, legFactors }, null, 1));
 }
 
-void main();
+/** src/ と scripts/ を写したスナップショットの中で、このスクリプト自身を実行し直す。 */
+function runInSnapshot(): void {
+  const snap = mkdtempSync(join(tmpdir(), 'caller-audit-'));
+  try {
+    for (const d of ['src', 'scripts']) cpSync(d, join(snap, d), { recursive: true });
+    for (const f of ['package.json', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json']) cpSync(f, join(snap, f));
+    symlinkSync(resolve('node_modules'), join(snap, 'node_modules'), 'dir');
+    const r = spawnSync('npx', ['vite-node', 'scripts/caller/audit.ts'], { cwd: snap, stdio: 'inherit', env: { ...process.env, CALLER_AUDIT_OUT: process.cwd() } });
+    process.exitCode = r.status ?? 1;
+  } finally {
+    rmSync(snap, { recursive: true, force: true });
+  }
+}
+
+const outRoot = process.env.CALLER_AUDIT_OUT;
+if (outRoot === undefined) runInSnapshot();
+else void main(outRoot);
