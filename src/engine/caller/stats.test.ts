@@ -38,8 +38,6 @@ function judged(n: number, start: number, ids: readonly string[]): CallerVisit {
   return visit(n, start, result === 'bust' ? 0 : start - remaining, result, darts);
 }
 
-const T = (n = 3) => Array.from({ length: n }, () => dart('T20', 'T20'));
-
 describe('R13 選手統計の集計', () => {
   it('8 区分の境界', () => {
     expect([0, 1, 30, 31, 59, 60, 61, 99, 100, 139, 140, 179, 180].map(scoreBin)).toEqual([0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6, 7]);
@@ -79,7 +77,9 @@ describe('R13 選手統計の集計', () => {
 
   it('9 投そろわない Leg（敗者の打ち切り）は加重 First9 に入るが、完全 First9 には入れない', () => {
     const s = emptyStats();
-    const loser = [visit(1, 501, 45, 'normal', T()), visit(2, 456, 26, 'normal', T())];
+    // 投擲列から判定して組み立てる（監査 P1-4 Minor 1）: T15 MISS MISS = 45、S20 S6 MISS = 26
+    const loser = [judged(1, 501, ['T15', 'MISS', 'MISS']), judged(2, 456, ['S20', 'S6', 'MISS'])];
+    expect(loser.map((v) => v.scored)).toEqual([45, 26]);
     loser.forEach((v) => addVisit(s, v));
     closeLeg(s, loser, false);
     expect(summarize(s).first9).toBeCloseTo((3 * 71) / 6, 10);
@@ -111,8 +111,8 @@ describe('R13 選手統計の集計', () => {
   it('合算は加算的（独立集計の合計と一致）', () => {
     const a = emptyStats();
     const b = emptyStats();
-    addVisit(a, visit(1, 501, 60, 'normal', T()));
-    addVisit(b, visit(1, 501, 180, 'normal', T()));
+    addVisit(a, judged(1, 501, ['S20', 'S20', 'S20']));
+    addVisit(b, judged(1, 501, ['T20', 'T20', 'T20']));
     const m = emptyStats();
     mergeStats(m, a);
     mergeStats(m, b);

@@ -469,7 +469,10 @@ function sameValue(a: unknown, b: unknown): boolean {
   if (Array.isArray(a) !== Array.isArray(b)) return false;
   if (Array.isArray(a)) {
     const other = b as unknown[];
-    return a.length === other.length && a.every((v, i) => sameValue(v, other[i]));
+    // 空き要素（delete arr[i]）は every が飛ばすので、添字ごとに存在も照合する
+    if (a.length !== other.length) return false;
+    for (let i = 0; i < a.length; i += 1) if (!(i in a) || !(i in other) || !sameValue(a[i], other[i])) return false;
+    return true;
   }
   const x = a as Record<string, unknown>;
   const y = b as Record<string, unknown>;
@@ -532,7 +535,7 @@ export function restoreMatch(raw: unknown): { ok: true; state: CallerMatchState 
     ['in-leg', 'leg-complete', 'match-complete'].includes(raw.status as string) &&
     Array.isArray(raw.players) &&
     raw.players.length === n &&
-    raw.players.every(
+    Array.from(raw.players).every(
       (p) =>
         isObj(p) &&
         isObj(p.ability) &&

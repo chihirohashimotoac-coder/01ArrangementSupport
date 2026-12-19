@@ -179,6 +179,18 @@ describe('R04 決定性と直列化（エンジン）', () => {
     const nanLeg = JSON.parse(serializeMatch(productSolo(7)));
     nanLeg.players[0].legFactor = Number.NaN;
     expect(restoreMatch(nanLeg)).toEqual({ ok: false, error: 'CORRUPT' });
+    // 空き要素（delete で長さを保ったまま要素を消す）は、選手・勝ち数・途中ビジットのどこでも拒否する（監査 P1-4 Major 1）
+    const holes: Array<(m: typeof mid) => void> = [
+      (m) => delete m.players[0],
+      (m) => delete m.legWins[0],
+      (m) => delete m.current.darts[0],
+    ];
+    const holeAccepted = holes.filter((edit) => {
+      const m = structuredClone(mid);
+      edit(m);
+      return restoreMatch(m).ok;
+    });
+    expect(holeAccepted.length).toBe(0);
     // 0 と -0 は区別しない（JSON は -0 を 0 にし、IndexedDB は -0 を保つ）
     const zero = JSON.parse(serializeMatch(productSolo(7)));
     zero.legWins[0] = -0;
