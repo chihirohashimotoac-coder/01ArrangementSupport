@@ -22,6 +22,22 @@ function visit(n: number, start: number, scored: number, result: VisitResult, da
   };
 }
 
+/** 投擲列を applyDart で 1 投ずつ判定してビジットを作る（BUST・上がりの投で終わる）。 */
+function judged(n: number, start: number, ids: readonly string[]): CallerVisit {
+  let remaining = start;
+  const darts: CallerDart[] = [];
+  let result: VisitResult = 'normal';
+  for (const id of ids) {
+    const applied = applyDart(remaining, findDart(id)!);
+    darts.push({ ...dart(id, id), index: darts.length + 1, score: findDart(id)!.score, remainingBefore: remaining, outcome: applied.outcome });
+    if (applied.outcome === 'bust') { result = 'bust'; break; }
+    remaining = applied.remainingAfter;
+    if (applied.outcome === 'checkout') { result = 'checkout'; break; }
+  }
+  if (darts.length !== ids.length || (result === 'normal' && darts.length !== 3)) throw new Error(`成立しない投擲列: ${start} ${ids.join(' ')}`);
+  return visit(n, start, result === 'bust' ? 0 : start - remaining, result, darts);
+}
+
 const T = (n = 3) => Array.from({ length: n }, () => dart('T20', 'T20'));
 
 describe('R13 選手統計の集計', () => {
@@ -30,17 +46,14 @@ describe('R13 選手統計の集計', () => {
   });
 
   it('手計算: 3DA は 3×得点÷記録投数、早期 BUST は記録 3・得点 0、上がりは実本数', () => {
-    // ルール上成立する列（監査 P1-2 Minor 1）: 180・180・101 で残り 40、初投 T20 で BUST（40−60 < 0）、
-    // 次のビジットの初投 D20 で上がる。applyDart で各投の判定を確かめてから集計する。
-    expect(applyDart(40, findDart('T20')!).outcome).toBe('bust');
-    expect(applyDart(40, findDart('D20')!).outcome).toBe('checkout');
-    const visits = [
-      visit(1, 501, 180, 'normal', T()),
-      visit(2, 321, 180, 'normal', T()),
-      visit(3, 141, 101, 'normal', T()),
-      visit(4, 40, 0, 'bust', [dart('T20', 'T20')]),
-      visit(5, 40, 40, 'checkout', [dart('D20', 'D20')]),
-    ];
+    // ルール上成立する列（監査 P1-2 / P1-3 Minor 1）。各ビジットは投擲列から applyDart で判定して組み立てる:
+    // T20×3（180）→ T20×3（180）→ T20 S20 T7（101）で残り 40 → 初投 T20 で BUST → 初投 D20 で上がる。
+    const visits = [['T20', 'T20', 'T20'], ['T20', 'T20', 'T20'], ['T20', 'S20', 'T7'], ['T20'], ['D20']].reduce<CallerVisit[]>((acc, ids, i) => {
+      const start = acc.length === 0 ? 501 : acc[acc.length - 1].remainingAfter;
+      acc.push(judged(i + 1, start, ids));
+      return acc;
+    }, []);
+    expect(visits.map((v) => `${v.start}:${v.result}:${v.scored}`)).toEqual(['501:normal:180', '321:normal:180', '141:normal:101', '40:bust:0', '40:checkout:40']);
     const s = emptyStats();
     visits.forEach((v) => addVisit(s, v));
     closeLeg(s, visits, true);

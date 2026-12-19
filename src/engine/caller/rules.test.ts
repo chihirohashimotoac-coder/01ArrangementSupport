@@ -115,6 +115,52 @@ describe('R01 得点区分と全数検算', () => {
     expect(counts).toEqual([21, 1323, 83349]);
   });
 
+  it('1〜3 投の全順序列 254,079 件 × 開始残点（合計−1・合計・合計+1・合計+2）で、得点・終端・残点・実投数が独立判定と一致する', () => {
+    // 独立判定（applyDart も isFinishingDart も使わない）: 負数・残り 1・ダブル / D-BULL 以外で 0 は BUST（開始へ戻す）、
+    // ダブル / D-BULL で 0 は上がり。どちらもその投で終わり、残りの投は投げない。
+    const finishing = (id: string) => /^D\d+$/.test(id) || id === 'BULL';
+    const reference = (start: number, seq: typeof ALL_DARTS) => {
+      let rem = start;
+      for (const [i, d] of seq.entries()) {
+        rem -= d.score;
+        if (rem < 0 || rem === 1 || (rem === 0 && !finishing(d.id))) return { end: 'bust', remaining: start, thrown: i + 1 };
+        if (rem === 0) return { end: 'checkout', remaining: 0, thrown: i + 1 };
+      }
+      return { end: seq.length === 3 ? 'normal' : 'open', remaining: rem, thrown: seq.length };
+    };
+    const landings = new Map(ALL_DARTS.map((d) => [d.id, landingOf(d.id)]));
+    const violations: string[] = [];
+    let checked = 0;
+    const check = (seq: typeof ALL_DARTS) => {
+      const total = seq.reduce((sum, d) => sum + d.score, 0);
+      for (const start of [total - 1, total, total + 1, total + 2]) {
+        if (start < 2 || start > 501) continue;
+        const ref = reference(start, seq);
+        let v = visitAt(start);
+        for (const d of seq) {
+          if (v.finished !== null) break;
+          v = applyThrow(v, META, { landing: landings.get(d.id)!, bounce: false });
+        }
+        const end = v.finished ?? 'open';
+        const scored = v.darts.reduce((sum, d) => sum + d.score, 0);
+        const refScored = seq.slice(0, ref.thrown).reduce((sum, d) => sum + d.score, 0);
+        if (end !== ref.end || v.remaining !== ref.remaining || v.darts.length !== ref.thrown || scored !== refScored) {
+          violations.push(`${start}:${seq.map((d) => d.id).join('-')}`);
+        }
+        checked += 1;
+      }
+    };
+    for (const a of ALL_DARTS) {
+      check([a]);
+      for (const b of ALL_DARTS) {
+        check([a, b]);
+        for (const c of ALL_DARTS) check([a, b, c]);
+      }
+    }
+    expect(violations.slice(0, 10)).toEqual([]);
+    expect(checked).toBeGreaterThan(900000);
+  }, 60000);
+
   it('全ての 1 投について、エンジンの結果は applyDart の独立判定と一致する（残り 2〜501）', () => {
     const violations: string[] = [];
     for (let start = 2; start <= 501; start += 1) {
