@@ -4,6 +4,7 @@
  */
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import type { SearchRecord } from './auditConfig';
 
 export interface TableRow {
   first9: number;
@@ -15,6 +16,8 @@ export interface TableRow {
 export interface TableInput {
   modelVersion: string;
   rows: TableRow[];
+  /** 表の調整に関わった seed（探索・再探索・再探索の判断に使った評価）。独立評価はこれと重ならない seed を使う。 */
+  search: readonly SearchRecord[];
   note: string;
 }
 
@@ -36,6 +39,8 @@ export function writeCalibrationTable(input: TableInput, root = process.cwd()): 
  * - firstSigma: 1〜9 投目の散布幅 σ（mm）。First9 共通校正。
  * - averages: 3DA の節点（各行の下端・下端と中点の間・中点・中点と上端の間・上端）。
  * - lateSigma: 後半 σ（mm）。単独（solo）と同実力 2 人 Bo3（dual）を別々に校正。
+ * - search: 表の調整に関わった seed と試行数（fit = 探索、refit = 再探索、consulted-eval = 再探索する節点の判断に使った評価）。
+ *   独立評価（audit:caller）は、これらと試合 seed が重なる評価 seed では合否を書かない。
  * 入力を許可するかどうか（独立評価の合否）は callerCalibrationGate.generated.ts が持つ。
  *
  * 推定モデルの係数であり、実戦の選手分布を測った値ではない。
@@ -47,15 +52,25 @@ export interface CallerCalibrationRow {
   readonly lateSigma: { readonly solo: readonly number[]; readonly dual: readonly number[] };
 }
 
+export interface CallerCalibrationSearch {
+  readonly use: 'fit' | 'refit' | 'consulted-eval';
+  readonly seed: number;
+  readonly trials: number;
+}
+
 export interface CallerCalibration {
   readonly modelVersion: string;
   readonly rows: readonly CallerCalibrationRow[];
+  readonly search: readonly CallerCalibrationSearch[];
 }
 
 export const CALLER_CALIBRATION: CallerCalibration = {
   modelVersion: '${input.modelVersion}',
   rows: [
 ${rows}
+  ],
+  search: [
+${input.search.map((x) => `    { use: '${x.use}', seed: 0x${x.seed.toString(16)}, trials: ${x.trials} },`).join('\n')}
   ],
 };
 `;

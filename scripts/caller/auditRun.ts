@@ -21,8 +21,8 @@
  */
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, sep } from 'node:path';
-import { SNAPSHOT_MARKER, SNAPSHOT_PREFIX } from './auditSnapshot';
+import { isAbsolute, join, sep } from 'node:path';
+import { EVAL, SNAPSHOT_MARKER, SNAPSHOT_PREFIX, findLinks, seedOverlap } from './auditConfig';
 import { writeCalibrationGate } from './writeTable';
 import { runPool } from './pool';
 import type { Task } from './tasks';
@@ -36,7 +36,6 @@ import { CALLER_PRESETS, KNOT_POSITIONS, averageAtPosition, averageBoundsFor, ca
  * - [0xe7a20001, 0xe7a20002]: 作り直した表。First9 120〜130 × 3DA 下端寄りの 4 セルが単独で未達 → 該当節点を再探索
  * - [0xe7a30001, 0xe7a30002]: 再探索後。125 / 113.75 単独が 2.07 で未達 → First9 105〜130 の単独の全節点を 8,000 Leg で再探索
  */
-export const EVAL = { seeds: [0xe7a40001, 0xe7a40002], soloTrials: 2000, dualTrials: 1000, tolerance: 2 };
 const r1 = (v: number) => Math.round(v * 10) / 10;
 /** 0.1 刻みへ丸める。範囲の端を越える場合は内側へ（入力として有効な点にする）。 */
 function inside(first9: number, average: number): number {
@@ -86,6 +85,22 @@ async function main(outRoot: string) {
   const started = Date.now();
   // cwd はスナップショット。ハッシュも評価もこのコピーから取る
   const hashes = modelHashes();
+  // 評価の入口で拒否する条件（どれかに当たれば何も書かずに終了コード 1）:
+  // ハッシュの対象がスナップショットの外にある / 評価 seed が表の調整に関わった seed と試合 seed で重なる（探索から独立していない）
+  const outside = hashes.dependencyFiles.filter((f) => f.startsWith('..') || isAbsolute(f));
+  const overlap = CALLER_CALIBRATION.search.length === 0 ? null : seedOverlap(CALLER_CALIBRATION.search, EVAL.seeds, Math.max(EVAL.soloTrials, EVAL.dualTrials));
+  if (outside.length > 0 || overlap === null || overlap.length > 0) {
+    console.error(
+      outside.length > 0
+        ? `ハッシュの対象がスナップショットの外にあります: ${outside.join(', ')}`
+        : overlap === null
+          ? '校正表に探索の seed の記録（search）がありません。'
+          : `評価 seed ${EVAL.seeds.join('/')} の試合 seed ${overlap.length} 件が、表の調整に関わった seed と重なります。新しい評価 seed を使ってください。`,
+    );
+    console.error('証跡とゲートを書かずに終了します。');
+    process.exitCode = 1;
+    return;
+  }
   const pts = points();
   const tasks: Task[] = [];
   for (const p of pts) for (const mode of ['solo', 'dual'] as CallerMode[]) for (const seed of EVAL.seeds) {
@@ -173,7 +188,7 @@ async function main(outRoot: string) {
 /**
  * スナップショットの中で起動されたことを確かめる（作業ツリーから直接評価して、評価したコードと記録するハッシュが
  * 食い違うのを防ぐ）。cwd が公開入口 audit.ts の作った一時ディレクトリで、入口が書いた印と起動時の印が一致し、
- * 出力先（作業ツリー）とは別の場所であること。
+ * 出力先（作業ツリー）とは別の場所であり、コピーの中にシンボリックリンクがないこと。
  */
 function snapshotOutRoot(): string | null {
   const out = process.env.CALLER_AUDIT_OUT;
@@ -185,7 +200,9 @@ function snapshotOutRoot(): string | null {
   const marker = join(cwd, SNAPSHOT_MARKER);
   const marked = existsSync(marker) && readFileSync(marker, 'utf8') === token;
   const separate = cwd !== outReal && !cwd.startsWith(outReal + sep) && !outReal.startsWith(cwd + sep);
-  return inTmp && marked && separate ? outReal : null;
+  // コピーの中にシンボリックリンクがあると、評価中にコピーの外を読みうる
+  const noLinks = ['src', 'scripts'].every((d) => findLinks(join(cwd, d)).length === 0);
+  return inTmp && marked && separate && noLinks ? outReal : null;
 }
 
 const outRoot = snapshotOutRoot();
