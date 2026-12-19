@@ -2,6 +2,8 @@
  * R13（選手統計）: 手計算 fixture との一致。分母・欠損・完全 First9 の扱い。
  */
 import { describe, expect, it } from 'vitest';
+import { applyDart } from '../../domain/checkoutRules';
+import { findDart } from '../../domain/dart';
 import type { CallerDart, CallerVisit, VisitResult } from './match';
 import { addVisit, closeLeg, emptyStats, mergeStats, quantile, scoreBin, summarize } from './stats';
 
@@ -28,36 +30,38 @@ describe('R13 選手統計の集計', () => {
   });
 
   it('手計算: 3DA は 3×得点÷記録投数、早期 BUST は記録 3・得点 0、上がりは実本数', () => {
-    // 序盤 100・140・60、1 投目で BUST、100、最後に T17 → D-BULL の 2 投で 101 を上がる。
+    // ルール上成立する列（監査 P1-2 Minor 1）: 180・180・101 で残り 40、初投 T20 で BUST（40−60 < 0）、
+    // 次のビジットの初投 D20 で上がる。applyDart で各投の判定を確かめてから集計する。
+    expect(applyDart(40, findDart('T20')!).outcome).toBe('bust');
+    expect(applyDart(40, findDart('D20')!).outcome).toBe('checkout');
     const visits = [
-      visit(1, 501, 100, 'normal', T()),
-      visit(2, 401, 140, 'normal', T()),
-      visit(3, 261, 60, 'normal', T()),
-      visit(4, 201, 0, 'bust', [dart('T20', 'T20')]),
-      visit(5, 201, 100, 'normal', T()),
-      visit(6, 101, 101, 'checkout', [dart('T17', 'T17'), dart('BULL', 'BULL')]),
+      visit(1, 501, 180, 'normal', T()),
+      visit(2, 321, 180, 'normal', T()),
+      visit(3, 141, 101, 'normal', T()),
+      visit(4, 40, 0, 'bust', [dart('T20', 'T20')]),
+      visit(5, 40, 40, 'checkout', [dart('D20', 'D20')]),
     ];
     const s = emptyStats();
     visits.forEach((v) => addVisit(s, v));
     closeLeg(s, visits, true);
     const sum = summarize(s);
-    // 得点 501、記録投数 3+3+3+3+3+2 = 17、実投数 3+3+3+1+3+2 = 15
+    // 得点 501、記録投数 3+3+3+3+1 = 13、実投数 3+3+3+1+1 = 11
     expect(s.points).toBe(501);
-    expect(s.recordedDarts).toBe(17);
-    expect(s.physicalDarts).toBe(15);
-    expect(sum.average).toBeCloseTo((3 * 501) / 17, 10);
-    expect(sum.first9).toBeCloseTo(100, 10);
-    expect(sum.completeFirst9).toEqual({ n: 1, mean: 100, sd: 0 });
+    expect(s.recordedDarts).toBe(13);
+    expect(s.physicalDarts).toBe(11);
+    expect(sum.average).toBeCloseTo((3 * 501) / 13, 10);
+    expect(sum.first9).toBeCloseTo(461 / 3, 10);
+    expect(sum.completeFirst9).toEqual({ n: 1, mean: 461 / 3, sd: 0 });
     expect(s.busts).toBe(1);
     expect(s.legsWon).toBe(1);
-    // 勝者 Leg の投数は実投数（記録投数 17 ではない。早期 BUST の 1 投は 1 と数える）
-    expect(sum.winningDarts.p50).toBe(15);
+    // 勝者 Leg の投数は実投数 11（記録投数 13 ではない。早期 BUST の 1 投は 1 と数える）
+    expect(sum.winningDarts.p50).toBe(11);
     // ルートを選んだ回数（計画の 1 投目）は 理由/評価 別に数える
     expect(s.selections['scoring/-']).toBe(visits.flatMap((v) => v.darts).length);
-    // BULL を狙って BULL に入った = ダブル狙い 1/1。3 本で上がれる残りから始まったビジットは 101 の 1 回で成功。
+    // D20 を狙って D20 に入った = ダブル狙い 1/1。3 本で上がれる残りから始まったビジットは 141・40・40 の 3 回で成功 1。
     expect(sum.doubleHitRate).toBe(1);
-    expect(s.checkoutOpportunities).toBe(1);
-    expect(sum.checkoutRate).toBe(1);
+    expect(s.checkoutOpportunities).toBe(3);
+    expect(sum.checkoutRate).toBeCloseTo(1 / 3, 10);
   });
 
   it('9 投そろわない Leg（敗者の打ち切り）は加重 First9 に入るが、完全 First9 には入れない', () => {
