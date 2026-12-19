@@ -94,6 +94,12 @@ describe('R04 決定性と直列化（エンジン）', () => {
     const broken = structuredClone(raw);
     broken.players[0].rng.aim = -1;
     expect(restoreMatch(broken)).toEqual({ ok: false, error: 'CORRUPT' });
+    // 途中のビジット・手番・勝ち数が壊れていれば、続きを投げる前に止める
+    const mid = JSON.parse(serializeMatch(throwNextDart(startVisit(solo(1)))));
+    expect(restoreMatch(mid).ok).toBe(true);
+    for (const bad of [{ ...mid, current: {} }, { ...mid, current: { ...mid.current, darts: 'x' } }, { ...mid, turn: 1 }, { ...mid, legWins: [] }]) {
+      expect(restoreMatch(bad)).toEqual({ ok: false, error: 'CORRUPT' });
+    }
     expect(restoreMatch('x')).toEqual({ ok: false, error: 'NOT_OBJECT' });
   });
 

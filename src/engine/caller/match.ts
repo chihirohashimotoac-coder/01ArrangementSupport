@@ -449,7 +449,22 @@ const isInt = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 const isPos = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
-export type RestoreError = 'NOT_OBJECT' | 'UNKNOWN_SCHEMA' | 'MODEL_MISMATCH' | 'CORRUPT';
+/** 途中のビジットの形（壊れていれば続きを投げる前に CORRUPT として止める）。 */
+function isVisitInProgress(v: unknown, playerCount: number): boolean {
+  if (!isObj(v)) return false;
+  return (
+    isInt(v.player, 0, playerCount - 1) &&
+    isInt(v.start, 2, START_SCORE) &&
+    isInt(v.remaining, 0, START_SCORE) &&
+    Array.isArray(v.darts) &&
+    v.darts.length <= 3 &&
+    v.darts.every(isObj) &&
+    (v.plan === null || (isObj(v.plan) && Array.isArray(v.plan.darts) && isInt(v.plan.step, 0, 2))) &&
+    (v.finished === null || ['normal', 'bust', 'checkout'].includes(v.finished as string))
+  );
+}
+
+export type RestoreError ='NOT_OBJECT' | 'UNKNOWN_SCHEMA' | 'MODEL_MISMATCH' | 'CORRUPT';
 
 /**
  * 保存データから試合を復元する。形が合わない・知らない版・モデル版の違いは**エラーとして返す**。
@@ -459,12 +474,13 @@ export function restoreMatch(raw: unknown): { ok: true; state: CallerMatchState 
   if (!isObj(raw)) return { ok: false, error: 'NOT_OBJECT' };
   if (raw.schemaVersion !== CALLER_MATCH_SCHEMA_VERSION) return { ok: false, error: 'UNKNOWN_SCHEMA' };
   if (raw.modelVersion !== CALLER_CALIBRATION.modelVersion) return { ok: false, error: 'MODEL_MISMATCH' };
+  const n = raw.mode === 'solo' ? 1 : 2;
   const ok =
     isUint32(raw.seed) &&
     (raw.mode === 'solo' || raw.mode === 'dual') &&
     (BEST_OF_OPTIONS as readonly unknown[]).includes(raw.bestOf) &&
     Array.isArray(raw.players) &&
-    raw.players.length === (raw.mode === 'solo' ? 1 : 2) &&
+    raw.players.length === n &&
     raw.players.every(
       (p) =>
         isObj(p) &&
@@ -487,12 +503,15 @@ export function restoreMatch(raw: unknown): { ok: true; state: CallerMatchState 
         isInt(p.legVisits, 0, Number.MAX_SAFE_INTEGER),
     ) &&
     isInt(raw.leg, 1, 9) &&
-    isInt(raw.legStarter, 0, 1) &&
-    isInt(raw.firstStarter, 0, 1) &&
-    isInt(raw.turn, 0, 1) &&
+    isInt(raw.legStarter, 0, n - 1) &&
+    isInt(raw.firstStarter, 0, n - 1) &&
+    isInt(raw.turn, 0, n - 1) &&
     Array.isArray(raw.legWins) &&
+    raw.legWins.length === n &&
+    raw.legWins.every((w) => isInt(w, 0, 5)) &&
+    [raw.legWinner, raw.matchWinner].every((w) => w === null || isInt(w, 0, n - 1)) &&
     ['in-leg', 'leg-complete', 'match-complete'].includes(raw.status as string) &&
-    (raw.current === null || isObj(raw.current));
+    (raw.current === null || isVisitInProgress(raw.current, n));
   if (!ok) return { ok: false, error: 'CORRUPT' };
   return { ok: true, state: structuredClone(raw) as unknown as CallerMatchState };
 }
