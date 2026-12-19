@@ -8,7 +8,7 @@ import { CALLER_SESSION_SCHEMA_VERSION, type CallerSession, type CallerVisitReco
 import { createMatch, playVisit, restoreMatch, serializeMatch } from './match';
 
 function session(): CallerSession {
-  const match = createMatch({ players: [{ ability: { first9: 70, average: 60 }, baseSigma: { firstSigma: 16, lateSigma: 18 } }], bestOf: 1 }, 99);
+  const match = createMatch({ players: [{ ability: { first9: 70, average: 60 } }], bestOf: 1 }, 99);
   const r = playVisit(match);
   return {
     schemaVersion: CALLER_SESSION_SCHEMA_VERSION,

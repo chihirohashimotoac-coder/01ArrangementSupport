@@ -13,11 +13,12 @@
  * 真の試合状態だけを持つ。画面に出す「確認済みのスコア」とは別に管理する（contract.ts）。
  */
 import { applyDart } from '../../domain/checkoutRules';
-import { MISS_DART, findDart, type Dart } from '../../domain/dart';
+import { MISS_DART, type Dart } from '../../domain/dart';
 import { TRANSITION_DARTS } from '../simulation/accuracy';
 import { aimSegmentForDart, type Landing, type Point } from '../simulation/boardGeometry';
 import { throwWithSigma } from '../simulation/throwSimulator';
 import { CALLER_CALIBRATION } from '../../data/callerCalibration.generated';
+import { CALLER_CALIBRATION_GATE } from '../../data/callerCalibrationGate.generated';
 import {
   sigmaForAbility,
   validateAbility,
@@ -33,13 +34,20 @@ import {
   decideAim,
   type RoutePlan,
 } from './aimPolicy';
-import { drawPersona, isValidPersona, type CallerPersona } from './persona';
+import { drawPersona, type CallerPersona } from './persona';
 import { deriveSeed, gaussian, isUint32, streamFrom, type StreamRandom } from './rng';
 
 export const CALLER_MATCH_SCHEMA_VERSION = 1;
 export const START_SCORE = 501;
 export const BEST_OF_OPTIONS = [1, 3, 5, 7, 9] as const;
 export type BestOf = (typeof BEST_OF_OPTIONS)[number];
+
+/**
+ * 保存した試合が持つモデル ID。係数表の版と、独立評価したエンジン本体・係数表のハッシュ（ゲートの modelHash）。
+ * エンジン・表を変えると評価のやり直しが必要になり（calibrationReport.test.ts）、ハッシュが変わるので、
+ * 古いモデルで始めた試合は MODEL_MISMATCH として保留する（新しいモデルで続きを作り直さない）。
+ */
+export const CALLER_MODEL_ID = `${CALLER_CALIBRATION.modelVersion}#${CALLER_CALIBRATION_GATE.modelHash ?? 'unverified'}`;
 
 /** Leg ごとの好不調（σ の共通倍率）。平均 1・変動係数 0.10 の対数正規という仮説。 */
 export const LEG_FORM_CV = 0.1;
@@ -217,7 +225,7 @@ export function createMatch(config: CallerMatchConfig, seed: number): CallerMatc
   const starter = mode === 'solo' ? 0 : streamFrom(deriveSeed(seed, TAG.match)).next() < 0.5 ? 0 : 1;
   return {
     schemaVersion: CALLER_MATCH_SCHEMA_VERSION,
-    modelVersion: CALLER_CALIBRATION.modelVersion,
+    modelVersion: CALLER_MODEL_ID,
     seed,
     mode,
     bestOf: config.bestOf,
@@ -447,70 +455,65 @@ export function serializeMatch(state: CallerMatchState): string {
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isInt = (v: unknown, min: number, max: number): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
-const isPos = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
-/**
- * 途中のビジットを保存された投から再計算して照合する（壊れていれば続きを投げる前に CORRUPT として止める）。
- * 投ごとの開始残点・得点・判定・終了状態・残点が、ルール（applyDart）と一致しなければ拒否する。
- */
-function isVisitInProgress(v: unknown, playerCount: number): boolean {
-  if (!isObj(v)) return false;
-  if (!isInt(v.player, 0, playerCount - 1) || !isInt(v.start, 2, START_SCORE) || v.start === 1) return false;
-  if (!Array.isArray(v.darts) || v.darts.length > 3) return false;
-  if (!(v.plan === null || (isObj(v.plan) && Array.isArray(v.plan.darts) && isInt(v.plan.step, 0, 2)))) return false;
-  let remaining = v.start;
-  let finished: VisitResult | null = null;
-  for (const [i, d] of v.darts.entries()) {
-    if (!isObj(d) || finished !== null || d.index !== i + 1 || d.remainingBefore !== remaining) return false;
-    const dart = typeof d.dartId === 'string' ? findDart(d.dartId) : undefined;
-    if (dart === undefined || d.score !== dart.score) return false;
-    if (d.result === 'bounce' ? dart.id !== MISS_DART.id || d.point !== null : d.result !== 'board' && d.result !== 'out') return false;
-    const applied = applyDart(remaining, dart);
-    if (d.outcome !== applied.outcome) return false;
-    if (applied.outcome === 'bust') {
-      remaining = v.start;
-      finished = 'bust';
-    } else {
-      remaining = applied.remainingAfter;
-      if (applied.outcome === 'checkout') finished = 'checkout';
-      else if (i === 2) finished = 'normal';
-    }
-  }
-  return v.remaining === remaining && v.finished === finished;
+/** キー順に依存しない比較用の文字列。 */
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, v: unknown) =>
+    isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v,
+  );
 }
 
-/** 試合全体の整合（手番・勝ち数・勝者・状態）。 */
-function isConsistentMatch(s: CallerMatchState): boolean {
-  const need = legsToWin(s.bestOf);
-  const won = s.legWins.reduce((a, b) => a + b, 0);
-  if (won !== s.leg - (s.status === 'in-leg' ? 1 : 0)) return false;
-  if (s.mode === 'solo' && (s.turn !== 0 || s.legStarter !== 0 || s.firstStarter !== 0)) return false;
-  if (s.status === 'in-leg') {
-    if (s.legWinner !== null || s.matchWinner !== null || s.legWins.some((w) => w >= need)) return false;
-    if (s.players.some((p) => p.remaining === 0)) return false;
-    if (s.current !== null && (s.current.player !== s.turn || s.current.start !== s.players[s.turn].remaining)) return false;
-    return true;
-  }
-  if (s.current !== null || s.legWinner === null || s.players[s.legWinner].remaining !== 0) return false;
-  if (s.status === 'leg-complete') return s.matchWinner === null && s.legWins.every((w) => w < need);
-  return s.matchWinner === s.legWinner && s.legWins[s.matchWinner] === need;
+interface Progress {
+  readonly leg: number;
+  readonly status: string;
+  readonly players: ReadonlyArray<{ readonly legVisits: number }>;
+  readonly current: { readonly darts: readonly unknown[] } | null;
 }
 
-export type RestoreError ='NOT_OBJECT' | 'UNKNOWN_SCHEMA' | 'MODEL_MISMATCH' | 'CORRUPT';
+/** 試合の進み具合（Leg・その Leg のビジット数・途中ビジットの投数・Leg の終了）。手順に沿って単調に増える。 */
+function progressOf(s: Progress): number[] {
+  return [
+    s.leg,
+    s.players.reduce((sum, p) => sum + p.legVisits, 0),
+    s.current === null ? -1 : s.current.darts.length,
+    s.status === 'in-leg' ? 0 : 1,
+  ];
+}
+
+function compareProgress(a: readonly number[], b: readonly number[]): number {
+  for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+}
+
+/** 製品の手順どおりに 1 段進める（ビジット開始 → 1 投ずつ → 確定 → 次の Leg）。 */
+function advance(s: CallerMatchState): CallerMatchState {
+  if (s.status === 'leg-complete') return startNextLeg(s);
+  if (s.current === null) return startVisit(s);
+  if (s.current.finished === null) return throwNextDart(s);
+  return finishVisit(s).state;
+}
+
+export type RestoreError = 'NOT_OBJECT' | 'UNKNOWN_SCHEMA' | 'MODEL_MISMATCH' | 'CORRUPT';
 
 /**
- * 保存データから試合を復元する。形が合わない・知らない版・モデル版の違いは**エラーとして返す**。
- * 勝手に作り直したり、乱数を引き直したりしない。
+ * 保存データから試合を復元する。知らない版・モデルの違いはエラーとして返し、作り直さない。
+ *
+ * 試合は（実力・Bo・seed）から決定的に決まるので、同じ設定で試合を作り直し、保存された進み具合まで
+ * 製品と同じ手順で進めて、**全項目（計画・着弾座標・区画・乱数状態・手番・勝ち数など）が保存データと一致する
+ * ときだけ**受け入れる。1 か所でも違えば CORRUPT（続きを投げる前に止める。丸めたり直したりしない）。
+ * 製品の試合だけが対象（校正ハーネスの σ 直接指定の試合は復元しない）。
  */
 export function restoreMatch(raw: unknown): { ok: true; state: CallerMatchState } | { ok: false; error: RestoreError } {
   if (!isObj(raw)) return { ok: false, error: 'NOT_OBJECT' };
   if (raw.schemaVersion !== CALLER_MATCH_SCHEMA_VERSION) return { ok: false, error: 'UNKNOWN_SCHEMA' };
-  if (raw.modelVersion !== CALLER_CALIBRATION.modelVersion) return { ok: false, error: 'MODEL_MISMATCH' };
+  if (raw.modelVersion !== CALLER_MODEL_ID) return { ok: false, error: 'MODEL_MISMATCH' };
   const n = raw.mode === 'solo' ? 1 : 2;
-  const ok =
+  const shaped =
     isUint32(raw.seed) &&
     (raw.mode === 'solo' || raw.mode === 'dual') &&
     (BEST_OF_OPTIONS as readonly unknown[]).includes(raw.bestOf) &&
+    isInt(raw.leg, 1, raw.bestOf as number) &&
+    ['in-leg', 'leg-complete', 'match-complete'].includes(raw.status as string) &&
     Array.isArray(raw.players) &&
     raw.players.length === n &&
     raw.players.every(
@@ -519,35 +522,30 @@ export function restoreMatch(raw: unknown): { ok: true; state: CallerMatchState 
         isObj(p.ability) &&
         typeof p.ability.first9 === 'number' &&
         typeof p.ability.average === 'number' &&
-        isValidPersona(p.persona) &&
-        isObj(p.baseSigma) &&
-        isPos(p.baseSigma.firstSigma) &&
-        isPos(p.baseSigma.lateSigma) &&
-        isPos(p.legFactor) &&
-        isObj(p.rng) &&
-        isUint32(p.rng.aim) &&
-        isUint32(p.rng.throw) &&
-        isUint32(p.rng.bounce) &&
-        isUint32(p.rng.leg) &&
-        isInt(p.remaining, 0, START_SCORE) &&
-        p.remaining !== 1 &&
-        isInt(p.legDarts, 0, Number.MAX_SAFE_INTEGER) &&
         isInt(p.legVisits, 0, Number.MAX_SAFE_INTEGER),
     ) &&
-    isInt(raw.leg, 1, 9) &&
-    isInt(raw.legStarter, 0, n - 1) &&
-    isInt(raw.firstStarter, 0, n - 1) &&
-    isInt(raw.turn, 0, n - 1) &&
-    Array.isArray(raw.legWins) &&
-    raw.legWins.length === n &&
-    raw.legWins.every((w) => isInt(w, 0, 5)) &&
-    [raw.legWinner, raw.matchWinner].every((w) => w === null || isInt(w, 0, n - 1)) &&
-    ['in-leg', 'leg-complete', 'match-complete'].includes(raw.status as string) &&
-    (raw.current === null || isVisitInProgress(raw.current, n));
-  if (!ok) return { ok: false, error: 'CORRUPT' };
-  const state = structuredClone(raw) as unknown as CallerMatchState;
-  if (!isConsistentMatch(state)) return { ok: false, error: 'CORRUPT' };
-  return { ok: true, state };
+    (raw.current === null || (isObj(raw.current) && Array.isArray(raw.current.darts) && raw.current.darts.length <= 3));
+  if (!shaped) return { ok: false, error: 'CORRUPT' };
+  const saved = raw as unknown as CallerMatchState;
+  let state: CallerMatchState;
+  try {
+    state = createMatch(
+      { players: saved.players.map((p) => ({ ability: { first9: p.ability.first9, average: p.ability.average } })), bestOf: saved.bestOf },
+      saved.seed,
+    );
+  } catch (error) {
+    // 再評価でセルが不合格になった（エンジン・表は同じ）場合は、壊れたデータではなく今のモデルで再開できない保存として保留する。
+    const uncalibrated = error instanceof CallerConfigError && error.code === 'CELL_NOT_CALIBRATED';
+    return { ok: false, error: uncalibrated ? 'MODEL_MISMATCH' : 'CORRUPT' };
+  }
+  const target = progressOf(saved);
+  const expected = canonical(raw);
+  for (;;) {
+    const order = compareProgress(progressOf(state), target);
+    if (order === 0) return canonical(state) === expected ? { ok: true, state } : { ok: false, error: 'CORRUPT' };
+    if (order > 0 || state.status === 'match-complete') return { ok: false, error: 'CORRUPT' };
+    state = advance(state);
+  }
 }
 
 /** 2 つの状態が同じか（テスト・競合検出用）。 */

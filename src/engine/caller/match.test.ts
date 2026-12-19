@@ -8,6 +8,7 @@ import { createRandom } from '../training/random';
 import { clearCandidateCache } from './aimPolicy';
 import {
   createMatch,
+  drawLegFactor,
   finishVisit,
   legsToWin,
   playVisit,
@@ -16,6 +17,7 @@ import {
   startNextLeg,
   startVisit,
   throwNextDart,
+  CALLER_MODEL_ID,
   type BestOf,
   type CallerMatchState,
   type CallerVisit,
@@ -23,6 +25,10 @@ import {
 import { deriveSeed, streamFrom } from './rng';
 
 const SIGMA = { firstSigma: 16, lateSigma: 18 };
+/** 製品と同じ（校正表の σ）。復元は製品の試合だけが対象。 */
+const MID = { first9: 70, average: 60 };
+const productSolo = (seed: number) => createMatch({ players: [{ ability: MID }], bestOf: 1 }, seed);
+const productDual = (seed: number, bestOf: BestOf = 3) => createMatch({ players: [{ ability: MID }, { ability: { first9: 45, average: 39 } }], bestOf }, seed);
 const solo = (seed: number) => createMatch({ players: [{ ability: { first9: 70, average: 60 }, baseSigma: SIGMA }], bestOf: 1 }, seed);
 const dual = (seed: number, bestOf: BestOf = 3) =>
   createMatch(
@@ -68,7 +74,7 @@ describe('R04 決定性と直列化（エンジン）', () => {
   });
 
   it('ビジットの途中で直列化・復元しても、中断しなかった場合と同じ結果になる', () => {
-    let s = solo(4242);
+    let s = productSolo(4242);
     for (let i = 0; i < 5; i += 1) s = playVisit(s).state;
     const straight = playVisit(s).visit;
     let mid = throwNextDart(startVisit(s));
@@ -87,21 +93,43 @@ describe('R04 決定性と直列化（エンジン）', () => {
     expect(JSON.stringify(cold.visits)).toBe(JSON.stringify(warm.visits));
   });
 
-  it('知らない版・モデル版の違い・壊れた値は復元エラー（作り直さない）', () => {
-    const raw = JSON.parse(serializeMatch(solo(1)));
+  it('製品の手順のどの時点で保存しても、そのまま復元できる（Leg の終了・試合の終了を含む）', () => {
+    let s = productDual(2468, 3);
+    let steps = 0;
+    const failures: string[] = [];
+    for (;;) {
+      // 全段階を試すと遅いので、7 段おきと Leg / 試合の区切りで照合する。
+      if (steps % 7 === 0 || s.status !== 'in-leg') {
+        const r = restoreMatch(JSON.parse(serializeMatch(s)));
+        if (!r.ok || serializeMatch(r.state) !== serializeMatch(s)) failures.push(`step ${steps} ${s.status}`);
+      }
+      if (s.status === 'match-complete') break;
+      s = s.status === 'leg-complete' ? startNextLeg(s) : s.current === null ? startVisit(s) : s.current.finished === null ? throwNextDart(s) : finishVisit(s).state;
+      steps += 1;
+    }
+    expect(failures).toEqual([]);
+    expect(s.leg).toBeGreaterThanOrEqual(2);
+  });
+
+  it('知らない版・モデルの違い・壊れた値は復元エラー（作り直さない）', () => {
+    const raw = JSON.parse(serializeMatch(productSolo(1)));
     expect(restoreMatch({ ...raw, schemaVersion: 99 })).toEqual({ ok: false, error: 'UNKNOWN_SCHEMA' });
     expect(restoreMatch({ ...raw, modelVersion: 'other' })).toEqual({ ok: false, error: 'MODEL_MISMATCH' });
+    // 評価前の版（監査 P1-2 Major 3: f2509eb の保存は 'caller-model-1' だけを持つ）は、いまのモデルで再開しない
+    expect(restoreMatch({ ...raw, modelVersion: 'caller-model-1' })).toEqual({ ok: false, error: 'MODEL_MISMATCH' });
+    expect(raw.modelVersion).toBe(CALLER_MODEL_ID);
+    expect(CALLER_MODEL_ID).toMatch(/^caller-model-1#[0-9a-f]{64}$/);
     const broken = structuredClone(raw);
     broken.players[0].rng.aim = -1;
     expect(restoreMatch(broken)).toEqual({ ok: false, error: 'CORRUPT' });
     // 途中のビジット・手番・勝ち数が壊れていれば、続きを投げる前に止める
-    const mid = JSON.parse(serializeMatch(throwNextDart(startVisit(solo(1)))));
+    const mid = JSON.parse(serializeMatch(throwNextDart(startVisit(productSolo(1)))));
     expect(restoreMatch(mid).ok).toBe(true);
     for (const bad of [{ ...mid, current: {} }, { ...mid, current: { ...mid.current, darts: 'x' } }, { ...mid, turn: 1 }, { ...mid, legWins: [] }]) {
       expect(restoreMatch(bad)).toEqual({ ok: false, error: 'CORRUPT' });
     }
     // 0 投のまま上がった・保存された投とルールが合わない途中ビジットは拒否（監査 P1-1 Major 1）
-    const opened = JSON.parse(serializeMatch(startVisit(solo(1))));
+    const opened = JSON.parse(serializeMatch(startVisit(productSolo(1))));
     expect(restoreMatch(opened).ok).toBe(true);
     expect(restoreMatch({ ...opened, current: { ...opened.current, finished: 'checkout', remaining: 0 } })).toEqual({ ok: false, error: 'CORRUPT' });
     const tampered = structuredClone(mid);
@@ -110,6 +138,38 @@ describe('R04 決定性と直列化（エンジン）', () => {
     // 勝ち数と状態の不整合（Leg 中なのに勝者がいる）
     expect(restoreMatch({ ...mid, legWinner: 0 })).toEqual({ ok: false, error: 'CORRUPT' });
     expect(restoreMatch('x')).toEqual({ ok: false, error: 'NOT_OBJECT' });
+  });
+
+  it('計画・手番・着弾座標・区画・係数・保存にない項目の改ざんも拒否する（監査 P1-2 Major 1）', () => {
+    const mid = JSON.parse(serializeMatch(throwNextDart(startVisit(productSolo(7)))));
+    expect(restoreMatch(mid).ok).toBe(true);
+    const cases: Array<[string, (m: typeof mid) => void]> = [
+      ['計画の的が空', (m) => (m.current.plan = { ...m.current.plan, darts: [], step: 0 })],
+      ['計画の進行位置', (m) => (m.current.plan = m.current.plan === null ? { darts: ['T20'], step: 2 } : { ...m.current.plan, step: m.current.plan.step + 1 })],
+      ['着弾座標', (m) => (m.current.darts[0].point = m.current.darts[0].point === null ? { x: 0, y: 0 } : { ...m.current.darts[0].point, x: m.current.darts[0].point.x + 0.5 })],
+      ['物理区画', (m) => (m.current.darts[0].region = m.current.darts[0].region === 'DB' ? 'SB' : 'DB')],
+      ['基礎 σ', (m) => (m.players[0].baseSigma.lateSigma *= 1.01)],
+      ['Leg 倍率', (m) => (m.players[0].legFactor *= 1.01)],
+      ['ペルソナ', (m) => (m.players[0].persona = { ...m.players[0].persona, knowledge: m.players[0].persona.knowledge === 1 ? 0.5 : 1 })],
+      ['実力', (m) => (m.players[0].ability = { first9: 85, average: 75 })],
+      ['未知の項目', (m) => (m.extra = 1)],
+    ];
+    const accepted = cases.filter(([, edit]) => {
+      const m = structuredClone(mid);
+      edit(m);
+      return restoreMatch(m).ok;
+    });
+    expect(accepted.map(([name]) => name)).toEqual([]);
+    // 2 人戦の開始直後に手番だけを後攻へ変える（後攻が最初に投げる）
+    const start = JSON.parse(serializeMatch(productDual(11)));
+    expect(restoreMatch(start).ok).toBe(true);
+    expect(restoreMatch({ ...start, turn: 1 - start.legStarter })).toEqual({ ok: false, error: 'CORRUPT' });
+    expect(restoreMatch({ ...start, turn: 1 - start.legStarter, legStarter: 1 - start.legStarter, firstStarter: 1 - start.legStarter })).toEqual({ ok: false, error: 'CORRUPT' });
+    // 進み具合を偽る（Leg を先へ・ビジット数を大きく）
+    expect(restoreMatch({ ...start, leg: 2 })).toEqual({ ok: false, error: 'CORRUPT' });
+    const far = structuredClone(start);
+    far.players[0].legVisits = 1e6;
+    expect(restoreMatch(far)).toEqual({ ok: false, error: 'CORRUPT' });
   });
 
   it('設定は丸め・クランプせずに拒否する', () => {
@@ -161,6 +221,17 @@ describe('R05 試合進行', () => {
     const { legStarts } = playAll(dual(4040, 9));
     const factors = legStarts.map((s) => s.players.map((p) => p.legFactor));
     expect(new Set(factors.flat()).size).toBe(factors.flat().length);
+  });
+
+  it('好不調倍率の分布は仮説どおり平均 1・変動係数 0.10（固定 seed で 20,000 回）', () => {
+    const random = streamFrom(deriveSeed(0x1e9f, 1));
+    const draws = Array.from({ length: 20000 }, () => drawLegFactor(random));
+    const mean = draws.reduce((a, b) => a + b, 0) / draws.length;
+    const sd = Math.sqrt(draws.reduce((a, b) => a + (b - mean) ** 2, 0) / draws.length);
+    // 標準誤差: 平均 0.1/√20000 ≈ 0.0007、変動係数も同程度。許容幅はその約 7 倍。
+    expect(Math.abs(mean - 1)).toBeLessThan(0.005);
+    expect(Math.abs(sd / mean - 0.1)).toBeLessThan(0.005);
+    expect(Math.min(...draws)).toBeGreaterThan(0);
   });
 
   it('BUST / GAME SHOT のビジットは記録投数が仕様どおり（上がり＝実本数、それ以外＝3）', () => {

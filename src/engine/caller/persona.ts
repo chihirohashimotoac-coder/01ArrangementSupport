@@ -102,24 +102,3 @@ export function drawPersona(first9: number, seed: number): CallerPersona {
     habitSeed: deriveSeed(seed, 0x4ab1),
   };
 }
-
-const isFiniteIn = (value: unknown, min: number, max: number): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
-
-/** 保存データのペルソナ検証。合わなければ false（勝手に作り直さない）。 */
-export function isValidPersona(value: unknown): value is CallerPersona {
-  if (typeof value !== 'object' || value === null) return false;
-  const p = value as Record<string, unknown>;
-  return (
-    (p.primary === 'T20' || p.primary === 'T19') &&
-    isFiniteIn(p.switchProbability, 0, 1) &&
-    isFiniteIn(p.knowledge, 0, 1) &&
-    isFiniteIn(p.theoryAdherence, 0, 1) &&
-    (PERSONA_PRIORS.doubles as readonly unknown[]).includes(p.preferredDouble) &&
-    (p.bullAffinity === 0.5 || p.bullAffinity === 1 || p.bullAffinity === 2) &&
-    isFiniteIn(p.tempoMs, PERSONA_PRIORS.tempoMinMs, PERSONA_PRIORS.tempoMaxMs) &&
-    Number.isInteger(p.habitSeed) &&
-    (p.habitSeed as number) >= 0 &&
-    (p.habitSeed as number) <= 0xffffffff
-  );
-}
