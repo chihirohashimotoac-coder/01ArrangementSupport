@@ -77,6 +77,8 @@ interface Row { id: string; type: Point['type']; first9: number; average: number
 
 async function main() {
   const started = Date.now();
+  // 評価に使うコード・係数表をここで固定する（worker のバンドルはこの後に作られる）
+  const hashes = modelHashes();
   const pts = points();
   const tasks: Task[] = [];
   for (const p of pts) for (const mode of ['solo', 'dual'] as CallerMode[]) for (const seed of EVAL.seeds) {
@@ -131,7 +133,7 @@ async function main() {
   const report = {
     generatedAt: new Date().toISOString(),
     modelVersion: CALLER_CALIBRATION.modelVersion,
-    hashes: modelHashes(),
+    hashes,
     evaluation: EVAL,
     method: 'Points: anchors, row-edge midpoints, gap-edge midpoints, cell centers; averages rounded to 0.1. sigma via product sigmaForAbility. Pass: |F9|<=2 and |3DA|<=2 per seed and mode, capped=0. Cell calibrated iff all its corner/edge/center points pass in both modes and seeds.',
     counts: { points: pts.length, conditions: rows.length, pass: rows.filter((r) => r.pass).length, fail: failures.length, cappedLegs: capped, physicalDarts: darts, minutes: +((Date.now() - started) / 60000).toFixed(2) },
@@ -145,6 +147,12 @@ async function main() {
     legFactors,
     rows,
   };
+  // 評価中にコード・係数表が変わったら、どちらを評価したか分からないので証跡もゲートも書かない
+  if (JSON.stringify(modelHashes()) !== JSON.stringify(hashes)) {
+    console.error('評価中にエンジン・依存・ハーネス・係数表のいずれかが変わりました。証跡とゲートを更新せずに終了します。再実行してください。');
+    process.exitCode = 1;
+    return;
+  }
   writeFileSync('docs/reports/caller-calibration-audit.json', JSON.stringify(report));
   const passed = presetPass && capped === 0;
   writeCalibrationGate({
