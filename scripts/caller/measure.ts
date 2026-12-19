@@ -23,6 +23,15 @@ export interface MeasureOptions {
   readonly earlyOnly?: boolean;
 }
 
+/** Leg ごとの好不調倍率の集計（平均・変動係数を求めるための和）。 */
+export interface FactorMoments {
+  n: number;
+  sum: number;
+  sumSq: number;
+  min: number;
+  max: number;
+}
+
 export interface MeasureResult {
   readonly trials: number;
   readonly completedLegs: number;
@@ -30,6 +39,10 @@ export interface MeasureResult {
   readonly completedMatches: number;
   /** 選手別（solo は 1 件、dual は 2 件）。 */
   readonly stats: PlayerStats[];
+  /** 選手別: 相手が先に上がって打ち切った Leg の、終了時の残り点と実投数（物理投数）。 */
+  readonly lostLegs: Array<{ remaining: number[]; actualDarts: number[] }>;
+  /** 実際に投げた Leg（序盤だけの測定を含む）の好不調倍率。 */
+  readonly legFactors: FactorMoments;
 }
 
 /**
@@ -47,6 +60,8 @@ export function measure(
   let completedLegs = 0;
   let cappedLegs = 0;
   let completedMatches = 0;
+  const lostLegs = sides.map(() => ({ remaining: [] as number[], actualDarts: [] as number[] }));
+  const legFactors: FactorMoments = { n: 0, sum: 0, sumSq: 0, min: Infinity, max: -Infinity };
   for (let i = 0; i < trials; i += 1) {
     let state: CallerMatchState = createMatch(
       {
@@ -57,6 +72,13 @@ export function measure(
     );
     let capped = false;
     for (;;) {
+      for (const p of state.players) {
+        legFactors.n += 1;
+        legFactors.sum += p.legFactor;
+        legFactors.sumSq += p.legFactor * p.legFactor;
+        legFactors.min = Math.min(legFactors.min, p.legFactor);
+        legFactors.max = Math.max(legFactors.max, p.legFactor);
+      }
       const legVisits: CallerVisit[][] = sides.map(() => []);
       while (state.status === 'in-leg') {
         const turn = state.turn;
@@ -76,7 +98,13 @@ export function measure(
         break;
       }
       completedLegs += 1;
-      legVisits.forEach((visits, j) => closeLeg(stats[j], visits, state.legWinner === j));
+      legVisits.forEach((visits, j) => {
+        closeLeg(stats[j], visits, state.legWinner === j);
+        if (state.legWinner !== j) {
+          lostLegs[j].remaining.push(state.players[j].remaining);
+          lostLegs[j].actualDarts.push(visits.reduce((sum, v) => sum + v.actualDarts, 0));
+        }
+      });
       if (state.status === 'match-complete') {
         completedMatches += 1;
         break;
@@ -84,7 +112,7 @@ export function measure(
       state = startNextLeg(state);
     }
   }
-  return { trials, completedLegs, cappedLegs, completedMatches, stats };
+  return { trials, completedLegs, cappedLegs, completedMatches, stats, lostLegs, legFactors };
 }
 
 /** 両選手を合算した要約（同実力の校正・監査用）。 */

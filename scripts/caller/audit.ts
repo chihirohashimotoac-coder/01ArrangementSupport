@@ -21,7 +21,7 @@ import { runPool } from './pool';
 import type { Task } from './tasks';
 import { modelHashes } from './modelHash';
 import { CALLER_CALIBRATION } from '../../src/data/callerCalibration.generated';
-import { CALLER_PRESETS, KNOT_POSITIONS, averageAtPosition, averageBoundsFor, sigmaForAbility, type CallerMode } from '../../src/engine/caller/ability';
+import { CALLER_PRESETS, KNOT_POSITIONS, averageAtPosition, averageBoundsFor, calibrationTableHash, sigmaForAbility, type CallerMode } from '../../src/engine/caller/ability';
 
 /**
  * 評価 seed の履歴（一度表の調整に関わった seed は再利用しない）:
@@ -71,7 +71,8 @@ function points(): Point[] {
 }
 
 interface Pooled { first9: number; average: number; doubleHitRate: number | null; physicalDarts: number; [key: string]: unknown }
-interface EvalResult { trials: number; completedLegs: number; cappedLegs: number; completedMatches: number; pooled?: Pooled; players?: Array<{ physicalDarts: number }> }
+interface Moments { n: number; sum: number; sumSq: number; min: number; max: number }
+interface EvalResult { trials: number; completedLegs: number; cappedLegs: number; completedMatches: number; pooled?: Pooled; players?: Array<{ physicalDarts: number }>; legFactors: Moments }
 interface Row { id: string; type: Point['type']; first9: number; average: number; mode: CallerMode; seed: number; outF9: number; outDA: number; legs: number; capped: number; dblHit: number | null; pass: boolean }
 
 async function main() {
@@ -117,6 +118,14 @@ async function main() {
   const presetPass = CALLER_PRESETS.every((preset) => rows.filter((r) => r.first9 === preset.first9 && r.average === preset.average && r.type === 'anchor').every((r) => r.pass));
   const highDouble = rows.filter((r) => r.dblHit !== null && r.dblHit > 0.8).map((r) => `${r.first9}/${r.average}/${r.mode}:${r.dblHit}`);
   const pairResults = pairs.map((pair, i) => ({ pair, seeds: EVAL.seeds.map((seed) => results.get(`pair-${i}|dual|${seed}`)) }));
+  // Leg ごとの好不調倍率（仮説: 平均 1・変動係数 0.10 の対数正規）。倍率は実力によらず試合 seed から決まり、
+  // 全評価点が同じ評価 seed（共通乱数）を使うので、点をまたいで足すと同じ抽選を重複して数える。
+  // 重複のない代表として、中級プリセットの節点（単独・対戦 × 2 seed）で実際に投げた Leg の倍率を集計する。
+  const mid = pts.find((x) => x.first9 === 70 && x.average === 60 && x.type === 'anchor')!;
+  const lf = (['solo', 'dual'] as const).flatMap((mode) => EVAL.seeds.map((seed) => results.get(`${mid.id}|${mode}|${seed}`)!.legFactors))
+    .reduce((a, m) => ({ n: a.n + m.n, sum: a.sum + m.sum, sumSq: a.sumSq + m.sumSq, min: Math.min(a.min, m.min), max: Math.max(a.max, m.max) }), { n: 0, sum: 0, sumSq: 0, min: Infinity, max: -Infinity });
+  const lfMean = lf.sum / lf.n;
+  const legFactors = { source: `${mid.id} solo/dual × seeds`, draws: lf.n, mean: +lfMean.toFixed(5), cv: +(Math.sqrt(lf.sumSq / lf.n - lfMean * lfMean) / lfMean).toFixed(5), min: +lf.min.toFixed(4), max: +lf.max.toFixed(4) };
   const report = {
     generatedAt: new Date().toISOString(),
     modelVersion: CALLER_CALIBRATION.modelVersion,
@@ -131,6 +140,7 @@ async function main() {
     failures,
     presets: presetDetails,
     differentAbilityPairs: pairResults,
+    legFactors,
     rows,
   };
   writeFileSync('docs/reports/caller-calibration-audit.json', JSON.stringify(report));
@@ -139,12 +149,13 @@ async function main() {
     modelVersion: CALLER_CALIBRATION.modelVersion,
     status: passed ? 'verified' : 'unverified',
     modelHash: report.hashes.modelHash,
+    tableHash: calibrationTableHash(CALLER_CALIBRATION),
     evalSeeds: EVAL.seeds,
     uncalibratedCells: report.failedCells,
     note: `独立評価 ${report.generatedAt}: ${report.counts.pass}/${report.counts.conditions} 条件合格、プリセット${presetPass ? '全合格' : '未達'}。`,
   });
   if (failures.length > 0 || !passed) process.exitCode = 1;
-  console.log(JSON.stringify({ counts: report.counts, maxAbsError: report.maxAbsError, presetPass, failedCells: report.failedCells, highDouble: highDouble.length }, null, 1));
+  console.log(JSON.stringify({ counts: report.counts, maxAbsError: report.maxAbsError, presetPass, failedCells: report.failedCells, highDouble: highDouble.length, legFactors }, null, 1));
 }
 
 void main();

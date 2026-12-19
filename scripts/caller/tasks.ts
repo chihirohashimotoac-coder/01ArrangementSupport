@@ -1,7 +1,7 @@
 /**
  * 校正・監査の 1 単位の作業（worker で実行する）。結果は小さな集計だけを返す。
  */
-import { measure, pooled, type MeasureSide } from './measure';
+import { measure, pooled, type MeasureResult, type MeasureSide } from './measure';
 import { summarize, type PlayerStats } from '../../src/engine/caller/stats';
 import type { CallerMode, CallerSigma } from '../../src/engine/caller/ability';
 
@@ -89,6 +89,25 @@ export function compact(stats: PlayerStats) {
   };
 }
 
+const quantile = (sorted: number[], q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
+
+/** 打ち切られた敗者の Leg の分布（終了時の残り点・実投数）。生の値は返さない。 */
+function lostLegSummary(lost: MeasureResult['lostLegs'][number]) {
+  const remaining = [...lost.remaining].sort((a, b) => a - b);
+  const darts = [...lost.actualDarts].sort((a, b) => a - b);
+  if (remaining.length === 0) return { legs: 0 };
+  const bands: Array<[string, number, number]> = [['2-40', 2, 40], ['41-100', 41, 100], ['101-170', 101, 170], ['171-300', 171, 300], ['301-501', 301, 501]];
+  return {
+    legs: remaining.length,
+    remaining: {
+      p10: quantile(remaining, 0.1), p50: quantile(remaining, 0.5), p90: quantile(remaining, 0.9),
+      mean: remaining.reduce((a, b) => a + b, 0) / remaining.length,
+      bands: Object.fromEntries(bands.map(([label, lo, hi]) => [label, remaining.filter((r) => r >= lo && r <= hi).length])),
+    },
+    actualDarts: { p10: quantile(darts, 0.1), p50: quantile(darts, 0.5), p90: quantile(darts, 0.9), mean: darts.reduce((a, b) => a + b, 0) / darts.length },
+  };
+}
+
 export function runTask(task: Task): unknown {
   switch (task.kind) {
     case 'fit-first':
@@ -109,11 +128,12 @@ export function runTask(task: Task): unknown {
       const side: MeasureSide = { first9: task.first9, average: task.average, sigma: task.sigma };
       const r = measure(task.mode, Array.from({ length: sides }, () => side), task.trials, task.seed);
       const p = pooled(r);
-      return { trials: r.trials, completedLegs: r.completedLegs, cappedLegs: r.cappedLegs, completedMatches: r.completedMatches, pooled: compact(p.all) };
+      return { trials: r.trials, completedLegs: r.completedLegs, cappedLegs: r.cappedLegs, completedMatches: r.completedMatches, pooled: compact(p.all), legFactors: r.legFactors };
     }
     case 'eval-pair': {
       const r = measure('dual', task.sides, task.trials, task.seed);
-      return { trials: r.trials, completedLegs: r.completedLegs, cappedLegs: r.cappedLegs, completedMatches: r.completedMatches, players: r.stats.map(compact) };
+      return { trials: r.trials, completedLegs: r.completedLegs, cappedLegs: r.cappedLegs, completedMatches: r.completedMatches, players: r.stats.map(compact),
+        lostLegs: r.lostLegs.map(lostLegSummary), legFactors: r.legFactors };
     }
   }
 }
