@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { modelHashes } from '../../../scripts/caller/modelHash';
 import { CALLER_CALIBRATION } from '../../data/callerCalibration.generated';
 import { CALLER_CALIBRATION_GATE } from '../../data/callerCalibrationGate.generated';
+import { calibrationTableHash } from './ability';
 
 const report = JSON.parse(readFileSync('docs/reports/caller-calibration-audit.json', 'utf8')) as {
   modelVersion: string;
@@ -32,7 +33,12 @@ describe('CALLER 校正の独立評価', () => {
     expect(report.presetPass).toBe(true);
     expect(report.counts.cappedLegs).toBe(0);
     // 入力の許可（ゲート）は、いまの表を評価した結果そのもの
-    expect(CALLER_CALIBRATION_GATE).toMatchObject({ status: 'verified', modelVersion: CALLER_CALIBRATION.modelVersion, modelHash: modelHashes().modelHash });
+    expect(CALLER_CALIBRATION_GATE).toMatchObject({
+      status: 'verified',
+      modelVersion: CALLER_CALIBRATION.modelVersion,
+      modelHash: modelHashes().modelHash,
+      tableHash: calibrationTableHash(CALLER_CALIBRATION),
+    });
     expect(CALLER_CALIBRATION_GATE.evalSeeds).toEqual(report.evaluation.seeds);
     expect(CALLER_CALIBRATION_GATE.uncalibratedCells.map((c) => [...c])).toEqual(report.failedCells);
   });

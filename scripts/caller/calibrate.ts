@@ -47,8 +47,9 @@ async function refit(spec: string, trials: number, seed: number) {
   fitLog.refits = [...(fitLog.refits ?? []), { seed, trials, minutes: (Date.now() - started) / 60000,
     knots: Object.fromEntries([...res].map(([k, v]) => [k, { sigma: v.sigma, value: v.value, n: v.attempts.length }])) }];
   writeFileSync('docs/reports/caller-calibration-fit.json', JSON.stringify(fitLog, null, 1));
+  // 表より先にゲートを無効にする（表の書き込み中に止まっても、古い合否で新しい表を使わない）。
+  writeCalibrationGate({ modelVersion: MODEL_VERSION, status: 'unverified', modelHash: null, tableHash: null, evalSeeds: [], uncalibratedCells: [], note: '独立評価の前。' });
   writeCalibrationTable({ modelVersion: MODEL_VERSION, rows: table, note: `${TABLE_NOTE} 再探索: ${fitLog.refits.map((x: { seed: number; trials: number; knots: object }) => `seed=${x.seed} 試行=${x.trials} 節点=${Object.keys(x.knots).join('/')}`).join('；')}。` });
-  writeCalibrationGate({ modelVersion: MODEL_VERSION, status: 'unverified', modelHash: null, evalSeeds: [], uncalibratedCells: [], note: '独立評価の前。' });
 }
 
 const TABLE_NOTE = `探索 seed first=${FIT.firstSeed} late=${FIT.lateSeed}、試行 First9=${FIT.firstTrials} / 単独=${FIT.soloTrials} Leg / 対戦=${FIT.dualTrials} Bo3。合否は audit:caller の独立評価で判定する。`;
@@ -92,13 +93,14 @@ async function main() {
     },
   }));
   const failed = [...first.entries(), ...late.entries()].filter(([, v]) => v.status !== 'fit').map(([k]) => k);
+  // 探索直後の表は未検証。独立評価（audit:caller）が合否を書くまで、どのセルも入力を許可しない。
+  // 表より先にゲートを無効にする（表の書き込み中に止まっても、古い合否で新しい表を使わない）。
+  writeCalibrationGate({ modelVersion: MODEL_VERSION, status: 'unverified', modelHash: null, tableHash: null, evalSeeds: [], uncalibratedCells: [], note: '独立評価の前。' });
   writeCalibrationTable({
     modelVersion: MODEL_VERSION,
     rows: table,
     note: TABLE_NOTE,
   });
-  // 探索直後の表は未検証。独立評価（audit:caller）が合否を書くまで、どのセルも入力を許可しない。
-  writeCalibrationGate({ modelVersion: MODEL_VERSION, status: 'unverified', modelHash: null, evalSeeds: [], uncalibratedCells: [], note: '独立評価の前。' });
   mkdirSync('docs/reports', { recursive: true });
   writeFileSync(
     'docs/reports/caller-calibration-fit.json',

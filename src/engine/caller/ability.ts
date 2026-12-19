@@ -14,6 +14,26 @@ import {
 } from '../../data/callerCalibration.generated';
 import { CALLER_CALIBRATION_GATE } from '../../data/callerCalibrationGate.generated';
 
+/**
+ * 係数表の内容のハッシュ（53 bit の cyrb53 を 16 進）。独立評価はこの値をゲートへ書き、
+ * 実行時にいまの表と照合する（表の書き換えが途中で止まっても、古い合否を新しい表に使わない）。
+ */
+export function calibrationTableHash(table: typeof CALLER_CALIBRATION): string {
+  const text = JSON.stringify(table);
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');
+}
+
+const TABLE_HASH = calibrationTableHash(CALLER_CALIBRATION);
+
 export type CallerMode = 'solo' | 'dual';
 
 export interface CallerAbility {
@@ -153,7 +173,9 @@ export function isCalibratedCell(first9: number, average: number): boolean {
   const cell = cellOf(first9, average);
   if (cell === null) return false;
   const gate = CALLER_CALIBRATION_GATE;
-  if (gate.status !== 'verified' || gate.modelVersion !== CALLER_CALIBRATION.modelVersion) return false;
+  if (gate.status !== 'verified' || gate.modelVersion !== CALLER_CALIBRATION.modelVersion || gate.tableHash !== TABLE_HASH) {
+    return false;
+  }
   return !gate.uncalibratedCells.some(
     ([row, knot]) => row === cell.row && knot === cell.knot,
   );
