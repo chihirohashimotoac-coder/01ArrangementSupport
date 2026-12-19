@@ -118,6 +118,18 @@ describe('R06 ルート選択', () => {
     expect(continuePlan(plan, 'S16', 88)).toBeNull();
   });
 
+  it('SETUP の手順は命中していれば 170 以下へ入っても続ける（171 / 2 本 T20 → S20、承認 A-32）', () => {
+    const plan = chooseRoute(171, 2, theory, fixed(0.0, 0.0));
+    expect(plan.darts).toEqual(['T20', 'S20']);
+    const after = continuePlan(plan, 'T20', 111);
+    expect(after?.darts[after.step]).toBe('S20');
+    expect(continuePlan(plan, 'S20', 151)).toBeNull();
+  });
+
+  it('上がりの候補は既存評価の全件（性能のために切り詰めない）', () => {
+    expect(buildCandidates(104, 3, 'T20').candidates.map((c) => c.key)).toEqual(rankCheckoutRoutes(104, 3).map((r) => r.key));
+  });
+
   it('スコアリングは帯が同じなら続け、SETUP 帯へ入ったら選び直す', () => {
     const plan = chooseRoute(501, 3, theory, fixed());
     expect(continuePlan(plan, 'S5', 496)?.step).toBe(1);

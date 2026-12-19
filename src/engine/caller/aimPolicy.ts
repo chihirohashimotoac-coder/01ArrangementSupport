@@ -70,8 +70,6 @@ export const AIM_POLICY = {
   obstructionRadiusMm: 8,
   bounceBase: 0.003,
   bounceObstructedExtra: 0.01,
-  /** 既存評価の上位から何件を候補として持つか。 */
-  candidateLimit: 40,
   /** 知識不足のとき、上位何件から選ぶか・順位による重みの減衰。 */
   limitedTop: 10,
   limitedDecay: 3,
@@ -107,9 +105,7 @@ export function buildCandidates(remaining: number, dartsLeft: number, primary: P
   if (remaining <= MAX_CHECKOUT && isCheckoutable(remaining, dartsLeft)) {
     return {
       kind: 'checkout',
-      candidates: rankCheckoutRoutes(remaining, dartsLeft)
-        .slice(0, AIM_POLICY.candidateLimit)
-        .map((route) => ({
+      candidates: rankCheckoutRoutes(remaining, dartsLeft).map((route) => ({
           key: route.key,
           darts: route.darts.map((dart) => dart.id),
           grade: route.grade,
@@ -125,7 +121,6 @@ export function buildCandidates(remaining: number, dartsLeft: number, primary: P
   return {
     kind: remaining <= MAX_CHECKOUT ? 'next-visit' : 'setup',
     candidates: routes
-      .slice(0, AIM_POLICY.candidateLimit)
       .filter((route) => route.darts.length > 0 && route.darts.every((dart) => aimSegmentForDart(dart.id)))
       .map((route) => ({
         key: route.key,
@@ -270,15 +265,18 @@ export function chooseRoute(
 /**
  * 1 投を投げたあと、計画を続けるか（続けるなら次の計画、選び直すなら null）。
  *
- * - 残り点の帯（スコアリング / SETUP / 上がり）が変わったら選び直す。
- * - スコアリング・慣習的な主軸狙いは、帯が同じなら続ける（命中先は問わない）。
- * - それ以外は、狙った区画にそのまま入ったときだけ続ける。
+ * - ルート（上がり / NEXT VISIT / SETUP）は、狙った区画にそのまま入ったときだけ続ける。
+ *   入っていれば残りの手順は計画どおり成立するので、残り点の帯が変わっても続ける
+ *   （仕様 3.2「ミス・不成立・正当な戦術変更のときだけ再選択」、承認 A-32「SETUP の計画は 170 以下へ入っても続く」）。
+ * - スコアリング・慣習的な主軸狙いは、帯が同じなら命中先を問わず続け、帯が変わったら選び直す
+ *   （SETUP / 上がりの局面へ入ったら戦術を立て直すのが正当な変更）。
  */
 export function continuePlan(plan: RoutePlan, landedId: string, remainingAfter: number): RoutePlan | null {
-  if (categoryOf(remainingAfter) !== plan.category) return null;
   const nextStep = plan.step + 1;
   if (nextStep >= plan.darts.length) return null;
-  if (plan.kind === 'scoring' || plan.kind === 'conventional') return { ...plan, step: nextStep };
+  if (plan.kind === 'scoring' || plan.kind === 'conventional') {
+    return categoryOf(remainingAfter) === plan.category ? { ...plan, step: nextStep } : null;
+  }
   if (landedId !== plan.darts[plan.step]) return null;
   return { ...plan, step: nextStep };
 }
