@@ -215,6 +215,12 @@ describe('R04 決定性と直列化（エンジン）', () => {
     const hostile = new Proxy({}, { get: trap, getPrototypeOf: trap, ownKeys: trap, getOwnPropertyDescriptor: trap, has: trap });
     expect(restoreMatch(hostile).ok).toBe(false);
     expect(restoreMatch({ ...structuredClone(mid), players: new Proxy(structuredClone(mid).players, { get: trap }) }).ok).toBe(false);
+    // 記述子の値（99）と読み取り時の値（null）が食い違う Proxy（監査 P1-9 Minor 2）
+    const lyingTarget = JSON.parse(serializeMatch(productSolo(7)));
+    lyingTarget.legWinner = 99;
+    const lying = new Proxy(lyingTarget, { get: (t, k, r) => (k === 'legWinner' ? null : Reflect.get(t, k, r)) });
+    expect(restoreMatch(lyingTarget).ok).toBe(false);
+    expect(restoreMatch(lying).ok).toBe(false);
     // 作り直した値に undefined のキーがあっても、JSON（キーが消える）と構造化複製（残る）のどちらの保存も通る
     const live = throwNextDart(startVisit(productSolo(7)));
     expect(restoreMatch(structuredClone(live)).ok).toBe(true);

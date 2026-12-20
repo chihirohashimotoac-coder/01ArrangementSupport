@@ -537,7 +537,8 @@ export function restoreMatch(raw: unknown): { ok: true; state: CallerMatchState 
   try {
     if (!isObj(raw)) return { ok: false, error: 'NOT_OBJECT' };
     if (!isPlainData(raw)) return { ok: false, error: 'CORRUPT' };
-    return restoreChecked(raw);
+    // 記述子を調べた後に複製し、以後は複製だけを読む（記述子と読み取りの値が食い違う Proxy は複製できず CORRUPT）
+    return restoreChecked(structuredClone(raw));
   } catch {
     return { ok: false, error: 'CORRUPT' };
   }
