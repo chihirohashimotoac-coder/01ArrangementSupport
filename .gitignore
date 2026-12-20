@@ -20,3 +20,6 @@ npm-debug.log*
 # 一次資料（添付Excel等）はリポジトリに含めない場合ここに追記する。
 # 現状 data/source/ は README のみを追跡する。
 dist-base-check
+
+# CALLER の校正・独立評価の排他ロック（scripts/caller/auditConfig.ts）
+.caller-calibration.lock

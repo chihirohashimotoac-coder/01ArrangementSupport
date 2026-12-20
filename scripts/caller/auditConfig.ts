@@ -2,7 +2,8 @@
  * 独立評価の設定と、入口 audit.ts・本体 auditRun.ts・校正 calibrate.ts・unit test が共有する検査。
  * （audit.ts / auditRun.ts は import すると実行されるので、共有するものはここに置く）
  */
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { deriveSeed } from '../../src/engine/caller/rng';
 
@@ -47,6 +48,33 @@ export function copyRegularTree(from: string, to: string): void {
  */
 export const LEDGER_FILE = 'docs/reports/caller-seed-ledger.json';
 
+/** 校正・再探索・独立評価の排他ロック（作業ツリーの直下）。 */
+export const LOCK_FILE = '.caller-calibration.lock';
+
+/**
+ * 校正・再探索・独立評価を、同じ作業ツリーで同時に 1 本だけにする。係数表・台帳を読む前、スナップショットを作る前に取る。
+ * 取れなければ null を返す（呼び出し側は何も書かずに終了コード 1）。異常終了で残ったロックは自動では外さない:
+ * 実行中のプロセスがないことを確かめてから、手で削除する。
+ */
+export function acquireLock(root: string, what: string): (() => void) | null {
+  const path = resolve(root, LOCK_FILE);
+  const token = randomBytes(16).toString('hex');
+  try {
+    writeFileSync(path, `${JSON.stringify({ what, pid: process.pid, at: new Date().toISOString(), token })}\n`, { flag: 'wx' });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    let holder = '';
+    try { holder = readFileSync(path, 'utf8').trim(); } catch { /* 読む間に消えた */ }
+    console.error(`${LOCK_FILE} があります（${holder}）。校正・再探索・独立評価は同時に 1 本だけ実行できます。`);
+    console.error('実行中のプロセスがないことを確かめてから、このファイルを削除してください。何も書かずに終了します。');
+    return null;
+  }
+  // 自分のロックだけを外す（手で消された後に別の処理が取ったロックは外さない）
+  return () => {
+    if (existsSync(path) && readFileSync(path, 'utf8').includes(token)) rmSync(path);
+  };
+}
+
 export interface LedgerEntry {
   readonly use: 'fit' | 'refit' | 'eval';
   readonly seed: number;
@@ -56,29 +84,35 @@ export interface LedgerEntry {
   readonly note?: string;
 }
 
+function isLedgerEntry(e: unknown): e is LedgerEntry {
+  if (typeof e !== 'object' || e === null) return false;
+  const x = e as Record<string, unknown>;
+  return (
+    (x.use === 'fit' || x.use === 'refit' || x.use === 'eval') &&
+    Number.isInteger(x.seed) && (x.seed as number) >= 0 && (x.seed as number) <= 0xffffffff &&
+    Number.isSafeInteger(x.trials) && (x.trials as number) > 0 &&
+    (x.at === null || typeof x.at === 'string') &&
+    (x.note === undefined || typeof x.note === 'string')
+  );
+}
+
 export function readLedger(root: string): LedgerEntry[] {
   const path = resolve(root, LEDGER_FILE);
   if (!existsSync(path)) return [];
   const data: unknown = JSON.parse(readFileSync(path, 'utf8'));
-  const valid = (e: unknown): e is LedgerEntry => {
-    if (typeof e !== 'object' || e === null) return false;
-    const x = e as Record<string, unknown>;
-    return (
-      (x.use === 'fit' || x.use === 'refit' || x.use === 'eval') &&
-      Number.isInteger(x.seed) && (x.seed as number) >= 0 && (x.seed as number) <= 0xffffffff &&
-      Number.isInteger(x.trials) && (x.trials as number) > 0 &&
-      (x.at === null || typeof x.at === 'string') &&
-      (x.note === undefined || typeof x.note === 'string')
-    );
-  };
-  if (!Array.isArray(data) || !data.every(valid)) throw new Error(`${LEDGER_FILE} の形式が不正です。`);
+  if (!Array.isArray(data) || !data.every(isLedgerEntry)) throw new Error(`${LEDGER_FILE} の形式が不正です。`);
   return data;
 }
 
+/** 追記する。呼び出し側は acquireLock を持っていること。一時ファイルへ書いてから置き換える（途中で止まっても台帳は旧版のまま）。 */
 export function appendLedger(root: string, entries: ReadonlyArray<Omit<LedgerEntry, 'at'>>): void {
   const at = new Date().toISOString();
-  const next = [...readLedger(root), ...entries.map((e) => ({ ...e, at }))];
-  writeFileSync(resolve(root, LEDGER_FILE), `${JSON.stringify(next, null, 1)}\n`);
+  const added = entries.map((e) => ({ ...e, at }));
+  if (!added.every(isLedgerEntry)) throw new Error(`台帳へ書けない値です: ${JSON.stringify(added)}`);
+  const path = resolve(root, LEDGER_FILE);
+  const tmp = `${path}.tmp-${process.pid}`;
+  writeFileSync(tmp, `${JSON.stringify([...readLedger(root), ...added], null, 1)}\n`);
+  renameSync(tmp, path);
 }
 
 /**

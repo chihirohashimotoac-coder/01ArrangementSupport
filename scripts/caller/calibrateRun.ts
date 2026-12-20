@@ -1,9 +1,6 @@
 /**
- * CALLER の校正（オフライン専用）。
- *
- *   npm run calibrate:caller            … 全節点を校正し、校正表を書き出す
- *   npm run calibrate:caller -- --refit=15-0-solo,15-1-solo --trials=8000 --seed=0x5eed0003
- *     … 独立評価で未達だったセルの節点だけを、新しい探索 seed と多い試行数で探索し直す（他の節点は今の表のまま）。
+ * CALLER の校正の本体。入口 calibrate.ts が引数を検査し、排他ロックを取ってから import する
+ * （この import で係数表を読むので、ロックより前に読まない）。使い方は calibrate.ts。
  *
  * 探索・再探索は、始める前に使う seed を台帳（docs/reports/caller-seed-ledger.json、追記だけ）へ書く。
  * 独立評価は、台帳で「すべての探索・再探索と、最後の探索・再探索より前の評価」と試合 seed が重なる評価 seed では合否を書かない。
@@ -26,7 +23,7 @@ export const MODEL_VERSION = 'caller-model-1';
 export const FIT = { firstSeed: 0x5eed0001, lateSeed: 0x5eed0002, firstTrials: 4000, soloTrials: 1500, dualTrials: 600, iterations: 11 };
 
 /** 未達セルの節点だけを探索し直す（独立評価の seed は使わない）。 */
-async function refit(spec: string, trials: number, seed: number) {
+export async function refit(spec: string, trials: number, seed: number) {
   const started = Date.now();
   const keys = spec.split(',').map((k) => /^(\d+)-(\d+)-(solo|dual)$/.exec(k.trim()));
   if (keys.some((m) => m === null)) throw new Error(`--refit の形式が不正です: ${spec}`);
@@ -64,10 +61,7 @@ const noteOf = (fitLog: FitLog) =>
 
 const TABLE_NOTE = `探索 seed first=${FIT.firstSeed} late=${FIT.lateSeed}、試行 First9=${FIT.firstTrials} / 単独=${FIT.soloTrials} Leg / 対戦=${FIT.dualTrials} Bo3。合否は audit:caller の独立評価で判定する。`;
 
-async function main() {
-  const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split('=')[1];
-  const spec = arg('refit');
-  if (spec !== undefined) return refit(spec, Number(arg('trials') ?? 8000), Number(arg('seed') ?? 0x5eed0003));
+export async function fitAll() {
   const started = Date.now();
   const rows = CALIBRATION_FIRST9_ROWS;
   appendLedger(process.cwd(), [
@@ -124,5 +118,3 @@ async function main() {
   );
   console.log('not bracketed:', failed.length ? failed.join(',') : 'none', 'minutes', ((Date.now() - started) / 60000).toFixed(1));
 }
-
-void main();
