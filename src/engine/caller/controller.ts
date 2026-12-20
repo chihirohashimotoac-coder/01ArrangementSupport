@@ -244,7 +244,9 @@ export class CallerController {
     return this.persist(
       (rev) => this.store.commitVisit(confirmed, record, rev),
       () => {
-        this.set({ session: confirmed, records: [...this.state.records, record], busy: false, revealReady: false, feedback: null });
+        // 保存中に中断された（タブの非表示など）なら、確定後も中断のまま（背景で次のビジットを始めない）。
+        const next = this.session?.status === 'paused' && confirmed.status === 'active' ? pause(confirmed) : confirmed;
+        this.set({ session: next, records: [...this.state.records, record], busy: false, revealReady: false, feedback: null });
         if (confirmed.status === 'complete') void this.finish();
       },
     );

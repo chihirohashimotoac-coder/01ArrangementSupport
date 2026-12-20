@@ -108,6 +108,26 @@ describe('CALLER の進行役', () => {
     expect(store.writes).toBe(writes);
   });
 
+  it('確定の保存中に中断されたら、確定後も中断のまま（次のビジットを始めない）', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.next();
+    await revealAll(c);
+    const id = c.getState().session!.pending!.visitId;
+    for (const [stage, input] of rightAnswers(c)) c.submit(id, stage, input);
+    const committing = c.confirm(id);
+    c.pause(); // 保存の完了前にタブが非表示になった
+    expect(await committing).toBe(true);
+    await flush();
+    const s = c.getState().session!;
+    expect(s.completedVisits).toBe(1);
+    expect(s.status).toBe('paused');
+    c.next();
+    expect(c.getState().session!.pending).toBeNull();
+    expect(store.active!.status).toBe('paused');
+  });
+
   it('conflict では保存なしの続行を選べない', async () => {
     const store = new MemoryCallerStore();
     const c = new CallerController(store, () => 0);

@@ -96,7 +96,10 @@ export function CallerPage({ onContextChange, onSessionActiveChange, controller 
 
   const startWith = useCallback(
     async (settings: CallerSettings) => {
-      if (session !== null && !over) await controller.discard();
+      // 破棄の保存に失敗したら、進行中のまま失敗の表示に任せる（開始しない）。
+      if (session !== null && !over) {
+        if (!(await controller.discard())) return;
+      }
       else controller.close();
       setShowSettings(false);
       await controller.start(settings, randomUint32(), newSessionId());
@@ -607,7 +610,7 @@ function CallerPlayView({
           <p className="caller__overlay-title">中断中</p>
           <p>時間と投擲を止めています。</p>
           <div className="caller__overlay-actions">
-            <button type="button" className="caller__primary" data-testid="caller-resume" onClick={() => controller.resume()}>
+            <button type="button" className="caller__primary" autoFocus data-testid="caller-resume" onClick={() => controller.resume()}>
               再開
             </button>
             <button type="button" data-testid="caller-to-settings" onClick={onSettings}>
@@ -622,7 +625,7 @@ function CallerPlayView({
           <p className="caller__overlay-title">この Leg は 100 ビジットに達しました</p>
           <p>自動では終わりません。続けるか、中断・中止を選んでください。</p>
           <div className="caller__overlay-actions">
-            <button type="button" className="caller__primary" data-testid="caller-long-continue" onClick={() => controller.continueLongLeg()}>
+            <button type="button" className="caller__primary" autoFocus data-testid="caller-long-continue" onClick={() => controller.continueLongLeg()}>
               続ける
             </button>
             <button type="button" data-testid="caller-long-pause" onClick={pauseNow}>
@@ -644,7 +647,7 @@ function CallerPlayView({
             Leg {session.called.legWins.join(' − ')}
           </p>
           <div className="caller__overlay-actions">
-            <button type="button" className="caller__primary" data-testid="caller-next-leg" onClick={() => controller.nextLeg()}>
+            <button type="button" className="caller__primary" autoFocus data-testid="caller-next-leg" onClick={() => controller.nextLeg()}>
               次のLeg
             </button>
           </div>
@@ -662,7 +665,7 @@ function CallerPlayView({
               <p className="caller__overlay-title">着弾を安全に表示できません</p>
               <p>投擲の結果は変えずに、ここで止めています。</p>
               <div className="caller__overlay-actions">
-                <button type="button" data-testid="caller-failure-abort" onClick={() => void controller.abort()}>
+                <button type="button" autoFocus data-testid="caller-failure-abort" onClick={() => void controller.abort()}>
                   中止
                 </button>
               </div>
@@ -674,7 +677,7 @@ function CallerPlayView({
               <div className="caller__overlay-actions">
                 {state.failure !== 'conflict' && (
                   <>
-                    <button type="button" className="caller__primary" data-testid="caller-retry" onClick={() => void controller.retry()}>
+                    <button type="button" className="caller__primary" autoFocus data-testid="caller-retry" onClick={() => void controller.retry()}>
                       再試行
                     </button>
                     <button type="button" data-testid="caller-continue-unsaved" onClick={() => controller.continueUnsaved()}>
@@ -682,7 +685,7 @@ function CallerPlayView({
                     </button>
                   </>
                 )}
-                <button type="button" data-testid="caller-abandon" onClick={() => controller.abandon()}>
+                <button type="button" autoFocus={state.failure === 'conflict'} data-testid="caller-abandon" onClick={() => controller.abandon()}>
                   {state.failure === 'conflict' ? '終了して設定へ' : '中止'}
                 </button>
               </div>
@@ -814,7 +817,7 @@ function CallerResult({
         </div>
       </dl>
       <div className="caller__overlay-actions">
-        <button type="button" className="caller__primary" data-testid="caller-restart" onClick={() => onRestart(s.settings)}>
+        <button type="button" className="caller__primary" autoFocus data-testid="caller-restart" onClick={() => onRestart(s.settings)}>
           同じ設定で新しく始める
         </button>
         <button type="button" data-testid="caller-result-settings" onClick={onSettings}>
