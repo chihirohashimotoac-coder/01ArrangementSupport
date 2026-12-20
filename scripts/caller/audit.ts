@@ -36,9 +36,10 @@ else {
       env: { ...process.env, CALLER_AUDIT_OUT: process.cwd(), CALLER_AUDIT_TOKEN: token },
     });
     process.exitCode = r.status ?? 1;
-    // 本体がシグナルで止められたら、証跡・ゲートが書きかけかもしれないのでロックを残す（手で確かめてから削除する）
-    if (r.status !== null) release();
-    else console.error(`評価がシグナル ${r.signal} で止まりました。ロックを残します。`);
+    // 本体は 0（合格）か 1（不合格・拒否・例外）でだけ終わる。それ以外（npx 経由のシグナルは 128+n）は
+    // 証跡・ゲートが書きかけかもしれないのでロックを残す（手で確かめてから削除する）
+    if (r.status === 0 || r.status === 1) release();
+    else console.error(`評価が異常終了しました（status=${r.status} signal=${r.signal}）。ロックを残します。`);
   } catch (e) {
     release(); // スナップショットを作れなかった（評価は始まっていない）
     throw e;

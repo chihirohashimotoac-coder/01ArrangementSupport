@@ -5,10 +5,11 @@
  *
  * 作業ツリーの一時コピーで次を確かめる（実際の作業ツリーには何も書かない）:
  * 1. 独立評価 A の実行中に起動した再探索・独立評価・全体の校正 B は、台帳・係数表・ゲート・評価結果・探索ログを変えずに終了コード 1 で終わる
- * 2. A が異常終了（SIGKILL）してもロックは残り、後続は同じく何も変えずに終わる（ロックを自動で外さない）
+ * 2. A が異常終了（SIGKILL）してもロックは残り、後続は同じく何も変えずに終わる（ロックを自動で外さない）。
+ *    評価の本体だけがシグナルで止められた場合も、入口はロックを残す
  * 3. 不正な --seed / --trials は、何も書かず計算も始めずに終了コード 1。正しい引数の再探索は動き、終了後にロックが残らない
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -62,21 +63,28 @@ async function expectRefused(root: string, name: string, args: string[]) {
   results.push({ name, pass, detail: `${r.timedOut ? '20 秒で終わらず停止' : `終了コード ${r.code}`}・対象ファイル${unchanged ? '変更なし' : 'が変更された'}・${last.slice(0, 120)}` });
 }
 
-const oldSnapshots = new Set(readdirSync(tmpdir()).filter((d) => d.startsWith(SNAPSHOT_PREFIX)));
+// 止めた独立評価が残すスナップショットと worker のバンドル置き場
+const leftover = (d: string) => d.startsWith(SNAPSHOT_PREFIX) || d.startsWith('caller-harness-');
+const oldTemps = new Set(readdirSync(tmpdir()).filter(leftover));
 const trees: string[] = [];
 try {
+  /** 独立評価を起動し、評価 seed を台帳へ書いた（評価の計算に入った）ところで返す。 */
+  async function startAudit(root: string) {
+    const ledgerLength = () => JSON.parse(readFileSync(join(root, LEDGER_FILE), 'utf8')).length as number;
+    const base = ledgerLength();
+    const p = start(root, ['scripts/caller/audit.ts']);
+    const deadline = Date.now() + 120_000;
+    while (ledgerLength() < base + 2) {
+      if (Date.now() > deadline) throw new Error(`独立評価が評価を始めませんでした:\n${p.output()}`);
+      await new Promise((ok) => setTimeout(ok, 200));
+    }
+    return p;
+  }
+
   // 1・2: 独立評価 A の実行中・異常終了後
   const tree = makeTree();
   trees.push(tree);
-  const ledgerLength = () => JSON.parse(readFileSync(join(tree, LEDGER_FILE), 'utf8')).length as number;
-  const base = ledgerLength();
-  const a = start(tree, ['scripts/caller/audit.ts']);
-  const deadline = Date.now() + 120_000;
-  // A が評価 seed を台帳へ書いた（評価の計算に入った）ところで B を起動する
-  while (ledgerLength() < base + 2) {
-    if (Date.now() > deadline) throw new Error(`独立評価 A が評価を始めませんでした:\n${a.output()}`);
-    await new Promise((ok) => setTimeout(ok, 200));
-  }
+  const a = await startAudit(tree);
   // 変更を伴いうる順に並べると前のケースの影響を受けるので、変更が少ない順に起動する
   await expectRefused(tree, 'A の実行中に独立評価', ['scripts/caller/audit.ts']);
   await expectRefused(tree, 'A の実行中に全体の校正', ['scripts/caller/calibrate.ts']);
@@ -85,6 +93,17 @@ try {
   await a.done;
   results.push({ name: 'A の異常終了後もロックが残る', pass: existsSync(join(tree, LOCK_FILE)), detail: existsSync(join(tree, LOCK_FILE)) ? 'あり' : 'なし' });
   await expectRefused(tree, 'A の異常終了後に再探索', REFIT);
+
+  // 2': 評価の本体（auditRun）だけをシグナルで止める。入口は終了するが、ロックを残す
+  const bodyTree = makeTree();
+  trees.push(bodyTree);
+  const b = await startAudit(bodyTree);
+  spawnSync('pkill', ['-KILL', '-f', `node .*vite-node scripts/caller/auditRun.ts`]);
+  const bCode = await Promise.race([b.done, new Promise<'timeout'>((ok) => setTimeout(() => ok('timeout'), 30_000))]);
+  if (bCode === 'timeout') b.kill();
+  const bLock = existsSync(join(bodyTree, LOCK_FILE));
+  results.push({ name: '評価の本体だけが止められてもロックが残る', pass: bCode !== 'timeout' && bCode !== 0 && bLock,
+    detail: `入口の終了コード ${bCode}・ロック${bLock ? 'あり' : 'なし'}` });
 
   // 3: 引数の検査（ケースごとにロックのない新しいコピー。前のケースが台帳を壊しても影響しない）
   const freshTree = () => { const t = makeTree(); trees.push(t); return t; };
@@ -102,8 +121,7 @@ try {
     detail: `終了コード ${ok.code}・対象ファイル${digest(fresh) !== before ? '更新' : '変更なし'}・ロック${existsSync(join(fresh, LOCK_FILE)) ? '残存' : 'なし'}・一時ファイル${tmpLeft.length}` });
 } finally {
   for (const t of trees) rmSync(t, { recursive: true, force: true });
-  // 止めた独立評価が残したスナップショット
-  for (const d of readdirSync(tmpdir())) if (d.startsWith(SNAPSHOT_PREFIX) && !oldSnapshots.has(d)) rmSync(join(tmpdir(), d), { recursive: true, force: true });
+  for (const d of readdirSync(tmpdir())) if (leftover(d) && !oldTemps.has(d)) rmSync(join(tmpdir(), d), { recursive: true, force: true });
 }
 
 for (const r of results) console.log(`${r.pass ? 'PASS' : 'FAIL'}  ${r.name}  … ${r.detail}`);
