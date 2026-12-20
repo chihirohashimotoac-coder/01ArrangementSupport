@@ -3,7 +3,7 @@
  * 状態機械は Phase 2、IndexedDB 実装は Phase 3。ここでは契約の形と意味を固定する。
  */
 import { describe, expect, it } from 'vitest';
-import { MemoryCallerStore } from '../../test/callerMemoryStore';
+import { MemoryCallerStore } from '../../storage/callerMemoryStore';
 import { CALLER_SESSION_SCHEMA_VERSION, type CallerSession, type CallerVisitRecord } from './contract';
 import { createMatch, playVisit, restoreMatch, serializeMatch } from './match';
 

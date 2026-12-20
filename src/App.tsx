@@ -4,6 +4,7 @@ import { GlossaryPage } from './pages/GlossaryPage';
 import { PracticePage } from './pages/PracticePage';
 import { TrainingPage } from './pages/TrainingPage';
 import { SimulationPage } from './pages/SimulationPage';
+import { CallerPage } from './pages/CallerPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { VersionHistoryPage } from './pages/VersionHistoryPage';
 import { ReferencesPage } from './pages/ReferencesPage';
@@ -21,13 +22,14 @@ import { hashOf, tabFromHash, type Tab } from './navigation';
 import './App.css';
 
 
-type ModeTab = 'checkout' | 'setup' | 'training' | 'simulation';
+type ModeTab = 'checkout' | 'setup' | 'training' | 'simulation' | 'caller';
 
 const TABS: ReadonlyArray<{ id: ModeTab; label: string; scope: string; sub: string }> = [
   { id: 'checkout', label: 'CHECKOUT', scope: '2–170', sub: 'この3投で上がる' },
   { id: 'setup', label: 'SETUP', scope: '171–350', sub: '次の3投に向けて整える' },
   { id: 'training', label: 'TRAINING', scope: '2–350', sub: '反復練習で判断を磨く' },
   { id: 'simulation', label: 'SIMULATION', scope: '301 / 501 / 701', sub: '1ゲーム通して自力でプレイする' },
+  { id: 'caller', label: 'CALLER', scope: '501', sub: '自動の投擲を見て得点と残りを答える' },
 ];
 
 /** パンくずリストに出す画面名。 */
@@ -37,6 +39,7 @@ const TAB_LABEL: Record<Tab, string> = {
   setup: 'SETUP',
   training: 'TRAINING',
   simulation: 'SIMULATION',
+  caller: 'CALLER',
   settings: '設定',
   history: 'バージョン履歴',
   references: '参考資料・出典',
@@ -296,6 +299,9 @@ export default function App() {
           )}
           {tab === 'simulation' && (
             <SimulationPage onContextChange={setContext} onSessionActiveChange={setSessionActive} />
+          )}
+          {tab === 'caller' && (
+            <CallerPage onContextChange={setContext} onSessionActiveChange={setSessionActive} />
           )}
           {tab === 'settings' && <SettingsPage theme={preferences.theme} onThemeChange={setTheme} />}
           {tab === 'history' && <VersionHistoryPage onBack={backToHome} />}

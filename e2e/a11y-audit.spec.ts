@@ -52,7 +52,7 @@ for (const width of [195, 320]) {
     test.use({ viewport: { width, height: 700 } });
 
     test('どの画面でも横スクロールが出ず、ナビのモード名を省略しない', async ({ page }) => {
-      for (const hash of ['#/', '#/checkout', '#/setup', '#/training', '#/simulation', '#/settings', '#/history', '#/references']) {
+      for (const hash of ['#/', '#/checkout', '#/setup', '#/training', '#/simulation', '#/caller', '#/settings', '#/history', '#/references']) {
         await page.goto(`/${hash}`);
         if (hash === '#/checkout') {
           await page.getByTestId('score-input').fill('103');

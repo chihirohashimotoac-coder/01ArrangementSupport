@@ -1,7 +1,7 @@
 /**
- * テスト専用の CALLER 保存アダプタ（メモリ上）。production bundle からは import しない。
+ * CALLER 保存アダプタのメモリ実装。Phase 2 の画面とテストが使う（タブを閉じると消える。永続化は Phase 3 の IndexedDB）。
  * 契約（contract.ts）どおり、expectedRevision の検査と「全部か無しか」の書込みを守る。
- * fail を設定すると、次の書込みをその理由で失敗させる（何も書かない）。
+ * fail を設定すると、次の書込みをその理由で失敗させる（何も書かない。テストの障害注入用）。
  */
 import type { CallerSession, CallerStore, CallerVisitRecord, LoadResult, SaveFailure, SaveResult } from '../engine/caller/contract';
 

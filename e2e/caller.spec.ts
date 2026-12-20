@@ -1,0 +1,250 @@
+/**
+ * CALLER（Phase 2: 練習画面・着弾表示・回答判定）。
+ * 実エンジン・固定 seed で画面を実際に動かし、正解は同じエンジンで先に求める（callerExpect.ts）。
+ * R03（採点）・R04（表示の決定性）・R08（マーカーの実画面サイズ）・R09（時計）・R12（画面部分）。
+ */
+import { expect, test, type Page } from '@playwright/test';
+import { expectedVisits, fixRandom, presetSettings } from './callerExpect';
+
+/** 盤面の外（スコア・回答・投擲の枠）に、区画名や的の名称が出ていないこと。 */
+const REGION_TEXT = /\b(?:[STD]\d{1,2}|SI\d{1,2}|SO\d{1,2}|D-?BULL|S-?BULL|BULL|SB|DB)\b/;
+
+async function openCaller(page: Page) {
+  await page.goto('/#/caller');
+  await expect(page.getByTestId('caller-settings')).toBeVisible();
+}
+
+async function startElite(page: Page) {
+  await page.getByTestId('caller-preset-0').selectOption('elite');
+  await page.getByTestId('caller-tempo').selectOption('500');
+  await page.getByTestId('caller-start').click();
+  await expect(page.getByTestId('caller-play')).toBeVisible();
+}
+
+const input = (page: Page) => page.getByTestId('caller-input');
+
+async function textOutsideBoard(page: Page) {
+  return page.evaluate(() =>
+    ['caller-scoreboard', 'caller-slots', 'caller-answer']
+      .map((id) => {
+        const el = document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null;
+        if (el === null) return '';
+        const aria = [...el.querySelectorAll('[aria-label]')].map((x) => x.getAttribute('aria-label')).join(' ');
+        return `${el.innerText} ${aria}`;
+      })
+      .join(' '),
+  );
+}
+
+test.describe('CALLER', () => {
+  test('5 番目のモードとしてナビ・ホーム・メニュー・パンくず・URL から開ける', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('.app__nav button')).toHaveCount(5);
+    await page.getByTestId('home-caller').click();
+    await expect(page).toHaveURL(/#\/caller$/);
+    await expect(page.getByTestId('nav-caller')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('crumb-section')).toHaveText('CALLER');
+    await page.getByTestId('nav-simulation').click();
+    await expect(page).toHaveURL(/#\/simulation$/);
+    await page.getByTestId('menu-toggle').click();
+    await page.getByTestId('menu-caller').click();
+    await expect(page.getByTestId('caller-settings')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/simulation$/);
+  });
+
+  test('固定 seed の 1 Leg を最後までコールする（誤答・入力エラー・BUST・GAME SHOT・情報の非開示）', async ({ page }) => {
+    await fixRandom(page);
+    await openCaller(page);
+    await startElite(page);
+    const visits = expectedVisits(presetSettings('elite'));
+    expect(visits.some((v) => v.result === 'bust')).toBe(true);
+    expect(visits.at(-1)!.result).toBe('checkout');
+    let wrongGiven = 0;
+
+    for (const [n, v] of visits.entries()) {
+      // 開示中: 回答欄は無効、表示は開示済みの分だけ、区画名は出ない。
+      await expect(input(page)).toBeDisabled();
+      expect(await textOutsideBoard(page)).not.toMatch(REGION_TEXT);
+      await expect(input(page)).toBeEnabled({ timeout: 10_000 });
+      const shown = await page.getByTestId('caller-slots').locator('li').evaluateAll((items) =>
+        items.map((li) => li.getAttribute('aria-label')),
+      );
+      expect(shown.filter((label) => !label!.endsWith('未表示'))).toHaveLength(v.darts.length);
+      const boardDarts = v.darts.filter((d) => d.result === 'board').length;
+      await expect(page.locator('[data-marker-kind="caller"]')).toHaveCount(boardDarts);
+      expect(await textOutsideBoard(page)).not.toMatch(REGION_TEXT);
+      await expect(page.getByTestId(`caller-left-0`)).toHaveText(String(v.start));
+      await expect(page.getByTestId('caller-start-left')).toContainText(`開始 LEFT ${v.start}`);
+
+      if (n === 0) {
+        await input(page).fill('abc');
+        await input(page).press('Enter');
+        await expect(page.getByTestId('caller-feedback')).toContainText('0〜180 の整数');
+        await input(page).fill(String((v.scored + 1) % 181));
+        await page.getByTestId('caller-submit').click();
+        await expect(page.getByTestId('caller-feedback')).toHaveText('不正解、もう一度');
+        wrongGiven += 1;
+      }
+
+      if (v.result === 'bust') {
+        await input(page).fill('0'); // BUST に数値 0 は誤答
+        await input(page).press('Enter');
+        await expect(page.getByTestId('caller-feedback')).toHaveText('不正解、もう一度');
+        wrongGiven += 1;
+        await page.getByTestId('caller-bust').click();
+      } else if (v.result === 'checkout') {
+        await page.getByTestId('caller-game-shot').click();
+      } else {
+        await input(page).fill(String(v.scored));
+        await input(page).press('Enter');
+        await expect(page.getByTestId('caller-score-fixed')).toHaveText(`獲得点 ${v.scored} ✓`);
+        await expect(page.getByTestId('caller-bust')).toHaveCount(0);
+        await input(page).fill(String(v.remainingAfter));
+        await page.getByTestId('caller-submit').click();
+      }
+      await expect(page.getByTestId('caller-correct')).toBeVisible();
+      if (v.result !== 'checkout') {
+        await expect(page.getByTestId('caller-left-0')).toHaveText(String(v.remainingAfter));
+        await expect(page.getByTestId('caller-last-0')).toHaveText(`直前 ${v.scored}`);
+      }
+    }
+
+    await expect(page.getByTestId('caller-result')).toBeVisible();
+    await expect(page.getByTestId('caller-result-visits')).toHaveText(String(visits.length));
+    await expect(page.getByTestId('caller-result-wrong')).toHaveText(String(wrongGiven));
+  });
+
+  test('着弾マーカーは塗り・線を含めて半径 3.5 以内で、影・ハロー・アニメーションを持たない', async ({ page }) => {
+    await fixRandom(page);
+    await openCaller(page);
+    await startElite(page);
+    await expect(input(page)).toBeEnabled({ timeout: 10_000 });
+    const markers = await page.locator('[data-marker-kind="caller"]').evaluateAll((groups) =>
+      groups.map((g) => {
+        const shapes = [...g.children].filter((c) => c.tagName !== 'title');
+        const circle = shapes[0] as SVGCircleElement;
+        const cs = getComputedStyle(circle);
+        const gs = getComputedStyle(g);
+        return {
+          shapes: shapes.length,
+          effective: parseFloat(cs.r) + parseFloat(cs.strokeWidth) / 2,
+          bbox: circle.getBBox().width,
+          filter: cs.filter + gs.filter,
+          animation: cs.animationName + gs.animationName,
+          opacity: parseFloat(cs.opacity) * parseFloat(gs.opacity),
+        };
+      }),
+    );
+    expect(markers.length).toBeGreaterThan(0);
+    for (const m of markers) {
+      expect(m.shapes).toBe(1);
+      expect(m.effective).toBeLessThanOrEqual(3.5);
+      expect(m.bbox).toBeLessThanOrEqual(7);
+      expect(m.filter).toBe('nonenone');
+      expect(m.animation).toBe('nonenone');
+      expect(m.opacity).toBe(1);
+    }
+  });
+
+  test('回答時間: 制限ちょうどまでは超過にせず、超えたら超過を表示しても正解まで進まない', async ({ page }) => {
+    await fixRandom(page);
+    await openCaller(page);
+    await page.getByTestId('caller-limit-on').check();
+    await page.getByTestId('caller-limit-seconds').selectOption('custom');
+    await page.getByTestId('caller-limit-custom').fill('1');
+    await startElite(page);
+    const v = expectedVisits(presetSettings('elite'))[0];
+    await expect(input(page)).toBeEnabled({ timeout: 10_000 });
+    await expect(page.getByTestId('caller-clock')).toHaveText('残り 1 秒');
+    await expect(page.getByTestId('caller-clock')).toHaveText('時間超過', { timeout: 5_000 });
+    await expect(input(page)).toBeEnabled();
+    await input(page).fill(String(v.scored));
+    await input(page).press('Enter');
+    await expect(page.getByTestId('caller-score-fixed')).toBeVisible();
+    await expect(page.getByTestId('caller-clock')).toHaveText('時間超過');
+  });
+
+  test('非表示になると中断し、明示的に再開するまで時間も開示も止まる', async ({ page }) => {
+    await fixRandom(page);
+    await openCaller(page);
+    await startElite(page);
+    await expect(input(page)).toBeEnabled({ timeout: 10_000 });
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.getByTestId('caller-paused')).toBeVisible();
+    await expect(input(page)).toBeDisabled();
+    const clock = await page.getByTestId('caller-clock').textContent();
+    await page.waitForTimeout(1500);
+    await expect(page.getByTestId('caller-clock')).toHaveText(clock!);
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(page.getByTestId('caller-paused')).toBeVisible();
+    // 設定へ戻っても試合は残り、続きから再開できる。
+    await page.getByTestId('caller-to-settings').click();
+    await expect(page.getByTestId('caller-suspended')).toBeVisible();
+    await page.getByTestId('caller-resume-from-settings').click();
+    await page.getByTestId('caller-resume').click();
+    await expect(input(page)).toBeEnabled();
+  });
+
+  test('直接入力の範囲外は開始できず、現在のモデルの対応範囲を示す', async ({ page }) => {
+    await openCaller(page);
+    await page.getByTestId('caller-preset-0').selectOption('custom');
+    await page.getByTestId('caller-first9-0').fill('70');
+    await page.getByTestId('caller-average-0').fill('80');
+    await page.getByTestId('caller-start').click();
+    await expect(page.getByTestId('caller-issue-ability-0')).toContainText('45.0〜75.0');
+    await expect(page.getByTestId('caller-play')).toHaveCount(0);
+  });
+
+  test('2 人対戦: 両選手のスコアと投擲中の選手を文字でも示す', async ({ page }) => {
+    await fixRandom(page);
+    await openCaller(page);
+    await page.getByTestId('caller-players-2').check();
+    await page.getByTestId('caller-best-of').selectOption('3');
+    await page.getByTestId('caller-start').click();
+    const first = expectedVisits(presetSettings('intermediate', { players: 2, bestOf: 3 }), undefined, 1)[0];
+    await expect(page.getByTestId('caller-leg')).toContainText('Best of 3');
+    await expect(page.getByTestId(`caller-player-${first.player}`)).toHaveAttribute('aria-current', 'true');
+    await expect(page.getByTestId(`caller-player-${first.player}`)).toContainText('投擲中');
+    await expect(page.getByTestId(`caller-player-${1 - first.player}`)).not.toContainText('投擲中');
+  });
+});
+
+for (const theme of ['dark', 'light'] as const) {
+  for (const width of [320, 360, 390, 768, 1024, 1440]) {
+    test(`CALLER の画面幅 ${width}px（${theme}）: 横スクロール・重なり・隠れがない`, async ({ page }) => {
+      await page.setViewportSize({ width, height: width < 768 ? 740 : 900 });
+      await page.addInitScript((t) => localStorage.setItem('oas.preferences.v1', JSON.stringify({ version: 1, preferredDoubles: [], setupMainTarget: 'T20', theme: t })), theme);
+      await fixRandom(page);
+      await openCaller(page);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await startElite(page);
+      await expect(input(page)).toBeEnabled({ timeout: 10_000 });
+      const layout = await page.evaluate(() => {
+        const rect = (id: string) => document.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect();
+        const boxes = ['caller-scoreboard', 'caller-slots', 'caller-answer'].map(rect);
+        const board = document.querySelector('.caller__board .dartboard__svg')!.getBoundingClientRect();
+        const all = [...boxes, board];
+        const overlaps = all.flatMap((a, i) =>
+          all.slice(i + 1).filter((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1),
+        ).length;
+        const controls = ['caller-input', 'caller-submit', 'caller-bust', 'caller-game-shot'].map(rect);
+        return {
+          scrollWidth: document.documentElement.scrollWidth,
+          overlaps,
+          outside: controls.filter((r) => r.left < 0 || r.right > window.innerWidth + 0.5 || r.width < 1).length,
+        };
+      });
+      expect(layout.scrollWidth).toBeLessThanOrEqual(width);
+      expect(layout.overlaps).toBe(0);
+      expect(layout.outside).toBe(0);
+    });
+  }
+}

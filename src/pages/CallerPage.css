@@ -1,0 +1,319 @@
+/*
+ * CALLER。既存のテーマトークン（--surface / --accent / --border など）だけを使い、独自の色体系は持たない。
+ * スマホ: スコア → 盤面 → 回答 の縦並び。PC（64rem〜）: スコア / 盤面 と回答の横並び。
+ */
+.caller {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.caller button {
+  min-height: var(--tap);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.caller button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.caller button:focus-visible,
+.caller input:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.caller .caller__primary {
+  color: var(--accent-contrast);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 800;
+}
+@media (hover: hover) {
+  .caller button:not(:disabled):hover { border-color: var(--accent-border); }
+  .caller .caller__primary:not(:disabled):hover { background: var(--accent-hover); }
+}
+
+.caller input[type='text'] {
+  width: 100%;
+  min-width: 0;
+  min-height: 3rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-alt);
+  box-shadow: var(--inset-well);
+  color: var(--text);
+  font-size: var(--text-lg);
+  font-weight: 800;
+  font-stretch: var(--stretch-numeral);
+  font-variant-numeric: tabular-nums;
+}
+.caller input[aria-invalid='true'] { border-color: var(--danger); }
+
+/* --- 設定 ------------------------------------------------------------------ */
+.caller--settings {
+  max-width: var(--reading-max);
+  margin: 0 auto;
+}
+.caller__intro h1 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-xl);
+  letter-spacing: 0.04em;
+}
+.caller__intro p,
+.caller__note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+.caller__fieldset {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+}
+.caller__fieldset legend {
+  padding: 0 var(--space-1);
+  font-weight: 760;
+}
+.caller__ability,
+.caller__limit {
+  display: grid;
+  gap: var(--space-2);
+}
+.caller__ability-custom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.caller__ability-custom label,
+.caller__limit-custom,
+.caller__number {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+.caller__issue {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+.caller__suspended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  background: var(--accent-soft);
+}
+.caller__suspended p { margin: 0; font-weight: 700; }
+.caller .caller__start { min-height: 3.25rem; font-size: var(--text-base); }
+
+/* --- 練習 ------------------------------------------------------------------ */
+.caller--play {
+  grid-template-areas: 'score' 'board' 'answer';
+  align-items: start;
+}
+@media (min-width: 64rem) {
+  .caller--play {
+    grid-template-columns: minmax(0, 1.15fr) minmax(18rem, 1fr);
+    grid-template-areas: 'score answer' 'board answer';
+  }
+}
+
+.caller__scoreboard { grid-area: score; display: grid; gap: var(--space-2); }
+.caller__leg {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.caller__players {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.caller__player {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+}
+/* 現在の選手は色だけでなく太い枠と「投擲中」の文字でも示す。 */
+.caller__player[data-current='true'] {
+  border: 2px solid var(--accent);
+  padding: calc(var(--space-3) - 1px);
+}
+.caller__player-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 760;
+}
+.caller__thrower {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-xs);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--text-2xs);
+  font-weight: 800;
+}
+.caller__legs,
+.caller__last { color: var(--text-secondary); font-size: var(--text-sm); }
+.caller__left { display: flex; align-items: baseline; gap: var(--space-2); }
+.caller__left-label { color: var(--text-dim); font-size: var(--text-2xs); font-weight: 800; letter-spacing: 0.08em; }
+.caller__left-value {
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  font-stretch: var(--stretch-numeral);
+  line-height: 1;
+}
+
+.caller__board {
+  grid-area: board;
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.caller__board .dartboard__svg { max-width: min(100%, 30rem); }
+.caller__slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  width: min(100%, 30rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.caller__slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  padding: 0 var(--space-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-s);
+  background: var(--surface-alt);
+  font-size: var(--text-sm);
+  font-weight: 760;
+  white-space: nowrap;
+}
+.caller__slot-index { color: var(--text-dim); font-size: var(--text-2xs); }
+
+.caller__answer {
+  grid-area: answer;
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-m);
+  background: var(--surface-elevated);
+  box-shadow: var(--inner-highlight), var(--shadow-sm);
+  min-width: 0;
+}
+.caller__answer-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.caller__start-left,
+.caller__clock {
+  margin: 0;
+  font-weight: 760;
+  font-variant-numeric: tabular-nums;
+}
+.caller__clock { color: var(--text-secondary); }
+.caller__clock[data-over='true'] { color: var(--danger); }
+.caller__form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-2);
+}
+.caller__fixed,
+.caller__special { grid-column: 1 / -1; }
+.caller__fixed { margin: 0; font-weight: 760; color: var(--success); }
+.caller__special {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+.caller__correct {
+  margin: 0;
+  padding: var(--space-4);
+  border: 2px solid var(--success);
+  border-radius: var(--radius-s);
+  background: var(--success-soft);
+  font-size: var(--text-lg);
+  font-weight: 800;
+  text-align: center;
+}
+.caller__feedback {
+  min-height: 1.4em;
+  margin: 0;
+  color: var(--danger);
+  font-weight: 760;
+}
+.caller__warning { margin: 0; color: var(--warning); font-size: var(--text-sm); font-weight: 700; }
+.caller__controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+/* 回答欄の上に重ねる確認（中断・Leg の結果・試合の結果・保存の失敗）。 */
+.caller__overlay {
+  grid-area: answer;
+  z-index: 1;
+  align-self: stretch;
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 2px solid var(--accent-border);
+  border-radius: var(--radius-m);
+  background: var(--surface-elevated);
+  box-shadow: var(--shadow-md);
+}
+.caller__overlay p { margin: 0; line-height: var(--leading-body); }
+.caller__overlay--alert { border-color: var(--danger); }
+.caller__overlay-title { font-size: var(--text-lg); font-weight: 800; }
+.caller__overlay-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.caller__stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+}
+.caller__stats div {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-s);
+  background: var(--surface);
+}
+.caller__stats dt { color: var(--text-dim); font-size: var(--text-2xs); font-weight: 700; }
+.caller__stats dd { margin: 0; font-size: var(--text-lg); font-weight: 800; font-variant-numeric: tabular-nums; }

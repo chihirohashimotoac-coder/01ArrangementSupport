@@ -202,6 +202,12 @@
   stroke-width: 1;
 }
 
+/* CALLER の着弾。線幅は属性（1.2）のまま変えない（実効半径の上限 3.5 を超えないため）。 */
+.dartboard__marker-caller {
+  fill: #ffd24a;
+  stroke: #1a1200;
+}
+
 /* 同じラウンドの前の投擲は、控えめに残す。 */
 .dartboard__marker--past {
   opacity: 0.5;

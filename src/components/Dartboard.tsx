@@ -29,13 +29,14 @@ export interface WedgeSelection {
  * 盤面へ重ねる印（SIMULATION の狙い・着弾表示）。
  *
  * 座標は SVG（表示）座標系。`aim` は狙い点の十字、`hit` は着弾のダーツ。
+ * `caller` は CALLER の着弾（塗り・線を含む実効半径 3.5 以内の小円。ハロー・影なし）。
  * 盤面の選択動作には一切影響しない（`pointer-events: none`）。
  */
 export interface BoardMarker {
   readonly id: string;
   readonly x: number;
   readonly y: number;
-  readonly kind: 'aim' | 'hit' | 'past';
+  readonly kind: 'aim' | 'hit' | 'past' | 'caller';
   /** 読み上げ用の説明。 */
   readonly label?: string;
 }
@@ -436,7 +437,10 @@ function DartboardComponent({
                 transform={`translate(${marker.x} ${marker.y})`}
               >
                 {marker.label !== undefined && <title>{marker.label}</title>}
-                {marker.kind === 'aim' ? (
+                {marker.kind === 'caller' ? (
+                  /* 実効半径 = r + 線幅 / 2 = 2.6 + 0.6 = 3.2（上限 3.5。displayPlacement の MARKER_RADIUS）。 */
+                  <circle className="dartboard__marker-caller" r={2.6} strokeWidth={1.2} />
+                ) : marker.kind === 'aim' ? (
                   <>
                     <circle className="dartboard__marker-ring" r={11} />
                     <line x1={-16} y1={0} x2={16} y2={0} />

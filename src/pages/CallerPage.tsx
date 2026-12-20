@@ -1,0 +1,826 @@
+/**
+ * CALLER（コーラー練習）。自動の投擲を 1 投ずつ観察し、獲得点 → 残り（または BUST / GAME SHOT）を答える。
+ *
+ * 進行・採点・保存は engine/caller（controller → session → match）が持つ。この画面は
+ * - 開示済みの投と確認済みのスコアだけを描く（未開示の着弾・正解・真の残りを DOM / ARIA に出さない）
+ * - 投擲間隔・確定表示・回答時間のタイマーを動かす（中断中・非表示中は止める）
+ * だけを担う。
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { Dartboard, type BoardMarker } from '../components/Dartboard';
+import { RadioGroup } from '../components/ui/RadioGroup';
+import { Select } from '../components/ui/Select';
+import { ConfirmDialog } from '../components/ui/Modal';
+import { announce } from '../components/liveAnnouncement';
+import { CALLER_PRESETS } from '../engine/caller/ability';
+import type { CallerSettings, SaveFailure, TempoSetting } from '../engine/caller/contract';
+import { CallerController, type CallerInput } from '../engine/caller/controller';
+import { BEST_OF_OPTIONS, type BestOf } from '../engine/caller/match';
+import { ANSWER_RANGE, CONFIRM_MS, revealedDarts } from '../engine/caller/session';
+import {
+  FIXED_TEMPOS,
+  TIME_LIMIT_MAX,
+  TIME_LIMIT_MIN,
+  TIME_LIMIT_PRESETS,
+  buildSettings,
+  type CallerAbilityChoice,
+  type CallerPreferences,
+  type SettingsIssue,
+} from '../engine/caller/settingsInput';
+import { MemoryCallerStore } from '../storage/callerMemoryStore';
+import { loadCallerPreferences, saveCallerPreferences } from '../storage/callerSettings';
+import './CallerPage.css';
+
+/** 画面を移っても中断した試合を保てるよう、アプリの中で 1 つだけ持つ（タブを閉じると消える）。 */
+const defaultController = new CallerController(new MemoryCallerStore());
+
+const FAILURE_JA: Readonly<Record<SaveFailure, string>> = {
+  conflict: '別のタブなどで同じ練習が更新されたため、この画面からは続けられません。',
+  quota: '保存容量が足りないため、保存できませんでした。',
+  denied: '保存が許可されていないため、保存できませんでした。',
+  unavailable: '保存先を利用できないため、保存できませんでした。',
+  error: '保存に失敗しました。',
+};
+
+const CUSTOM = 'custom';
+
+function randomUint32(): number {
+  const a = new Uint32Array(1);
+  crypto.getRandomValues(a);
+  return a[0];
+}
+
+function newSessionId(): string {
+  const a = new Uint32Array(4);
+  crypto.getRandomValues(a);
+  return Array.from(a, (n) => n.toString(16).padStart(8, '0')).join('');
+}
+
+const playerName = (players: number, index: number) => (players === 1 ? 'Player' : `Player ${index + 1}`);
+const tempoLabel = (ms: number) => `一定 ${ms / 1000} 秒`;
+
+export interface CallerPageProps {
+  readonly onContextChange?: (label: string | null) => void;
+  readonly onSessionActiveChange?: (active: boolean) => void;
+  /** テスト用（既定はアプリで 1 つの進行役）。 */
+  readonly controller?: CallerController;
+}
+
+export function CallerPage({ onContextChange, onSessionActiveChange, controller = defaultController }: CallerPageProps) {
+  const state = useSyncExternalStore(controller.subscribe, controller.getState);
+  const session = state.session;
+  const over = session !== null && (session.status === 'complete' || session.status === 'aborted');
+  const [showSettings, setShowSettings] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  /** 破棄の確認を待っている開始の設定。 */
+  const pendingStart = useRef<CallerSettings | null>(null);
+
+  const active = session !== null && !over;
+  useEffect(() => onSessionActiveChange?.(active), [active, onSessionActiveChange]);
+  useEffect(() => () => onSessionActiveChange?.(false), [onSessionActiveChange]);
+  const contextLabel = session !== null && !showSettings ? `Leg ${session.called.leg}` : null;
+  useEffect(() => onContextChange?.(contextLabel), [contextLabel, onContextChange]);
+  useEffect(() => () => onContextChange?.(null), [onContextChange]);
+
+  // 画面を離れる・非表示になったら中断する（明示的に再開するまで時間も開示も止める）。
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) controller.pause();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      controller.pause();
+    };
+  }, [controller]);
+
+  const startWith = useCallback(
+    async (settings: CallerSettings) => {
+      if (session !== null && !over) await controller.discard();
+      else controller.close();
+      setShowSettings(false);
+      await controller.start(settings, randomUint32(), newSessionId());
+    },
+    [controller, session, over],
+  );
+
+  if (session === null || showSettings) {
+    return (
+      <>
+        <CallerSettingsView
+          suspended={active}
+          onResume={() => setShowSettings(false)}
+          onStart={(settings) => {
+            pendingStart.current = settings;
+            if (active) setConfirmDiscard(true);
+            else void startWith(settings);
+          }}
+        />
+        <ConfirmDialog
+          open={confirmDiscard}
+          title="中断中の練習を破棄しますか"
+          confirmLabel="破棄して新しく始める"
+          tone="danger"
+          testId="caller-discard-dialog"
+          onCancel={() => setConfirmDiscard(false)}
+          onConfirm={() => {
+            setConfirmDiscard(false);
+            if (pendingStart.current !== null) void startWith(pendingStart.current);
+          }}
+        >
+          中断中の練習は元に戻せません。
+        </ConfirmDialog>
+      </>
+    );
+  }
+
+  return (
+    <CallerPlayView
+      controller={controller}
+      onSettings={() => setShowSettings(true)}
+      onRestart={(settings) => void startWith(settings)}
+    />
+  );
+}
+
+// --- 設定 ------------------------------------------------------------------
+
+function AbilityField({
+  index,
+  label,
+  choice,
+  issue,
+  onChange,
+}: {
+  readonly index: number;
+  readonly label: string;
+  readonly choice: CallerAbilityChoice;
+  readonly issue: string | undefined;
+  readonly onChange: (choice: CallerAbilityChoice) => void;
+}) {
+  const options = [
+    ...CALLER_PRESETS.map((p) => ({ value: p.id, label: `${p.labelJa}（First9 ${p.first9} / 3DA ${p.average}）` })),
+    { value: CUSTOM, label: '直接入力' },
+  ];
+  return (
+    <div className="caller__ability" data-testid={`caller-ability-${index}`}>
+      <Select
+        label={label}
+        value={choice.presetId ?? CUSTOM}
+        options={options}
+        testId={`caller-preset-${index}`}
+        onChange={(value) => onChange({ ...choice, presetId: value === CUSTOM ? null : value })}
+      />
+      {choice.presetId === null && (
+        <div className="caller__ability-custom">
+          <label>
+            <span>First9</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              value={choice.first9}
+              data-testid={`caller-first9-${index}`}
+              aria-invalid={issue !== undefined}
+              onChange={(event) => onChange({ ...choice, first9: event.target.value })}
+            />
+          </label>
+          <label>
+            <span>3DA</span>
+            <input
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              value={choice.average}
+              data-testid={`caller-average-${index}`}
+              aria-invalid={issue !== undefined}
+              onChange={(event) => onChange({ ...choice, average: event.target.value })}
+            />
+          </label>
+        </div>
+      )}
+      {issue !== undefined && (
+        <p className="caller__issue" role="alert" data-testid={`caller-issue-ability-${index}`}>
+          {issue}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function CallerSettingsView({
+  suspended,
+  onResume,
+  onStart,
+}: {
+  readonly suspended: boolean;
+  readonly onResume: () => void;
+  readonly onStart: (settings: CallerSettings) => void;
+}) {
+  const [prefs, setPrefs] = useState<CallerPreferences>(loadCallerPreferences);
+  const [issues, setIssues] = useState<readonly SettingsIssue[]>([]);
+  const update = (patch: Partial<CallerPreferences>) => {
+    setIssues([]);
+    setPrefs((p) => ({ ...p, ...patch }));
+  };
+  const setAbility = (index: 0 | 1, choice: CallerAbilityChoice) =>
+    update({ abilities: index === 0 ? [choice, prefs.abilities[1]] : [prefs.abilities[0], choice] });
+  const issueOf = (field: SettingsIssue['field']) => issues.find((i) => i.field === field)?.message;
+  const dual = prefs.players === 2;
+
+  const start = (event: FormEvent) => {
+    event.preventDefault();
+    const result = buildSettings(prefs);
+    if ('issues' in result) {
+      setIssues(result.issues);
+      return;
+    }
+    saveCallerPreferences(prefs);
+    onStart(result.settings);
+  };
+
+  const tempoValue = prefs.tempo.kind === 'persona' ? 'persona' : String(prefs.tempo.ms);
+
+  return (
+    <form className="caller caller--settings" data-testid="caller-settings" onSubmit={start} noValidate>
+      <header className="caller__intro">
+        <h1>CALLER</h1>
+        <p>自動で投げられるダーツを 1 本ずつ見て、獲得点と残り（または BUST / GAME SHOT）をコールします。</p>
+      </header>
+
+      {suspended && (
+        <div className="caller__suspended" data-testid="caller-suspended">
+          <p>中断中の練習があります。</p>
+          <button type="button" className="caller__primary" data-testid="caller-resume-from-settings" onClick={onResume}>
+            続きから再開
+          </button>
+        </div>
+      )}
+
+      <RadioGroup<1 | 2>
+        legend="選手数"
+        value={prefs.players}
+        onChange={(players) => update({ players })}
+        options={[
+          { value: 1, label: '1人', testId: 'caller-players-1' },
+          { value: 2, label: '2人対戦', testId: 'caller-players-2' },
+        ]}
+      />
+
+      {dual && (
+        <>
+          <Select
+            label="対戦形式"
+            value={String(prefs.bestOf)}
+            testId="caller-best-of"
+            options={BEST_OF_OPTIONS.map((n) => ({ value: String(n), label: `Best of ${n}（先に ${(n + 1) / 2} Leg）` }))}
+            onChange={(value) => update({ bestOf: Number(value) as BestOf })}
+          />
+          <RadioGroup<boolean>
+            legend="対戦の実力設定"
+            value={prefs.sameAbility}
+            onChange={(sameAbility) => update({ sameAbility })}
+            options={[
+              { value: true, label: '同じ実力', testId: 'caller-same-ability' },
+              { value: false, label: '選手別', testId: 'caller-split-ability' },
+            ]}
+          />
+        </>
+      )}
+
+      <fieldset className="caller__fieldset">
+        <legend>選手の実力</legend>
+        <p className="caller__note">
+          自動で投げる選手の実力（実力別プリセット）です。コーラーの計算の難しさとは別のものです。数値は長期平均の目標で、毎 Leg を合わせ込みません。
+        </p>
+        <AbilityField
+          index={0}
+          label={dual && !prefs.sameAbility ? 'Player 1' : '実力'}
+          choice={prefs.abilities[0]}
+          issue={issueOf('ability-0')}
+          onChange={(choice) => setAbility(0, choice)}
+        />
+        {dual && !prefs.sameAbility && (
+          <AbilityField index={1} label="Player 2" choice={prefs.abilities[1]} issue={issueOf('ability-1')} onChange={(choice) => setAbility(1, choice)} />
+        )}
+      </fieldset>
+
+      <Select
+        label="投擲間隔"
+        value={tempoValue}
+        testId="caller-tempo"
+        options={[
+          ...FIXED_TEMPOS.map((ms) => ({ value: String(ms), label: tempoLabel(ms) })),
+          { value: 'persona', label: '選手ごとのテンポ（0.7〜1.8 秒、試合中は一定）' },
+        ]}
+        onChange={(value) =>
+          update({ tempo: value === 'persona' ? { kind: 'persona' } : ({ kind: 'fixed', ms: Number(value) } as TempoSetting) })
+        }
+      />
+
+      <RadioGroup<boolean>
+        legend="回答時間の制限"
+        value={prefs.timeLimitOn}
+        onChange={(timeLimitOn) => update({ timeLimitOn })}
+        options={[
+          { value: false, label: 'OFF', testId: 'caller-limit-off' },
+          { value: true, label: 'ON', testId: 'caller-limit-on' },
+        ]}
+      />
+      {prefs.timeLimitOn && (
+        <div className="caller__limit">
+          <Select
+            label="制限時間"
+            value={prefs.timeLimitChoice}
+            testId="caller-limit-seconds"
+            options={[...TIME_LIMIT_PRESETS.map((s) => ({ value: String(s), label: `${s} 秒` })), { value: CUSTOM, label: '任意の秒数' }]}
+            onChange={(timeLimitChoice) => update({ timeLimitChoice })}
+          />
+          {prefs.timeLimitChoice === CUSTOM && (
+            <label className="caller__limit-custom">
+              <span>
+                秒数（{TIME_LIMIT_MIN}〜{TIME_LIMIT_MAX} の整数）
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={prefs.timeLimitCustom}
+                data-testid="caller-limit-custom"
+                aria-invalid={issueOf('time-limit') !== undefined}
+                onChange={(event) => update({ timeLimitCustom: event.target.value })}
+              />
+            </label>
+          )}
+          {issueOf('time-limit') !== undefined && (
+            <p className="caller__issue" role="alert" data-testid="caller-issue-time-limit">
+              {issueOf('time-limit')}
+            </p>
+          )}
+        </div>
+      )}
+
+      <p className="caller__note">
+        501・ダブルアウト・ブル 25 / 50。2人対戦の先攻は開始時に抽選し、以降の Leg は交代します。進行中の練習はこの画面を閉じる・再読み込みすると失われます。
+      </p>
+
+      <button type="submit" className="caller__primary caller__start" data-testid="caller-start">
+        {suspended ? '新しく始める' : '開始'}
+      </button>
+    </form>
+  );
+}
+
+// --- 練習 ------------------------------------------------------------------
+
+function CallerPlayView({
+  controller,
+  onSettings,
+  onRestart,
+}: {
+  readonly controller: CallerController;
+  readonly onSettings: () => void;
+  readonly onRestart: (settings: CallerSettings) => void;
+}) {
+  const state = useSyncExternalStore(controller.subscribe, controller.getState);
+  const session = state.session!;
+  const pending = session.pending;
+  const players = session.settings.players;
+  const stage = pending?.stage ?? null;
+  const visitId = pending?.visitId ?? null;
+  const halted = state.failure !== null || state.displayError !== null;
+  const running = session.status === 'active' && !halted;
+  const answering = running && !state.busy && (stage === 'score' || stage === 'remaining');
+  const [confirmAbort, setConfirmAbort] = useState(false);
+
+  // 次のビジット（全投を確定し、保存を確認してから開示）。
+  useEffect(() => {
+    if (running && !state.busy && pending === null && session.match.status === 'in-leg') controller.next();
+  }, [controller, running, state.busy, pending, session.match.status]);
+
+  // 1 投ずつ開示する。
+  const tempo = session.settings.tempo;
+  const tempoMs =
+    tempo.kind === 'fixed' ? tempo.ms : pending !== null ? session.match.players[pending.visit.player].persona.tempoMs : 1200;
+  const revealed = pending?.revealed ?? 0;
+  useEffect(() => {
+    if (!running || stage !== 'revealing' || !state.revealReady || visitId === null) return;
+    const timer = window.setTimeout(() => controller.reveal(visitId), tempoMs);
+    return () => window.clearTimeout(timer);
+  }, [controller, running, stage, state.revealReady, visitId, revealed, tempoMs]);
+
+  // 正解の確定表示（0.6 秒）の後に確定する。
+  useEffect(() => {
+    if (!running || state.busy || stage !== 'confirming' || visitId === null) return;
+    const timer = window.setTimeout(() => void controller.confirm(visitId), CONFIRM_MS);
+    return () => window.clearTimeout(timer);
+  }, [controller, running, state.busy, stage, visitId]);
+
+  // 回答時間（単調時刻の差分を積算。回答中だけ）。
+  const lastTick = useRef<number | null>(null);
+  const flushClock = useCallback(() => {
+    if (lastTick.current === null) return;
+    const now = performance.now();
+    controller.tick(now - lastTick.current);
+    lastTick.current = now;
+  }, [controller]);
+  useEffect(() => {
+    if (!answering) return;
+    lastTick.current = performance.now();
+    const timer = window.setInterval(flushClock, 250);
+    return () => {
+      flushClock();
+      window.clearInterval(timer);
+      lastTick.current = null;
+    };
+  }, [answering, visitId, flushClock]);
+  // 非表示になる直前の時間を取りこぼさない（中断そのものは CallerPage が行う）。
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.hidden) flushClock();
+    };
+    document.addEventListener('visibilitychange', onVisibility, { capture: true });
+    return () => document.removeEventListener('visibilitychange', onVisibility, { capture: true });
+  }, [flushClock]);
+
+  useEffect(() => {
+    if (state.feedback !== null) announce(state.feedback.kind === 'wrong' ? '不正解、もう一度' : '入力を確認してください');
+  }, [state.feedback]);
+  useEffect(() => {
+    if (stage === 'confirming') announce('正解');
+  }, [stage, visitId]);
+
+  const submit = (input: CallerInput) => {
+    if (!answering || visitId === null || (stage !== 'score' && stage !== 'remaining')) return;
+    flushClock();
+    controller.submit(visitId, stage, input);
+  };
+  const pauseNow = () => {
+    flushClock();
+    controller.pause();
+  };
+
+  const markers = useMemo<BoardMarker[]>(
+    () =>
+      revealedDarts(session).flatMap(({ display }, i) =>
+        display.kind === 'board' ? [{ id: `${visitId}-${i}`, x: display.x, y: display.y, kind: 'caller' as const }] : [],
+      ),
+    // revealedDarts は pending と開示数だけで決まる
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visitId, revealed],
+  );
+  const slots = useMemo(() => {
+    const shown = revealedDarts(session);
+    return [0, 1, 2].map((i) => {
+      const d = shown[i];
+      if (d === undefined) return { text: '—', label: `${i + 1}投目: 未表示` };
+      if (d.display.kind === 'slot') return { text: d.display.label, label: `${i + 1}投目: ${d.display.label}` };
+      return { text: '●', label: `${i + 1}投目: 盤面` };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visitId, revealed]);
+
+  const current = pending?.visit.player ?? session.match.turn;
+  const limit = session.settings.timeLimitSeconds;
+  const elapsed = pending?.elapsedMs ?? 0;
+  const clock =
+    limit === null
+      ? `${Math.floor(elapsed / 1000)} 秒`
+      : pending?.overLimit
+        ? '時間超過'
+        : `残り ${Math.max(0, Math.ceil((limit * 1000 - elapsed) / 1000))} 秒`;
+  const showClock = stage === 'score' || stage === 'remaining' || stage === 'confirming';
+
+  return (
+    <section className="caller caller--play" data-testid="caller-play" aria-label="CALLER の練習">
+      <div className="caller__scoreboard" data-testid="caller-scoreboard">
+        <p className="caller__leg" data-testid="caller-leg">
+          Leg {session.called.leg}
+          {players === 2 && ` ・ Best of ${session.settings.bestOf}`}
+        </p>
+        <ol className="caller__players">
+          {session.called.remaining.map((left, i) => (
+            <li
+              key={i}
+              className="caller__player"
+              data-current={i === current ? 'true' : undefined}
+              data-testid={`caller-player-${i}`}
+              aria-current={i === current ? 'true' : undefined}
+            >
+              <span className="caller__player-name">
+                {playerName(players, i)}
+                {i === current && <span className="caller__thrower">投擲中</span>}
+              </span>
+              {players === 2 && (
+                <span className="caller__legs" data-testid={`caller-legs-${i}`}>
+                  Leg {session.called.legWins[i]}
+                </span>
+              )}
+              <span className="caller__left">
+                <span className="caller__left-label">LEFT</span>
+                <span className="caller__left-value" data-testid={`caller-left-${i}`}>
+                  {left}
+                </span>
+              </span>
+              <span className="caller__last" data-testid={`caller-last-${i}`}>
+                直前 {session.called.lastScored[i] ?? '—'}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="caller__board">
+        <Dartboard
+          markers={markers}
+          disabled
+          dimWhenDisabled={false}
+          ariaLabel="ダーツボード（表示のみ）。着弾は小さな丸で示します。"
+        />
+        <ol className="caller__slots" aria-label="この投擲の表示" data-testid="caller-slots">
+          {slots.map((slot, i) => (
+            <li key={i} className="caller__slot" data-testid={`caller-slot-${i}`} aria-label={slot.label}>
+              <span className="caller__slot-index" aria-hidden="true">
+                {i + 1}
+              </span>
+              <span className="caller__slot-text" aria-hidden="true">
+                {slot.text}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="caller__answer" data-testid="caller-answer">
+        <div className="caller__answer-head">
+          <p className="caller__start-left" data-testid="caller-start-left">
+            {playerName(players, current)} ・ 開始 LEFT {session.called.remaining[current]}
+          </p>
+          {showClock && (
+            <p className="caller__clock" data-testid="caller-clock" data-over={pending?.overLimit ? 'true' : undefined}>
+              {clock}
+            </p>
+          )}
+        </div>
+
+        {stage === 'confirming' ? (
+          <p className="caller__correct" data-testid="caller-correct">
+            正解
+          </p>
+        ) : (
+          <AnswerForm
+            key={`${visitId}:${stage}`}
+            stage={stage === 'remaining' ? 'remaining' : 'score'}
+            enabled={answering}
+            scoreFixed={pending?.scoreFixed ?? null}
+            feedbackSeq={state.feedback?.seq ?? 0}
+            onSubmit={submit}
+          />
+        )}
+
+        <p className="caller__feedback" data-testid="caller-feedback" aria-hidden="true">
+          {state.feedback?.kind === 'wrong'
+            ? '不正解、もう一度'
+            : state.feedback?.kind === 'input-error'
+              ? `${stage === 'remaining' ? `0〜${ANSWER_RANGE.remaining}` : `0〜${ANSWER_RANGE.score}`} の整数で入力してください`
+              : ''}
+        </p>
+
+        {state.unsaved && (
+          <p className="caller__warning" data-testid="caller-unsaved">
+            保存せずに続けています。この試合は保存されません。
+          </p>
+        )}
+
+        <div className="caller__controls">
+          <button type="button" data-testid="caller-pause" disabled={session.status !== 'active' || halted} onClick={pauseNow}>
+            中断
+          </button>
+          <button type="button" data-testid="caller-abort" disabled={halted || state.busy} onClick={() => setConfirmAbort(true)}>
+            中止
+          </button>
+        </div>
+      </div>
+
+      {session.status === 'paused' && !halted && (
+        <div className="caller__overlay" data-testid="caller-paused" role="dialog" aria-modal="false" aria-label="中断中">
+          <p className="caller__overlay-title">中断中</p>
+          <p>時間と投擲を止めています。</p>
+          <div className="caller__overlay-actions">
+            <button type="button" className="caller__primary" data-testid="caller-resume" onClick={() => controller.resume()}>
+              再開
+            </button>
+            <button type="button" data-testid="caller-to-settings" onClick={onSettings}>
+              設定に戻る
+            </button>
+          </div>
+        </div>
+      )}
+
+      {session.status === 'long-leg-check' && !halted && (
+        <div className="caller__overlay" data-testid="caller-long-leg" role="dialog" aria-modal="false" aria-label="長い Leg の確認">
+          <p className="caller__overlay-title">この Leg は 100 ビジットに達しました</p>
+          <p>自動では終わりません。続けるか、中断・中止を選んでください。</p>
+          <div className="caller__overlay-actions">
+            <button type="button" className="caller__primary" data-testid="caller-long-continue" onClick={() => controller.continueLongLeg()}>
+              続ける
+            </button>
+            <button type="button" data-testid="caller-long-pause" onClick={pauseNow}>
+              中断
+            </button>
+            <button type="button" data-testid="caller-long-abort" onClick={() => setConfirmAbort(true)}>
+              中止
+            </button>
+          </div>
+        </div>
+      )}
+
+      {session.status === 'leg-break' && !halted && (
+        <div className="caller__overlay" data-testid="caller-leg-break" role="dialog" aria-modal="false" aria-label="Leg の結果">
+          <p className="caller__overlay-title">
+            Leg {session.called.leg}：{playerName(players, session.match.legWinner ?? 0)} の勝ち
+          </p>
+          <p>
+            Leg {session.called.legWins.join(' − ')}
+          </p>
+          <div className="caller__overlay-actions">
+            <button type="button" className="caller__primary" data-testid="caller-next-leg" onClick={() => controller.nextLeg()}>
+              次のLeg
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(session.status === 'complete' || session.status === 'aborted') && !halted && (
+        <CallerResult controller={controller} onSettings={() => controller.close()} onRestart={onRestart} />
+      )}
+
+      {halted && (
+        <div className="caller__overlay caller__overlay--alert" data-testid="caller-failure" role="alertdialog" aria-label="続行できません">
+          {state.displayError !== null ? (
+            <>
+              <p className="caller__overlay-title">着弾を安全に表示できません</p>
+              <p>投擲の結果は変えずに、ここで止めています。</p>
+              <div className="caller__overlay-actions">
+                <button type="button" data-testid="caller-failure-abort" onClick={() => void controller.abort()}>
+                  中止
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <p className="caller__overlay-title">保存できませんでした</p>
+              <p data-testid="caller-failure-reason">{FAILURE_JA[state.failure!]}</p>
+              <div className="caller__overlay-actions">
+                {state.failure !== 'conflict' && (
+                  <>
+                    <button type="button" className="caller__primary" data-testid="caller-retry" onClick={() => void controller.retry()}>
+                      再試行
+                    </button>
+                    <button type="button" data-testid="caller-continue-unsaved" onClick={() => controller.continueUnsaved()}>
+                      保存せずに続ける
+                    </button>
+                  </>
+                )}
+                <button type="button" data-testid="caller-abandon" onClick={() => controller.abandon()}>
+                  {state.failure === 'conflict' ? '終了して設定へ' : '中止'}
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmAbort}
+        title="練習を中止しますか"
+        confirmLabel="中止する"
+        tone="danger"
+        testId="caller-abort-dialog"
+        onCancel={() => setConfirmAbort(false)}
+        onConfirm={() => {
+          setConfirmAbort(false);
+          void controller.abort();
+        }}
+      >
+        中止した練習は GAME SHOT・完走として数えません。
+      </ConfirmDialog>
+    </section>
+  );
+}
+
+/** 回答欄（ビジット・段階ごとに作り直して入力を空にする）。 */
+function AnswerForm({
+  stage,
+  enabled,
+  scoreFixed,
+  feedbackSeq,
+  onSubmit,
+}: {
+  readonly stage: 'score' | 'remaining';
+  readonly enabled: boolean;
+  readonly scoreFixed: number | null;
+  readonly feedbackSeq: number;
+  readonly onSubmit: (input: CallerInput) => void;
+}) {
+  const [text, setText] = useState('');
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => {
+    if (enabled) inputRef.current?.focus({ preventScroll: true });
+  }, [enabled]);
+  useEffect(() => {
+    if (feedbackSeq > 0) inputRef.current?.select();
+  }, [feedbackSeq]);
+  return (
+    <form
+      className="caller__form"
+      data-testid="caller-form"
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit({ kind: 'text', text });
+      }}
+    >
+      {stage === 'remaining' && (
+        <p className="caller__fixed" data-testid="caller-score-fixed">
+          獲得点 {scoreFixed} ✓
+        </p>
+      )}
+      <label className="caller__number">
+        <span>{stage === 'remaining' ? `残り（0〜${ANSWER_RANGE.remaining}）` : `獲得点（0〜${ANSWER_RANGE.score}）`}</span>
+        <input
+          ref={inputRef}
+          type="text"
+          inputMode="numeric"
+          pattern="[0-9]*"
+          enterKeyHint="done"
+          autoComplete="off"
+          value={text}
+          disabled={!enabled}
+          data-testid="caller-input"
+          onChange={(event) => setText(event.target.value)}
+        />
+      </label>
+      <button type="submit" className="caller__primary" disabled={!enabled} data-testid="caller-submit">
+        確定
+      </button>
+      {stage === 'score' && (
+        <div className="caller__special">
+          <button type="button" disabled={!enabled} data-testid="caller-bust" onClick={() => onSubmit({ kind: 'bust' })}>
+            BUST
+          </button>
+          <button type="button" disabled={!enabled} data-testid="caller-game-shot" onClick={() => onSubmit({ kind: 'game-shot' })}>
+            GAME SHOT
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function CallerResult({
+  controller,
+  onSettings,
+  onRestart,
+}: {
+  readonly controller: CallerController;
+  readonly onSettings: () => void;
+  readonly onRestart: (settings: CallerSettings) => void;
+}) {
+  const { session, records } = controller.getState();
+  const s = session!;
+  const players = s.settings.players;
+  const wrong = records.reduce((n, r) => n + r.wrong.length, 0);
+  const firstTry = records.filter((r) => r.wrong.length === 0).length;
+  const aborted = s.status === 'aborted';
+  return (
+    <div className="caller__overlay caller__result" data-testid="caller-result" role="dialog" aria-modal="false" aria-label="練習の結果">
+      <p className="caller__overlay-title">
+        {aborted ? '練習を中止しました' : players === 2 ? `${playerName(players, s.match.matchWinner ?? 0)} の勝ち` : 'GAME SHOT'}
+      </p>
+      {players === 2 && <p>Leg {s.called.legWins.join(' − ')}</p>}
+      <dl className="caller__stats">
+        <div>
+          <dt>回答したビジット</dt>
+          <dd data-testid="caller-result-visits">{records.length}</dd>
+        </div>
+        <div>
+          <dt>一度で正解</dt>
+          <dd data-testid="caller-result-first-try">{records.length === 0 ? '—' : `${firstTry}（${Math.round((firstTry / records.length) * 100)}%）`}</dd>
+        </div>
+        <div>
+          <dt>誤答</dt>
+          <dd data-testid="caller-result-wrong">{wrong}</dd>
+        </div>
+      </dl>
+      <div className="caller__overlay-actions">
+        <button type="button" className="caller__primary" data-testid="caller-restart" onClick={() => onRestart(s.settings)}>
+          同じ設定で新しく始める
+        </button>
+        <button type="button" data-testid="caller-result-settings" onClick={onSettings}>
+          設定に戻る
+        </button>
+      </div>
+    </div>
+  );
+}
