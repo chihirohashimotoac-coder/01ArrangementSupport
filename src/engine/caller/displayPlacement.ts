@@ -9,6 +9,8 @@
  */
 import { BOARD_NUMBERS, SEGMENT_ANGLE, centerAngleOf, indexOfNumber } from '../../domain/boardNumbers';
 import { RADII } from '../../geometry/dartboardGeometry';
+import { toDisplayPoint } from '../simulation/boardGeometry';
+import type { DisplayPlacement } from './contract';
 
 export const MARKER_RADIUS = 3.5;
 /** ワイヤー中心からの最小距離（マーカー半径 + 線幅の半分と余白 2）。 */
@@ -94,4 +96,85 @@ export function isSafePlacement(point: DisplayPoint, region: string, others: rea
   if (shape === null) return false;
   if (wireClearance(point, shape) < WIRE_CLEARANCE) return false;
   return others.every((o) => Math.hypot(o.x - point.x, o.y - point.y) >= MIN_SEPARATION);
+}
+
+/** 表示位置を決められなかった（固定 3 スロットでも安全に置けない）。正本の着弾は引き直さず、描画を止めて診断する。 */
+export class CallerDisplayError extends Error {
+  readonly regions: readonly (string | null)[];
+  constructor(regions: readonly (string | null)[]) {
+    super(`着弾の表示位置を安全に割り当てられません: ${regions.join(', ')}`);
+    this.regions = regions;
+  }
+}
+
+const gridCache = new Map<string, readonly DisplayPoint[]>();
+
+/** 区画の内側でワイヤーから十分離れた候補点（半径・弧とも約 1 単位おきの格子。区画ごとに一度だけ作る）。 */
+function safeGrid(region: string): readonly DisplayPoint[] {
+  const cached = gridCache.get(region);
+  if (cached !== undefined) return cached;
+  const shape = regionShape(region)!;
+  const points: DisplayPoint[] = [];
+  for (let r = Math.max(0, shape.inner + WIRE_CLEARANCE); r <= shape.outer - WIRE_CLEARANCE; r += 1) {
+    const span = shape.angle === null ? 360 : SEGMENT_ANGLE;
+    const from = shape.angle === null ? 0 : shape.angle - span / 2;
+    const steps = Math.max(1, Math.ceil(((2 * Math.PI * r) / 360) * span));
+    for (let i = 0; i <= steps; i += 1) {
+      const p = polar(r, from + (span * i) / steps);
+      if (wireClearance(p, shape) >= WIRE_CLEARANCE) points.push(p);
+    }
+  }
+  gridCache.set(region, points);
+  return points;
+}
+
+/** 実寸の表示写像の点がそのまま安全ならその点、そうでなければ区画の候補点のうち最も近い安全な点（決定的）。 */
+function nearestSafe(start: DisplayPoint, region: string, others: readonly DisplayPoint[]): DisplayPoint | null {
+  if (isSafePlacement(start, region, others)) return start;
+  let best: DisplayPoint | null = null;
+  let bestDistance = Infinity;
+  for (const p of safeGrid(region)) {
+    const d = Math.hypot(p.x - start.x, p.y - start.y);
+    if (d < bestDistance && others.every((o) => Math.hypot(o.x - p.x, o.y - p.y) >= MIN_SEPARATION)) {
+      best = p;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * ビジットの全投の表示位置を、開示を始める前に一度に決める（以後は動かさない）。
+ * 盤面の投は実寸→表示の写像（toDisplayPoint）から近い安全な点、OUT / BOUNCE OUT は盤外の別枠（投の順のスロット）。
+ * 1 投でも安全に置けなければ、盤面の全投を区画の固定スロット（投の順）へ一括で置く。それも安全でなければ例外。
+ */
+export function assignDisplay(
+  darts: ReadonlyArray<{ readonly index: number; readonly result: 'board' | 'out' | 'bounce'; readonly region: string | null; readonly point: { x: number; y: number } | null }>,
+): DisplayPlacement[] {
+  const slotOf = (d: (typeof darts)[number]): DisplayPlacement => ({
+    kind: 'slot',
+    slot: (d.index - 1) as 0 | 1 | 2,
+    label: d.result === 'bounce' ? 'BOUNCE OUT' : 'OUT',
+  });
+  const placed: DisplayPoint[] = [];
+  const greedy: DisplayPlacement[] = [];
+  for (const d of darts) {
+    if (d.result !== 'board') {
+      greedy.push(slotOf(d));
+      continue;
+    }
+    const p = nearestSafe(toDisplayPoint(d.point!), d.region!, placed);
+    if (p === null) break;
+    placed.push(p);
+    greedy.push({ kind: 'board', x: p.x, y: p.y });
+  }
+  if (greedy.length === darts.length) return greedy;
+  const fixed: DisplayPoint[] = [];
+  return darts.map((d) => {
+    if (d.result !== 'board') return slotOf(d);
+    const p = fixedSlots(d.region!)[d.index - 1];
+    if (!isSafePlacement(p, d.region!, fixed)) throw new CallerDisplayError(darts.map((x) => x.region));
+    fixed.push(p);
+    return { kind: 'board', x: p.x, y: p.y };
+  });
 }
