@@ -88,3 +88,13 @@ it('Phase 4 例外措置 Major 1: 初回訪問から開いたままのタブ（�
   sw.change({}); // 新しい版が制御を始めた（このタブは登録時に制御が無かったので、プラグインは onNeedReload を呼ばない）
   expect(reload).toHaveBeenCalledTimes(1);
 });
+
+it('Phase 4 例外措置 Major 1（Ponytail 1）: Service Worker は動いているのに制御の無いタブ（強制再読み込み）でも、更新を知らせた後の制御開始では「更新」を選べば読み込み直す', async () => {
+  const sw = container(null);
+  const options = await register();
+  (options.onNeedRefresh as () => void)(); // 待機中の新しい版が見つかった（初回のインストールでは待機しない）
+  applyPendingUpdate();
+  expect(captured.update).toHaveBeenCalledWith(true);
+  sw.change({}); // 新しい版が clientsClaim でこのタブを初めて制御した
+  expect(reload).toHaveBeenCalledTimes(1);
+});
