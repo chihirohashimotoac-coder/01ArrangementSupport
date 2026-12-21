@@ -256,7 +256,7 @@ describe('CALLER の進行役', () => {
     await c.start(SETTINGS, 8, 's2');
     await c.abort();
     expect(c.getState().session!.status).toBe('aborted');
-    expect(store.history.get('s2')!.status).toBe('aborted');
+    expect(store.history.get('s2')!.session.status).toBe('aborted');
     expect(store.active).toBeNull();
   });
 
@@ -481,7 +481,7 @@ describe('CALLER の進行役', () => {
     expect(c.getState().finished).toBe(true);
     expect(c.getState().busy).toBe(false);
     expect(store.active).toBeNull();
-    expect(store.history.get('s1')!.status).toBe('aborted');
+    expect(store.history.get('s1')!.session.status).toBe('aborted');
     expect(await c.close()).toBe(true);
     expect(await c.start(SETTINGS, 8, 's2')).toBe(true);
   });
@@ -503,16 +503,14 @@ describe('CALLER の進行役', () => {
   });
 
   it('保存先が例外を投げても保存済みとは扱わない', async () => {
-    const throwing: CallerStore = {
-      ...new MemoryCallerStore(),
-      loadActive: async () => ({ kind: 'none' }),
+    const throwing: CallerStore = Object.assign(new MemoryCallerStore(), {
       saveSnapshot: async (): Promise<SaveResult> => {
         throw new Error('boom');
       },
-      commitVisit: async () => ({ ok: false, reason: 'error' }),
-      finishSession: async () => ({ ok: false, reason: 'error' }),
-      discardActive: async () => ({ ok: false, reason: 'error' }),
-    };
+      commitVisit: async (): Promise<SaveResult> => ({ ok: false, reason: 'error' }),
+      finishSession: async (): Promise<SaveResult> => ({ ok: false, reason: 'error' }),
+      discardActive: async (): Promise<SaveResult> => ({ ok: false, reason: 'error' }),
+    });
     const c = new CallerController(throwing, () => 0);
     expect(await c.start(SETTINGS, 7, 's1')).toBe(false);
     expect(c.getState().failure).toBe('error');

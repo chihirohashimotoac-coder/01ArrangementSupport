@@ -1,31 +1,69 @@
 /**
- * CALLER 保存アダプタのメモリ実装。Phase 2 の画面とテストが使う（タブを閉じると消える。永続化は Phase 3 の IndexedDB）。
- * 契約（contract.ts）どおり、sessionId と expectedRevision の検査と「全部か無しか」の書込みを守る。
+ * CALLER 保存アダプタのメモリ実装（テスト用。製品は callerIndexedDbStore.ts）。
+ * 契約（contract.ts）どおり、sessionId と expectedRevision の検査と「全部か無しか」の書込みを守り、
+ * 読込みは IndexedDB 実装と同じ検証（restore.ts）を通す。
  * fail を設定すると、次の書込みをその理由で失敗させる（何も書かない。テストの障害注入用）。
  */
-import type { CallerSession, CallerStore, CallerVisitRecord, LoadResult, SaveFailure, SaveResult } from '../engine/caller/contract';
+import {
+  CALLER_HISTORY_LIMIT,
+  type CallerHistoryEntry,
+  type CallerSession,
+  type CallerStore,
+  type CallerVisitRecord,
+  type DeleteResult,
+  type HistoryDetailResult,
+  type HistoryListResult,
+  type LoadResult,
+  type SaveFailure,
+  type SaveResult,
+} from '../engine/caller/contract';
+import { restoreHistory, restoreSession } from '../engine/caller/restore';
+import { summarizeForHistory, type CallerHistorySummary } from '../engine/caller/result';
+
+interface Finished {
+  readonly session: CallerSession;
+  readonly summary: CallerHistorySummary;
+}
 
 export class MemoryCallerStore implements CallerStore {
   active: CallerSession | null = null;
   visits = new Map<string, CallerVisitRecord>();
-  history = new Map<string, CallerSession>();
+  history = new Map<string, Finished>();
   fail: SaveFailure | null = null;
   writes = 0;
 
+  private takeFailure(): { ok: false; reason: SaveFailure } | null {
+    if (this.fail === null) return null;
+    const reason = this.fail;
+    this.fail = null;
+    return { ok: false, reason };
+  }
+
   /** 新規作成（-1）は進行中が無いときだけ、更新は進行中の sessionId と revision が両方一致するときだけ通す。 */
   private check(sessionId: string, expected: number): SaveResult | null {
-    if (this.fail !== null) {
-      const reason = this.fail;
-      this.fail = null;
-      return { ok: false, reason };
-    }
+    const failure = this.takeFailure();
+    if (failure) return failure;
     const matches =
-      this.active === null ? expected === -1 : this.active.sessionId === sessionId && this.active.revision === expected;
+      this.active === null
+        ? expected === -1 && !this.history.has(sessionId)
+        : this.active.sessionId === sessionId && this.active.revision === expected;
     return matches ? null : { ok: false, reason: 'conflict' };
   }
 
+  private visitsOf(sessionId: string): CallerVisitRecord[] {
+    return [...this.visits.values()].filter((v) => v.sessionId === sessionId);
+  }
+
+  private dropVisits(sessionId: string): void {
+    for (const [k, v] of this.visits) if (v.sessionId === sessionId) this.visits.delete(k);
+  }
+
   async loadActive(): Promise<LoadResult> {
-    return this.active === null ? { kind: 'none' } : { kind: 'ok', session: structuredClone(this.active) };
+    if (this.active === null) return { kind: 'none' };
+    const restored = restoreSession(this.active, this.visitsOf(this.active.sessionId));
+    return restored.ok
+      ? { kind: 'ok', session: restored.session, visits: restored.visits }
+      : { kind: 'unreadable', reason: restored.reason, sessionId: this.active.sessionId, revision: this.active.revision };
   }
 
   async saveSnapshot(session: CallerSession, expectedRevision: number): Promise<SaveResult> {
@@ -40,6 +78,7 @@ export class MemoryCallerStore implements CallerStore {
   async commitVisit(session: CallerSession, record: CallerVisitRecord, expectedRevision: number): Promise<SaveResult> {
     const bad = this.check(session.sessionId, expectedRevision);
     if (bad) return bad;
+    if (this.visits.has(record.visitId)) return { ok: false, reason: 'conflict' };
     const revision = expectedRevision + 1;
     this.visits.set(record.visitId, structuredClone(record));
     this.active = structuredClone({ ...session, revision });
@@ -55,8 +94,15 @@ export class MemoryCallerStore implements CallerStore {
     const bad = this.check(session.sessionId, expectedRevision);
     if (bad) return bad;
     const revision = expectedRevision + 1;
-    this.history.set(session.sessionId, structuredClone({ ...session, revision }));
+    const finished = structuredClone({ ...session, revision });
+    this.history.set(session.sessionId, { session: finished, summary: summarizeForHistory(finished, this.visitsOf(session.sessionId)) });
     this.active = null;
+    // 完了順（finishedAt、同じなら sessionId）で古いものから保持件数まで整理する
+    const order = [...this.history.entries()].sort(([a, x], [b, y]) => x.summary.finishedAt - y.summary.finishedAt || (a < b ? -1 : 1));
+    for (const [sid] of order.slice(0, Math.max(0, order.length - CALLER_HISTORY_LIMIT))) {
+      this.history.delete(sid);
+      this.dropVisits(sid);
+    }
     this.writes += 1;
     return { ok: true, revision };
   }
@@ -66,7 +112,52 @@ export class MemoryCallerStore implements CallerStore {
     const bad = this.check(sessionId, expectedRevision);
     if (bad) return bad;
     this.active = null;
-    for (const [k, v] of this.visits) if (v.sessionId === sessionId) this.visits.delete(k);
+    this.dropVisits(sessionId);
     return { ok: true, revision: expectedRevision + 1 };
+  }
+
+  async discardUnreadable(sessionId: string, revision: number | null): Promise<DeleteResult> {
+    const failure = this.takeFailure();
+    if (failure) return failure;
+    const raw = this.active?.revision;
+    if (this.active?.sessionId !== sessionId || (Number.isInteger(raw) ? raw : null) !== revision) return { ok: false, reason: 'conflict' };
+    this.active = null;
+    this.dropVisits(sessionId);
+    return { ok: true };
+  }
+
+  async listHistory(): Promise<HistoryListResult> {
+    const failure = this.takeFailure();
+    if (failure) return { kind: 'error', reason: failure.reason };
+    const entries: CallerHistoryEntry[] = [...this.history.entries()]
+      .sort(([a, x], [b, y]) => y.summary.finishedAt - x.summary.finishedAt || (a < b ? 1 : -1))
+      .map(([sessionId, f]) => ({ sessionId, summary: structuredClone(f.summary) }));
+    return { kind: 'ok', entries };
+  }
+
+  async loadHistory(sessionId: string): Promise<HistoryDetailResult> {
+    const failure = this.takeFailure();
+    if (failure) return { kind: 'error', reason: failure.reason };
+    const f = this.history.get(sessionId);
+    if (f === undefined) return { kind: 'none' };
+    const restored = restoreHistory(f.session, this.visitsOf(sessionId));
+    return restored.ok ? { kind: 'ok', session: restored.session, visits: restored.visits } : { kind: 'unreadable', reason: restored.reason };
+  }
+
+  async deleteHistory(sessionId: string): Promise<DeleteResult> {
+    const failure = this.takeFailure();
+    if (failure) return failure;
+    if (this.active?.sessionId === sessionId) return { ok: false, reason: 'conflict' };
+    this.history.delete(sessionId);
+    this.dropVisits(sessionId);
+    return { ok: true };
+  }
+
+  async clearHistory(): Promise<DeleteResult> {
+    const failure = this.takeFailure();
+    if (failure) return failure;
+    for (const sid of this.history.keys()) this.dropVisits(sid);
+    this.history.clear();
+    return { ok: true };
   }
 }

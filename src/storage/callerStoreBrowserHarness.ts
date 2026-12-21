@@ -1,0 +1,230 @@
+/**
+ * 実ブラウザの IndexedDB で CALLER の保存を確かめるテスト用の入口（e2e/caller-store.spec.ts が vite で束ねて注入する）。
+ * アプリからは import しない（production bundle に入らない）。
+ * 障害の注入は、このページの中だけで IDBObjectStore のメソッドを一時的に差し替えて行う（製品コードに試験用の口を作らない）。
+ */
+import { CALLER_HISTORY_LIMIT, type CallerSession, type CallerStore } from '../engine/caller/contract';
+import { CALLER_PRESETS } from '../engine/caller/ability';
+import { abort, beginVisit, continueLongLeg, createSession, nextLeg } from '../engine/caller/session';
+import { CALLER_DB_NAME, IndexedDbCallerStore } from './callerIndexedDbStore';
+import { CALLER_STORE_CONTRACT_CASES, CONTRACT_SETTINGS, confirmNext, game } from './callerStoreContractCases';
+
+function deleteDb(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.deleteDatabase(name);
+    r.onsuccess = () => resolve();
+    r.onerror = () => reject(r.error);
+    r.onblocked = () => reject(new Error(`deleteDatabase blocked: ${name}`));
+  });
+}
+
+/** 保存先の生の行（検証を通さない）を読む・書く。 */
+function raw<T>(db: string, store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open(db);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const conn = open.result;
+      const tx = conn.transaction(store, mode);
+      const request = fn(tx.objectStore(store));
+      tx.oncomplete = () => {
+        conn.close();
+        resolve(request.result as T);
+      };
+      tx.onabort = () => {
+        conn.close();
+        reject(tx.error);
+      };
+    };
+  });
+}
+
+/** 指定のストアへの method の呼出しを 1 回だけ例外にする（その時点のトランザクションを失敗させる）。 */
+function failOnce(method: 'put' | 'delete' | 'add', storeName: string): () => void {
+  const proto = IDBObjectStore.prototype as unknown as Record<string, (...args: unknown[]) => IDBRequest>;
+  const original = proto[method];
+  let armed = true;
+  proto[method] = function (this: IDBObjectStore, ...args: unknown[]) {
+    if (armed && this.name === storeName) {
+      armed = false;
+      throw new DOMException('injected', 'UnknownError');
+    }
+    return original.apply(this, args);
+  };
+  return () => {
+    proto[method] = original;
+  };
+}
+
+async function withStore<T>(db: string, fn: (store: IndexedDbCallerStore) => Promise<T>): Promise<T> {
+  await deleteDb(db);
+  const store = new IndexedDbCallerStore(db);
+  try {
+    return await fn(store);
+  } finally {
+    await store.close();
+    await deleteDb(db);
+  }
+}
+
+const summaryOf = async (store: CallerStore) => {
+  const loaded = await store.loadActive();
+  return loaded.kind === 'ok' ? { kind: 'ok', revision: loaded.session.revision, visits: loaded.visits.length } : loaded;
+};
+
+const harness = {
+  dbName: CALLER_DB_NAME,
+  caseNames: (): string[] => CALLER_STORE_CONTRACT_CASES.map((c) => c.name),
+
+  runCase: (index: number, db: string): Promise<void> => withStore(db, (store) => CALLER_STORE_CONTRACT_CASES[index].run(store)),
+
+  /** A1: 確定の 2 つ目の書込み（snapshot）を失敗させると、先に書いた明細も残らない。 */
+  atomicCommit: (db: string) =>
+    withStore(db, async (store) => {
+      const a = game('a');
+      await store.saveSnapshot(a, -1);
+      const c = confirmNext(a);
+      const restore = failOnce('put', 'sessions');
+      const result = await store.commitVisit(c.session, c.record, 0).finally(restore);
+      const visit = await raw<unknown>(db, 'visits', 'readonly', (s) => s.get('a:1'));
+      return { result, visit: visit ?? null, after: await summaryOf(store), retry: await store.commitVisit(c.session, c.record, 0) };
+    }),
+
+  /** A2: 終了で履歴を書いた後の「進行中の解除」を失敗させると、履歴に無く進行中が残る。 */
+  atomicFinish: (db: string) =>
+    withStore(db, async (store) => {
+      const a = game('a');
+      await store.saveSnapshot(a, -1);
+      const restore = failOnce('delete', 'meta');
+      const result = await store.finishSession(abort(a, 5), 0).finally(restore);
+      const list = await store.listHistory();
+      return { result, history: list.kind === 'ok' ? list.entries.length : list, after: await summaryOf(store), retry: await store.finishSession(abort(a, 5), 0) };
+    }),
+
+  /** A10: 壊れた・未知の版・モデル不一致の保存は unreadable で、消さない。明示的な削除は revision を照合する。 */
+  unreadable: (db: string) =>
+    withStore(db, async (store) => {
+      const a = game('a');
+      await store.saveSnapshot(a, -1);
+      type Row = { sessionId: string; state: string; session: Record<string, unknown> };
+      const row = await raw<Row>(db, 'sessions', 'readonly', (s) => s.get('a'));
+      const write = (session: Record<string, unknown>) => raw(db, 'sessions', 'readwrite', (s) => s.put({ ...row, session }));
+      const seen: unknown[] = [];
+      await write({ ...row.session, schemaVersion: 99 });
+      seen.push(await store.loadActive());
+      await write({ ...row.session, modelVersion: 'old-model' });
+      seen.push(await store.loadActive());
+      await write({ ...row.session, called: { ...(row.session.called as object), remaining: [1] } });
+      seen.push(await store.loadActive());
+      const stillThere = (await raw<Row | undefined>(db, 'sessions', 'readonly', (s) => s.get('a'))) !== undefined;
+      const create = await store.saveSnapshot(game('b'), -1);
+      const wrongRevision = await store.discardUnreadable('a', 5);
+      const discarded = await store.discardUnreadable('a', 0);
+      return { seen, stillThere, create, wrongRevision, discarded, after: await store.loadActive() };
+    }),
+
+  /** A4・A5: 2 つの接続（別のタブと同じ）から同じ revision で書くと、後の方は conflict。同時に書いても 1 つだけ通る。 */
+  twoConnections: (db: string) =>
+    withStore(db, async (first) => {
+      const second = new IndexedDbCallerStore(db);
+      try {
+        const a = game('a');
+        await first.saveSnapshot(a, -1);
+        const both = await Promise.all([first.saveSnapshot(a, 0), second.saveSnapshot(a, 0)]);
+        const loaded = await second.loadActive();
+        const stale = await first.discardActive('a', 0);
+        const finishStale = await second.finishSession(abort(a, 1), 0);
+        return { both, revision: loaded.kind === 'ok' ? loaded.session.revision : loaded, stale, finishStale, after: await summaryOf(first) };
+      } finally {
+        await second.close();
+      }
+    }),
+
+  /** A3: 容量超過は quota として返し、何も書かない（呼び出し側が CDP で上限を下げてから呼ぶ）。 */
+  quota: (db: string) =>
+    withStore(db, async (store) => {
+      const a = game('a');
+      const big = { ...a, padding: 'x'.repeat(4 * 1024 * 1024) } as CallerSession;
+      const result = await store.saveSnapshot(big, -1);
+      return { result, after: await store.loadActive() };
+    }),
+
+  /** A3: IndexedDB が無い環境では unavailable（保存済みと扱わない）。 */
+  unavailable: async () => {
+    const store = new IndexedDbCallerStore('caller-none', () => undefined);
+    return { save: await store.saveSnapshot(game('a'), -1), load: await store.loadActive() };
+  },
+
+  /** 別のタブが版を上げようとしたとき、こちらの接続が邪魔をしない（閉じて譲る）。 */
+  versionChange: (db: string) =>
+    withStore(db, async (store) => {
+      await store.saveSnapshot(game('a'), -1);
+      const upgraded = await new Promise<string>((resolve) => {
+        const r = indexedDB.open(db, 2);
+        r.onsuccess = () => {
+          r.result.close();
+          resolve('opened');
+        };
+        r.onblocked = () => resolve('blocked');
+        r.onerror = () => resolve('error');
+      });
+      return { upgraded, after: await store.loadActive() };
+    }),
+
+  /** A14: 長い試合の snapshot の大きさ・確定の書込み時間・履歴 100 件の一覧の時間と保存量。 */
+  measure: (db: string, visits: number) =>
+    withStore(db, async (store) => {
+      // 長い試合: いちばん低い実力の 2 人・Bo9（完了まで、または visits 件まで）
+      const low = CALLER_PRESETS[0];
+      const ability = { first9: low.first9, average: low.average };
+      const settings = { ...CONTRACT_SETTINGS, players: 2 as const, bestOf: 9 as const, abilities: [ability, ability], presetIds: [low.id, low.id] };
+      let s = beginVisit(createSession(settings, 11, 'm', 0));
+      await store.saveSnapshot(s, -1);
+      let revision = 0;
+      const commitMs: number[] = [];
+      for (let i = 0; i < visits && s.status !== 'complete'; i += 1) {
+        if (s.status === 'leg-break') s = nextLeg(s);
+        if (s.status === 'long-leg-check') s = continueLongLeg(s);
+        const c = confirmNext(s.pending ? s : beginVisit(s));
+        const t0 = performance.now();
+        const r = await store.commitVisit(c.session, c.record, revision);
+        commitMs.push(performance.now() - t0);
+        if (!r.ok) throw new Error(`commit ${i}: ${r.reason}`);
+        revision = r.revision;
+        s = c.session;
+      }
+      const snapshotBytes = new Blob([JSON.stringify(s)]).size;
+      const finished = await store.finishSession(s.status === 'complete' ? s : abort(s, 1), revision);
+      if (!finished.ok) throw new Error(`finish: ${finished.reason}`);
+      const t1 = performance.now();
+      for (let i = 0; i < CALLER_HISTORY_LIMIT; i += 1) {
+        const h = game(`h${i}`);
+        await store.saveSnapshot(h, -1);
+        await store.finishSession(abort(h, 10 + i), 0);
+      }
+      const finishAllMs = performance.now() - t1;
+      const t2 = performance.now();
+      const list = await store.listHistory();
+      const listMs = performance.now() - t2;
+      const estimate = await navigator.storage?.estimate?.();
+      commitMs.sort((x, y) => x - y);
+      return {
+        visits: commitMs.length,
+        snapshotBytes,
+        commitMedianMs: commitMs[commitMs.length >> 1],
+        commitMaxMs: commitMs[commitMs.length - 1],
+        finishMeanMs: finishAllMs / CALLER_HISTORY_LIMIT,
+        listMs,
+        listed: list.kind === 'ok' ? list.entries.length : -1,
+        usageBytes: estimate?.usage ?? null,
+      };
+    }),
+};
+
+declare global {
+  interface Window {
+    callerStoreHarness: typeof harness;
+  }
+}
+
+window.callerStoreHarness = harness;

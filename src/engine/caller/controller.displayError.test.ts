@@ -45,7 +45,7 @@ describe('表示位置を割り当てられないとき', () => {
     expect(c.getState().displayError).toBeNull();
     expect(c.getState().session!.status).toBe('aborted');
     expect(c.getState().finished).toBe(true);
-    expect(store.history.get('s1')!.status).toBe('aborted');
+    expect(store.history.get('s1')!.session.status).toBe('aborted');
     expect(await c.close()).toBe(true);
   });
 });

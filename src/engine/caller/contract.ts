@@ -20,7 +20,7 @@
  * - 破棄（discardActive）も sessionId と revision が一致するときだけ成功する。失敗（conflict を含む）は破棄済みと扱わない。
  * - 新しいビジットの開示は、そのビジットを含む snapshot の保存成功を確認してから始める。
  * - ビジット確定は「visit 明細の追加 + snapshot 更新」を 1 トランザクションで行う。
- * - 試合の終了は「履歴への登録 + 進行中の解除」を 1 トランザクションで行い、再試行しても二重登録しない
+ * - 試合の終了は「履歴への登録（要約つき）+ 進行中の解除 + 保持件数への整理」を 1 トランザクションで行い、再試行しても二重登録しない
  *   （履歴のキーは sessionId）。登録済みの sessionId の再試行は成功を返し、その後に始まった別の試合の進行中には触れない。
  * - 呼び出し側（controller.ts）は、書込みを積んだ時点の試合に束縛し、手放した試合の保存は書かず、その結果も新しい試合へ反映しない。
  *
@@ -33,6 +33,7 @@
  */
 import type { CallerAbility } from './ability';
 import type { BestOf, CallerMatchState, CallerVisit } from './match';
+import type { CallerHistorySummary } from './result';
 
 export const CALLER_SESSION_SCHEMA_VERSION = 1;
 
@@ -133,14 +134,38 @@ export type SaveFailure = 'conflict' | 'quota' | 'denied' | 'unavailable' | 'err
 
 export type SaveResult = { readonly ok: true; readonly revision: number } | { readonly ok: false; readonly reason: SaveFailure };
 
+export type UnreadableReason = 'unknown-schema' | 'model-mismatch' | 'corrupt';
+
+/** 進行中の読込み。ok は検証済み（restore.ts の再生で一致）で、確定済みの明細を sequence 順に持つ。 */
 export type LoadResult =
   | { readonly kind: 'none' }
-  | { readonly kind: 'ok'; readonly session: CallerSession }
-  | { readonly kind: 'unreadable'; readonly reason: 'unknown-schema' | 'model-mismatch' | 'corrupt' }
+  | { readonly kind: 'ok'; readonly session: CallerSession; readonly visits: readonly CallerVisitRecord[] }
+  /** 読めない進行中（消さない）。revision は保存値に整数があればその値（明示的な削除の照合に使う）。 */
+  | { readonly kind: 'unreadable'; readonly reason: UnreadableReason; readonly sessionId: string; readonly revision: number | null }
   | { readonly kind: 'error'; readonly reason: SaveFailure };
 
+/** 完了・中止の履歴の保持件数（完了順で古いものから、終了と同じトランザクションで整理する）。 */
+export const CALLER_HISTORY_LIMIT = 100;
+
+/** 履歴の一覧の 1 件。summary が null は形の壊れた記録（削除だけできる）。 */
+export interface CallerHistoryEntry {
+  readonly sessionId: string;
+  readonly summary: CallerHistorySummary | null;
+}
+
+export type HistoryListResult = { readonly kind: 'ok'; readonly entries: readonly CallerHistoryEntry[] } | { readonly kind: 'error'; readonly reason: SaveFailure };
+
+export type HistoryDetailResult =
+  | { readonly kind: 'ok'; readonly session: CallerSession; readonly visits: readonly CallerVisitRecord[] }
+  | { readonly kind: 'none' }
+  | { readonly kind: 'unreadable'; readonly reason: UnreadableReason }
+  | { readonly kind: 'error'; readonly reason: SaveFailure };
+
+export type DeleteResult = { readonly ok: true } | { readonly ok: false; readonly reason: SaveFailure };
+
 /**
- * 保存アダプタ。Phase 2 はテスト用の実装、Phase 3 は IndexedDB の実装を使う。
+ * 保存アダプタ。製品は IndexedDB の実装（callerIndexedDbStore.ts）、テストはメモリ実装も使う。
+ * 成功はトランザクションの完了の後にだけ返す（結果が不明なまま成功・失敗を決めない）。
  * すべての書込みは sessionId と expectedRevision を検査し、成功時は新しい revision を返す。
  * 契約テストは src/storage/callerStoreContract.ts（実装ごとに describeCallerStoreContract を流す）。
  */
@@ -154,4 +179,16 @@ export interface CallerStore {
   finishSession(session: CallerSession, expectedRevision: number): Promise<SaveResult>;
   /** 進行中を破棄する（確認後の新規開始・中止・保存せずに続けた試合の手放し）。sessionId と revision が一致するときだけ。 */
   discardActive(sessionId: string, expectedRevision: number): Promise<SaveResult>;
+  /**
+   * 読めない進行中（破損・未知版・モデル不一致）を、利用者の確認の後に削除する。
+   * 保存先の進行中がその sessionId で、保存値の revision が読んだときのまま（整数でなければ null どうし）のときだけ。
+   */
+  discardUnreadable(sessionId: string, revision: number | null): Promise<DeleteResult>;
+  /** 履歴（完了・中止）を新しい順に。 */
+  listHistory(): Promise<HistoryListResult>;
+  loadHistory(sessionId: string): Promise<HistoryDetailResult>;
+  /** 履歴の 1 件を明細ごと削除する（進行中の sessionId は conflict で消さない。無ければ成功）。 */
+  deleteHistory(sessionId: string): Promise<DeleteResult>;
+  /** 履歴をすべて削除する（進行中には触れない）。 */
+  clearHistory(): Promise<DeleteResult>;
 }
