@@ -21,6 +21,10 @@ type Applier = () => void | Promise<void>;
 
 let state: UpdateState = 'idle';
 let applier: Applier | null = null;
+/** このタブで「更新」を押して適用を求めた。 */
+let requested = false;
+/** 別のタブで更新が適用され、このタブも新しい版の制御下に入った（読み込み直す手段）。 */
+let activatedElsewhere: (() => void) | null = null;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -66,16 +70,35 @@ export function setUpdateApplier(next: Applier | null): void {
 /**
  * 待機中の更新を適用する。
  *
- * 適用後のリロードは `virtual:pwa-register` が `controlling` を見て行うため、
- * ここでは待たない。手段が無い場合（登録に失敗した場合など）は何もしない。
+ * 適用後のリロードは、新しい版が制御を始めたとき（updateActivated）に行うため、ここでは待たない。
+ * 別のタブで既に適用されていれば、すぐ読み込み直す。手段が無い場合（登録に失敗した場合など）は何もしない。
  */
 export function applyPendingUpdate(): void {
-  void applier?.();
+  requested = true;
+  if (activatedElsewhere !== null) activatedElsewhere();
+  else void applier?.();
+}
+
+/**
+ * 新しい版がこのタブを制御し始めた（Service Worker の登録側から呼ぶ）。
+ * このタブで適用を求めたときだけ読み込み直す。別のタブで適用された更新では勝手に読み込み直さず
+ * （保存できていない進行を失わないため）、お知らせを出し直して「更新」の確認を経てから読み込み直す。
+ */
+export function updateActivated(reload: () => void): void {
+  if (requested) {
+    reload();
+    return;
+  }
+  activatedElsewhere = reload;
+  state = 'available';
+  emit();
 }
 
 /** テスト用。モジュール状態を初期化する。 */
 export function resetUpdateStore(): void {
   state = 'idle';
   applier = null;
+  requested = false;
+  activatedElsewhere = null;
   listeners.clear();
 }

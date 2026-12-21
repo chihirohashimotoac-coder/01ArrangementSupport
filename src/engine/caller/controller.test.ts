@@ -172,6 +172,22 @@ describe('CALLER の進行役', () => {
     expect(c.getState().session!.completedVisits).toBe(1);
   });
 
+  it('Phase 4 監査 2/3 Minor 2: 同じ誤答の多重送信は 1 回だが、入力を直してから同じ値を確定し直したら別の試行として数える', async () => {
+    const c = new CallerController(new MemoryCallerStore(), () => 0);
+    await c.start(SETTINGS, 11, 's1');
+    c.next();
+    await revealAll(c);
+    const p = c.getState().session!.pending!;
+    const wrong = String((p.visit.scored + 1) % 181);
+    c.submit(p.visitId, 'score', { kind: 'text', text: wrong });
+    c.submit(p.visitId, 'score', { kind: 'text', text: wrong }); // 多重送信（Enter と確定ボタンなど）
+    expect(c.getState().session!.pending!.wrong).toHaveLength(1);
+    c.setDraft(p.visitId, 'score', ''); // 入力欄を消して
+    c.setDraft(p.visitId, 'score', wrong); // 同じ数字を打ち直し
+    c.submit(p.visitId, 'score', { kind: 'text', text: wrong });
+    expect(c.getState().session!.pending!.wrong).toHaveLength(2);
+  });
+
   it('入力エラーは誤答に数えず、誤答は記録して同じ段階に留まる', async () => {
     const store = new MemoryCallerStore();
     const c = new CallerController(store, () => 0);

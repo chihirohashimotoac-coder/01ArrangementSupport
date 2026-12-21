@@ -109,4 +109,23 @@ describe('restoreHistory（履歴の検証）', () => {
     expect(restoreHistory(finished, [], finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
     expect(restoreHistory({ ...finished, completedVisits: 'x' }, clone(visits), finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
   });
+
+  it('Phase 4 監査 2/3 Major 4: 長さを保ったまま要素を消した配列（着弾・誤答・実力・プリセット）は読めない記録', () => {
+    const { session, visits } = played(2);
+    const finished = { ...clone(session), status: 'aborted' };
+    const corrupt = { ok: false, reason: 'corrupt' };
+    const darts = clone(visits) as unknown as Loose[];
+    expect(darts[0].visit.darts.length).toBeGreaterThan(1);
+    delete darts[0].visit.darts[1];
+    expect(restoreHistory(finished, darts, finished.sessionId)).toEqual(corrupt);
+    const wrong = clone(visits) as unknown as Loose[];
+    wrong[0].wrong = [wrong[0].wrong[0] ?? { stage: 'score', answer: { kind: 'bust' }, atMs: 0 }, { stage: 'score', answer: { kind: 'bust' }, atMs: 0 }];
+    delete wrong[0].wrong[0];
+    expect(restoreHistory(finished, wrong, finished.sessionId)).toEqual(corrupt);
+    for (const key of ['abilities', 'presetIds'] as const) {
+      const settings = clone(finished.settings) as unknown as Loose;
+      delete settings[key][0];
+      expect(restoreHistory({ ...finished, settings }, clone(visits), finished.sessionId), key).toEqual(corrupt);
+    }
+  });
 });

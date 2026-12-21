@@ -8,7 +8,7 @@
  * 検出したことを `updateStore` へ伝え、更新するかどうかは画面（UpdateBanner）で
  * ユーザーへ尋ねる。勝手にリロードしない。
  */
-import { markUpdateAvailable, setUpdateApplier } from './updateStore';
+import { markUpdateAvailable, setUpdateApplier, updateActivated } from './updateStore';
 
 export function registerServiceWorker(): void {
   if (import.meta.env.DEV) return;
@@ -20,6 +20,10 @@ export function registerServiceWorker(): void {
         immediate: true,
         onNeedRefresh() {
           markUpdateAvailable();
+        },
+        // 新しい版が制御を始めた。既定は無条件に読み込み直すが、別のタブで適用された更新では確認を経る（updateStore）
+        onNeedReload() {
+          updateActivated(() => window.location.reload());
         },
         onRegisterError(error: unknown) {
           console.warn('Service Worker の登録に失敗しました', error);

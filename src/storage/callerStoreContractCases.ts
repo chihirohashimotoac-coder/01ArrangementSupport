@@ -177,6 +177,19 @@ export const CALLER_STORE_CONTRACT_CASES: readonly ContractCase[] = [
     },
   },
   {
+    name: 'Phase 4 監査 2/3 Major 2: 同じ revision から別々に終えた 2 つのタブは、後のタブを conflict にし、先の結果を変えない',
+    run: async (store) => {
+      const a = game('a');
+      await store.saveSnapshot(a, -1);
+      eq((await store.finishSession(abort(a, 10), 0)).ok, true, 'finish in tab A');
+      eq(await store.finishSession(abort(a, 20), 0), { ok: false, reason: 'conflict' }, 'other finish in tab B');
+      const detail = await store.loadHistory('a');
+      if (detail.kind !== 'ok') throw new Error(`loadHistory: ${detail.kind}`);
+      eq(detail.session.updatedAt, 10, 'tab A result kept');
+      eq(await store.finishSession(abort(a, 10), 0), { ok: true, revision: 1 }, 'retry of tab A');
+    },
+  },
+  {
     name: '破棄は sessionId と revision が一致するときだけ成功し、古い revision では消さない',
     run: async (store) => {
       const a = game('a');

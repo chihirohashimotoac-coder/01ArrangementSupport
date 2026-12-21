@@ -472,6 +472,8 @@ export class CallerController {
     const p = s?.pending;
     if (s == null || p == null || p.visitId !== visitId || p.stage !== stage || text.length > CALLER_DRAFT_MAX) return;
     if (p.draft?.stage === stage && p.draft.text === text) return;
+    // 入力を直したら、次の確定は同じ値でも別の試行（多重送信の除外は、編集していない同じ送信だけ）
+    this.lastAttempt = null;
     this.set({ session: { ...s, pending: { ...p, draft: { stage, text } } } });
     void this.snapshot();
   }

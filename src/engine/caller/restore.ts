@@ -38,6 +38,7 @@ export const isCallerSessionId = (v: unknown): v is string => typeof v === 'stri
 /** 再生した値と保存値の比較（どちらも素のデータ。キーの順まで同じものだけを一致とする）。 */
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+// 配列の検査は Array.from を通す（every は空き要素を飛ばすので、長さを保って消された要素を見逃す）
 const STATUSES = ['active', 'paused', 'leg-break', 'long-leg-check', 'complete', 'aborted'];
 
 function isAnswer(v: unknown): v is AnswerValue {
@@ -46,7 +47,7 @@ function isAnswer(v: unknown): v is AnswerValue {
 }
 
 function isWrongList(v: unknown): boolean {
-  return Array.isArray(v) && v.every((w) => isObj(w) && (w.stage === 'score' || w.stage === 'remaining') && isAnswer(w.answer) && isTime(w.atMs));
+  return Array.isArray(v) && Array.from(v).every((w) => isObj(w) && (w.stage === 'score' || w.stage === 'remaining') && isAnswer(w.answer) && isTime(w.atMs));
 }
 
 function isSettings(v: unknown): boolean {
@@ -58,11 +59,11 @@ function isSettings(v: unknown): boolean {
     (BEST_OF_OPTIONS as readonly unknown[]).includes(v.bestOf) &&
     Array.isArray(v.abilities) &&
     v.abilities.length === n &&
-    v.abilities.every((a) => isObj(a) && typeof a.first9 === 'number' && Number.isFinite(a.first9) && typeof a.average === 'number' && Number.isFinite(a.average)) &&
+    Array.from(v.abilities).every((a) => isObj(a) && typeof a.first9 === 'number' && Number.isFinite(a.first9) && typeof a.average === 'number' && Number.isFinite(a.average)) &&
     typeof v.sameAbility === 'boolean' &&
     Array.isArray(v.presetIds) &&
     v.presetIds.length === n &&
-    v.presetIds.every((p) => p === null || typeof p === 'string') &&
+    Array.from(v.presetIds).every((p) => p === null || typeof p === 'string') &&
     isObj(tempo) &&
     (tempo.kind === 'persona' || (tempo.kind === 'fixed' && (FIXED_TEMPOS as readonly unknown[]).includes(tempo.ms))) &&
     (v.timeLimitSeconds === null || isInt(v.timeLimitSeconds, TIME_LIMIT_MIN, TIME_LIMIT_MAX))
@@ -216,7 +217,7 @@ function isVisitShape(v: unknown, players: number): boolean {
     isInt(v.recordedDarts, 1, 3) &&
     Array.isArray(v.darts) &&
     v.darts.length === v.actualDarts &&
-    v.darts.every(
+    Array.from(v.darts).every(
       (d) =>
         isObj(d) &&
         DART_RESULTS.includes(d.result as string) &&

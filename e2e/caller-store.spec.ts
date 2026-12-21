@@ -133,6 +133,18 @@ test.describe('CALLER の保存（実 IndexedDB）', () => {
     expect(r.afterClear).toEqual({ m: false, u: false, z: true, h1: false });
   });
 
+  test('Phase 4 監査 2/3 Major 3・Minor 1: 壊れた行の極端な索引値があっても今終えた結果は整理で消えず、索引の無い終わった行は一覧・全削除の対象', async ({ page }) => {
+    test.setTimeout(120_000);
+    await harnessPage(page);
+    const r = await page.evaluate(() => window.callerStoreHarness.orderKeyAndUnindexed('caller-order-key'));
+    expect(r.finished).toEqual({ ok: true, revision: 1 });
+    expect(r.kept).toEqual({ new: true, b000: false, b001: true, x: true });
+    expect(r.firstIds).toEqual(['x', 'a-new']); // 読めない x は索引値のまま先頭。読める中では今終えた a-new が最新
+    expect(r.unindexedEntry).toEqual({ sessionId: 'b050', summary: null });
+    expect(r.cleared).toEqual({ ok: true });
+    expect(r.afterClear).toEqual({ b050: false, new: false, x: false });
+  });
+
   test('監査 3/3 Major 1・Minor 3: 開いた後に中身が変わった進行中は、通常の保存・確定・終了・破棄で書き換えない。"corrupt" も普通の id', async ({ page }) => {
     await harnessPage(page);
     const r = await page.evaluate(() => window.callerStoreHarness.tamperedActive('caller-tampered-active'));

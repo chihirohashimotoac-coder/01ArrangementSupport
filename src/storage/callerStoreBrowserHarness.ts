@@ -249,6 +249,44 @@ const harness = {
       return { missingTail, before, finished, after, listed: list.kind === 'ok' ? list.entries.length : -1, cleared, afterClear, pruneMs, clearMs };
     }),
 
+  /**
+   * Phase 4 監査 2/3 Major 3・Minor 1: 読めない履歴の索引値が極端に大きい（MAX_SAFE_INTEGER）状態で 101 件目を終えても、
+   * いま終えた結果は残り、完了順で並ぶ。索引の値が無い終わった行（識別できる）は、一覧に読めない記録として出て全削除で消える。
+   */
+  orderKeyAndUnindexed: (db: string) =>
+    withStore(db, async (store) => {
+      const exists = async (key: IDBValidKey) => (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get(key))) !== undefined;
+      const x = game('x');
+      await store.saveSnapshot(x, -1);
+      await store.finishSession(abort(x, 1), 0);
+      const rowX = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('x'));
+      await raw(db, 'sessions', 'readwrite', (s) =>
+        s.put({ ...rowX, session: { ...(rowX.session as object), schemaVersion: 99 }, finishedAt: Number.MAX_SAFE_INTEGER }),
+      );
+      for (let i = 0; i < CALLER_HISTORY_LIMIT; i += 1) {
+        const id = `b${String(i).padStart(3, '0')}`;
+        const b = game(id);
+        await store.saveSnapshot(b, -1);
+        await store.finishSession(abort(b, 10 + i), 0);
+      }
+      const n = game('a-new');
+      await store.saveSnapshot(n, -1);
+      const finished = await store.finishSession(abort(n, 500), 0);
+      const kept = { new: await exists('a-new'), b000: await exists('b000'), b001: await exists('b001'), x: await exists('x') };
+      const list = await store.listHistory();
+      const firstIds = list.kind === 'ok' ? list.entries.slice(0, 2).map((e) => e.sessionId) : [];
+      // 索引の値（finishedAt）を外した、識別できる終わった行
+      const rowB = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('b050'));
+      const { finishedAt: _drop, ...unindexed } = rowB;
+      void _drop;
+      await raw(db, 'sessions', 'readwrite', (s) => s.put(unindexed));
+      const listed = await store.listHistory();
+      const unindexedEntry = listed.kind === 'ok' ? listed.entries.find((e) => e.sessionId === 'b050') ?? null : null;
+      const cleared = await store.clearHistory();
+      const afterClear = { b050: await exists('b050'), new: await exists('a-new'), x: await exists('x') };
+      return { finished, kept, firstIds, unindexedEntry, cleared, afterClear };
+    }),
+
   /** 監査 3/3 Major 1・Minor 3: 開いた後に中身が変わった進行中を、通常の保存・確定・終了・破棄で書き換えない。"corrupt" も普通の id。 */
   tamperedActive: (db: string) =>
     withStore(db, async (store) => {

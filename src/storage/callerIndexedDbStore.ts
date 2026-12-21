@@ -37,6 +37,7 @@ import {
 import { CALLER_MODEL_ID } from '../engine/caller/match';
 import { isCallerSessionId, restoreHistory, restoreSession } from '../engine/caller/restore';
 import { isHistorySummary, summarizeForHistory } from '../engine/caller/result';
+import { MAX_ORDER, sameFinish } from './callerFinish';
 
 export const CALLER_DB_NAME = 'oas-caller';
 const DB_VERSION = 1;
@@ -97,12 +98,21 @@ function liveRow(row: SessionRow | undefined, sessionId: string): boolean {
 /** 履歴として正常な行か（自動整理で数えて消してよいもの）。visits はその試合の明細。 */
 function readableHistory(row: SessionRow, visits: readonly unknown[]): boolean {
   return (
+    orderKey(row) !== null &&
     isCallerSessionId(row.sessionId) &&
     row.state === 'finished' &&
     isHistorySummary(row.summary) &&
     restoreHistory(row.session, visits, row.sessionId).ok
   );
 }
+
+// 完了順の鍵は MAX_ORDER 以内だけを有効とする（超える値は壊れた行）。採番もこの範囲だけを見て範囲内に収める（範囲外の後ろへ採番すると同じ値が続く）
+/** 完了順の鍵。数でない・範囲外の索引値の行は null（自動整理では数えず、一覧では読めない記録）。 */
+const orderKey = (row: SessionRow): number | null =>
+  typeof row.finishedAt === 'number' && Number.isFinite(row.finishedAt) && row.finishedAt <= MAX_ORDER ? row.finishedAt : null;
+/** 完了順（古い順。鍵の無い行は先頭、同じなら主キー順。索引と同じ並び）。 */
+const byOrder = (a: SessionRow & { readonly sessionId: string }, b: SessionRow & { readonly sessionId: string }) =>
+  (orderKey(a) ?? -Infinity) - (orderKey(b) ?? -Infinity) || (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0);
 
 const revisionOf = (row: SessionRow | undefined): number | null => {
   const r = (row?.session as { revision?: unknown } | undefined)?.revision;
@@ -239,22 +249,27 @@ export class IndexedDbCallerStore implements CallerStore {
     await req(tx.objectStore(SESSIONS).delete(sessionId));
   }
 
-  /** 終わった試合の行（完了順）。索引に載っていても、識別できない行・終わっていない行・進行中の行は含めない。 */
+  /**
+   * 終わった試合の行（完了順）。識別できない行・終わっていない行・進行中の行は含めない。
+   * 索引に載らない（finishedAt が無い・キーにならない）終わった行も拾うため、索引ではなく本体を読む。
+   */
   private async finishedRows(tx: IDBTransaction): Promise<(SessionRow & { readonly sessionId: string })[]> {
     const active = await this.active(tx);
     if (active.kind === 'corrupt') throw new Conflict();
-    const rows = (await req(tx.objectStore(SESSIONS).index('finishedAt').getAll())) as SessionRow[];
-    return rows.filter(
-      (row): row is SessionRow & { readonly sessionId: string } =>
-        isCallerSessionId(row.sessionId) && row.state === 'finished' && !(active.kind === 'id' && row.sessionId === active.id),
-    );
+    const rows = (await req(tx.objectStore(SESSIONS).getAll())) as SessionRow[];
+    return rows
+      .filter(
+        (row): row is SessionRow & { readonly sessionId: string } =>
+          isCallerSessionId(row.sessionId) && row.state === 'finished' && !(active.kind === 'id' && row.sessionId === active.id),
+      )
+      .sort(byOrder);
   }
 
   /**
    * 自動整理: 履歴として正常な行だけを完了順に数え、保持件数を超えた古いものから消す。読めない行は数えず、消さない。
    * 行が保持件数以下なら何も読まない。超えたときだけ明細を 1 回でまとめて読み、形と件数を確かめる（再生はしない）。
    */
-  private async prune(tx: IDBTransaction): Promise<void> {
+  private async prune(tx: IDBTransaction, keep: string): Promise<void> {
     const rows = await this.finishedRows(tx);
     if (rows.length <= CALLER_HISTORY_LIMIT) return;
     const visitsOf = new Map<string, unknown[]>();
@@ -266,7 +281,9 @@ export class IndexedDbCallerStore implements CallerStore {
       else visitsOf.set(sid, [v]);
     }
     const readable = rows.filter((row) => readableHistory(row, visitsOf.get(row.sessionId) ?? []));
-    for (const row of readable.slice(0, Math.max(0, readable.length - CALLER_HISTORY_LIMIT))) await this.deleteSession(tx, row.sessionId);
+    // いま終えた試合は消さない（索引値が壊れた行と同じ値になっても、保存に成功した結果を同じトランザクションで消さない）
+    const candidates = readable.filter((row) => row.sessionId !== keep);
+    for (const row of candidates.slice(0, Math.max(0, readable.length - CALLER_HISTORY_LIMIT))) await this.deleteSession(tx, row.sessionId);
   }
 
   private static saved(outcome: Outcome<number>): SaveResult {
@@ -326,10 +343,10 @@ export class IndexedDbCallerStore implements CallerStore {
         const sessions = tx.objectStore(SESSIONS);
         const active = await this.active(tx);
         const existing = isCallerSessionId(session.sessionId) ? ((await req(sessions.get(session.sessionId))) as SessionRow | undefined) : undefined;
-        // 登録済みなら、同じ終了（同じ revision から同じ状態で終えた）の再試行だけを成功として何もしない
-        // （何も書かない。その後に始まった別の試合の進行中には触れない）。別のタブが先に終えた古い終了は conflict。
+        // 登録済みなら、同じ終了（同じ revision から同じ内容で終えた）の再試行だけを成功として何もしない
+        // （何も書かない。その後に始まった別の試合の進行中には触れない）。別のタブが終えた終了は conflict。
         if (existing?.state === 'finished' && !(active.kind === 'id' && active.id === session.sessionId)) {
-          if (revisionOf(existing) === expectedRevision + 1 && isObj(existing.session) && existing.session.status === session.status) return expectedRevision + 1;
+          if (sameFinish(existing.session, session, expectedRevision)) return expectedRevision + 1;
           throw new Conflict();
         }
         await this.check(tx, session.sessionId, expectedRevision);
@@ -338,18 +355,18 @@ export class IndexedDbCallerStore implements CallerStore {
         const visits = (await req(tx.objectStore(VISITS).index('sessionId').getAll(session.sessionId))) as CallerVisitRecord[];
         visits.sort((a, b) => a.sequence - b.sequence);
         // 索引の finishedAt は完了順の鍵: 端末の時計が戻っても、登録済みの履歴より後にする（表示の日時は要約の finishedAt のまま）
-        const last = (await req(sessions.index('finishedAt').openCursor(IDBKeyRange.upperBound(Number.MAX_SAFE_INTEGER), 'prev')))?.key;
+        const last = (await req(sessions.index('finishedAt').openCursor(IDBKeyRange.upperBound(MAX_ORDER), 'prev')))?.key;
         const row: SessionRow = {
           sessionId: session.sessionId,
           state: 'finished',
           session: final,
-          finishedAt: typeof last === 'number' ? Math.max(final.updatedAt, last + 1) : final.updatedAt,
+          finishedAt: Math.min(MAX_ORDER, typeof last === 'number' ? Math.max(final.updatedAt, last + 1) : final.updatedAt),
           summary: summarizeForHistory(final, visits),
         };
         await req(sessions.put(row));
         await req(tx.objectStore(META).delete(ACTIVE));
         // 完了順（finishedAt、同じならキー）で、読める履歴の古いものから保持件数まで整理する
-        await this.prune(tx);
+        await this.prune(tx, session.sessionId);
         return revision;
       }),
     );
@@ -388,14 +405,16 @@ export class IndexedDbCallerStore implements CallerStore {
 
   async listHistory(): Promise<HistoryListResult> {
     const outcome = await this.run([SESSIONS], 'readonly', async (tx) => {
-      const rows = (await req(tx.objectStore(SESSIONS).index('finishedAt').getAll())) as SessionRow[];
+      // 索引に載らない終わった行も出す（本体を読み、完了順に並べる。鍵の無い行は読めない記録として最後）
+      const rows = ((await req(tx.objectStore(SESSIONS).getAll())) as SessionRow[]).filter((row) => row.state === 'finished');
+      const key = (row: SessionRow) => (row.finishedAt === undefined ? -Infinity : (orderKey(row) ?? Infinity));
       return rows
-        .filter((row) => row.state === 'finished')
+        .sort((a, b) => key(a) - key(b) || this.factory()!.cmp(a.sessionId as IDBValidKey, b.sessionId as IDBValidKey))
         .reverse()
         // キーは変換しない（["B"] を "B" として扱うと、別の正常な記録を開いて消してしまう）
         .map((row): CallerHistoryEntry => ({
           sessionId: isCallerSessionId(row.sessionId) ? row.sessionId : null,
-          summary: isHistorySummary(row.summary) ? row.summary : null,
+          summary: isHistorySummary(row.summary) && orderKey(row) !== null ? row.summary : null,
         }));
     });
     return outcome.ok ? { kind: 'ok', entries: outcome.value } : { kind: 'error', reason: outcome.reason };
