@@ -107,6 +107,8 @@ export class CallerController {
   private epoch = 0;
   /** 再試行の列をやり直している（全部終わるまで busy を解かない）。 */
   private retrying = false;
+  /** 再試行の通し番号。列の末尾で busy を解くのは、その再試行の番号が今も最新のときだけ。 */
+  private retryRound = 0;
   /** 直前に受け付けた回答（visitId・段階・内容）。同じものの連続送信を無視する。 */
   private lastAttempt: string | null = null;
 
@@ -410,6 +412,8 @@ export class CallerController {
     this.failed = [];
     // やり直しが全部終わるまで進行を止める（確定をもう一度積んで同じビジットを二重に確定しないように）。
     // 途中の保存の完了（開始・確定の onOk の busy: false）では解かない（set が retrying の間は busy を保つ）。
+    // 末尾の完了処理は、途中の失敗で次の再試行へ持ち越されても、その再試行の列の途中では busy を解かない（通し番号で照合）。
+    const round = ++this.retryRound;
     this.retrying = true;
     this.set({ failure: null, busy: true, failedDiscard: false });
     let last: Promise<boolean> = Promise.resolve(true);
@@ -417,8 +421,10 @@ export class CallerController {
       const onOk =
         i === queue.length - 1
           ? () => {
-              this.retrying = false;
-              this.set({ busy: false });
+              if (round === this.retryRound) {
+                this.retrying = false;
+                this.set({ busy: false });
+              }
               f.onOk();
             }
           : f.onOk;

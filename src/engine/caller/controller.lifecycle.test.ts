@@ -226,6 +226,48 @@ describe('CALLER の保存ライフサイクル', () => {
       expect(store.active!.revision).toBe(1);
       expect(store.active!.status).toBe('paused');
     });
+    it('再試行の途中の失敗で持ち越した保存が、次の再試行の途中で完了しても busy を解かない（再々試行）', async () => {
+      const store = new MemoryCallerStore();
+      const c = new CallerController(store, () => 0);
+      await c.start(SETTINGS, 7, 's1');
+      c.next();
+      await flush();
+      const id = c.getState().session!.pending!.visitId;
+      while (c.getState().session!.pending!.stage === 'revealing') c.reveal(id, c.getState().session!.pending!.revealed);
+      await flush();
+      // 回答中の保存を 3 件続けて積み、先頭を失敗させる（2・3 件目は失敗中として列に残る）。
+      store.fail = 'quota';
+      c.submit(id, 'score', { kind: 'text', text: '' });
+      c.submit(id, 'score', { kind: 'text', text: 'x' });
+      c.submit(id, 'score', { kind: 'text', text: '' });
+      await flush();
+      expect(c.getState().failure).toBe('quota');
+      // 再試行: 1 件目は成功、2 件目は失敗 → 3 件目（この再試行の末尾）は失敗中として持ち越す。
+      const save = store.saveSnapshot.bind(store);
+      let calls = 0;
+      store.saveSnapshot = async (...args) => {
+        calls += 1;
+        if (calls === 2) store.fail = 'unavailable';
+        return save(...args);
+      };
+      expect(await c.retry()).toBe(false);
+      expect(c.getState().failure).toBe('unavailable');
+      c.pause(); // 追加の中断の保存（失敗中なので列の末尾へ）
+      await flush();
+      // 再々試行: 持ち越した前回の末尾が成功した時点で、後ろの中断の保存はまだ保留中。
+      store.saveSnapshot = save;
+      const pauseSave = holdCall(store, 'saveSnapshot', 3);
+      const again = c.retry();
+      await flush();
+      expect(pauseSave.calls).toBe(3);
+      expect(c.getState().busy).toBe(true);
+      c.resume();
+      expect(c.getState().session!.status).toBe('paused');
+      pauseSave.open();
+      expect(await again).toBe(true);
+      expect(c.getState().busy).toBe(false);
+      expect(store.active!.status).toBe('paused');
+    });
   });
 
   describe('Major 4: 保存先は sessionId と revision の両方で照合する', () => {
