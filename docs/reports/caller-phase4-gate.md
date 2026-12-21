@@ -99,7 +99,7 @@
 | CALLER の E2E（store・resume・caller・integration） | 93 合格・1 スキップ（長い履歴の計測は desktop のみ） |
 | 全 E2E | 386 合格・1 スキップ・1 失敗。失敗は `e2e/ux-audit.spec.ts:65` の setup（TRAINING、360×780。CALLER 外）。**main（`ed00593`）を別に build しても同じ値**（回答欄の下端 785.9px > 780px）になる既存の問題で、このブランチの変更によるものではない。この環境では setup が毎回失敗し、GitHub CI では合格する（字形などの環境差とみられる） |
 | GitHub CI（`77d8c39`） | 成功（lint / typecheck / test / build / e2e。Pages の Build・Deploy は PR のため skipped） |
-| Codex 監査（gpt-6.2-sol・high・読取専用） | 1 / 3: **FAIL**（Major 4・Minor 2。§4.1）。修正後に 2 / 3 を実施 |
+| Codex 監査（gpt-6.2-sol・high・読取専用） | 1 / 3: **FAIL**（Major 4・Minor 2。§4.1）。2 / 3: **FAIL**（Major 4・Minor 2。§4.2）。修正後に 3 / 3（最後）を実施 |
 
 ### 4.1 Codex 監査 1 / 3（対象 `77d8c39`）: FAIL → 修正 `141bb94`
 
@@ -116,6 +116,23 @@
 
 Ponytail レビュー（修正差分）: 指摘 2 件（使われなくなった画面の通知 props が残る、型の書き換えが冗長）をどちらも反映。
 修正後: `npm run verify` 合格（73 files / 1,467 tests）。モデルハッシュ 3 種・`engine.html` の閉包は不変。
+
+### 4.2 Codex 監査 2 / 3（対象 `da57afe`）: FAIL → 修正 `c7730c4`
+
+監査 1 の修正のうち、画面を移った後の更新確認・長い Leg の通し・最終確定中の保存表示・明細の照合は「修正を確認」とされた。
+修正はいずれも、再現テストが修正前に失敗することを確かめてから行った（IndexedDB の 2 件は実 Chromium で、修正前の値を記録）。
+
+| 指摘 | 内容 | 修正 | 再現・確認 |
+| --- | --- | --- | --- |
+| Major 1 | 別のタブで PWA 更新を適用すると、このタブも新しい版の制御下に入った時点で（`vite-plugin-pwa` の既定の `onNeedReload` が）確認なしに読み込み直し、保存できていない CALLER の進行を失う | `onNeedReload` を渡し、このタブで「更新」を求めたときだけ読み込み直す。別のタブで適用された更新は、更新のお知らせを出し直し、従来どおりの確認（未保存の進行があれば警告）を経てから読み込み直す（`src/pwa/updateStore.ts` の `updateActivated`） | `src/pwa/registerServiceWorker.test.ts`（修正前: `onNeedReload` 未指定で既定の再読込） |
+| Major 2 | 同じ revision から 2 つのタブが別々に中止すると、後のタブも「保存済み」になる（revision と状態だけを比べていた） | 登録済みの終了は、保存先が付ける revision にそろえた終了内容が完全に同じときだけ再試行として成功、それ以外は conflict（両実装で共通の `src/storage/callerFinish.ts`）。再試行は同じ session を再送するので一致する | 契約事例「Phase 4 監査 2/3 Major 2」（修正前: `{ok:true}`） |
+| Major 3 | 読めない行の索引 `finishedAt` が `Number.MAX_SAFE_INTEGER` だと、採番が範囲外の同じ値を出し続け、いま終えた結果が同じトランザクションの整理で消える | 完了順の鍵を Date の最大値（8.64e15）以内に限り、採番もその範囲だけを見て範囲内に収める。範囲外の行は読める履歴として数えない（消さない）。いま終えた試合は整理の削除候補から外す。スキーマ版・索引・整理の契約は変えていない | 実 Chromium の契約（`e2e/caller-store.spec.ts`「Phase 4 監査 2/3 Major 3・Minor 1」。修正前: 新しい結果が消え `b000` が残る） |
+| Major 4 | 着弾・誤答などの配列に空き要素があると検証を通り、詳細の集計で例外になり、整理でも消える（`every` は空き要素を飛ばす） | 配列の検査を `Array.from` 経由にし、空き要素を読めない記録として扱う（`src/engine/caller/restore.ts`。モデルハッシュの対象外） | `restore.test.ts`「Phase 4 監査 2/3 Major 4」（修正前: `ok:true`） |
+| Minor 1 | 索引に載らない（`finishedAt` の無い）終わった行が、一覧にも全消去にも出ない | 一覧・全消去・整理は索引ではなく本体を読み、完了順に並べる。索引に載らない行は読めない記録として一覧に出し、全消去で消す | 同上の実 Chromium の契約（修正前: 一覧に出ず、全消去後も残る） |
+| Minor 2 | 同じ誤答を入力し直して確定すると、誤答が 1 回しか数えられない | 入力を編集したら多重送信の除外を解く（編集していない同じ送信だけを除外） | `controller.test.ts`「Phase 4 監査 2/3 Minor 2」（修正前: 1 回） |
+
+Ponytail レビュー（修正差分）: 指摘 1 件（完了順の上限値が 2 つの実装に重複）を反映し、`callerFinish.ts` の 1 か所にまとめた。
+修正後: `npm run verify` 合格（74 files / 1,472 tests、build 成功）。CALLER の E2E（store・resume・caller・integration）96 合格・2 スキップ。全 E2E 388 合格・2 スキップ（desktop 専用の長時間 2 件）・2 失敗（既存の TRAINING `ux-audit.spec.ts:65` が 2 プロジェクトで。§4 の表）。モデルハッシュ 3 種は不変、`engine.html` の import 閉包（32 入力）に変更ファイルなし。
 
 ## 5. rollback
 
