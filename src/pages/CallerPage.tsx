@@ -15,6 +15,7 @@ import { announce } from '../components/liveAnnouncement';
 import { CALLER_PRESETS } from '../engine/caller/ability';
 import { CALLER_DRAFT_MAX, type CallerSettings, type LoadResult, type TempoSetting, type UnreadableReason } from '../engine/caller/contract';
 import { CallerController, resultSaveState, type CallerInput } from '../engine/caller/controller';
+import { callerController } from './callerSession';
 import { BEST_OF_OPTIONS, type BestOf } from '../engine/caller/match';
 import { ANSWER_RANGE, CONFIRM_MS, revealedDarts } from '../engine/caller/session';
 import {
@@ -27,15 +28,11 @@ import {
   type CallerPreferences,
   type SettingsIssue,
 } from '../engine/caller/settingsInput';
-import { IndexedDbCallerStore } from '../storage/callerIndexedDbStore';
 import { callerUnsavedMarks, dropStaleCallerUnsaved, isCallerUnsaved, markCallerUnsaved } from '../storage/callerUnsavedMarker';
 import { CallerHistoryView, CallerResultDetails } from './CallerHistory';
 import { FAILURE_JA, playerName } from './callerText';
 import { loadCallerPreferences, saveCallerPreferences } from '../storage/callerSettings';
 import './CallerPage.css';
-
-/** 画面を移っても進行中の試合を保てるよう、アプリの中で 1 つだけ持つ（保存先は端末内の IndexedDB）。 */
-const defaultController = new CallerController(new IndexedDbCallerStore());
 
 const UNREADABLE_JA: Readonly<Record<UnreadableReason, string>> = {
   'unknown-schema': '別の版のアプリで保存されたか、形式が分からないため再開できません。',
@@ -63,14 +60,11 @@ const tempoLabel = (ms: number) => `一定 ${ms / 1000} 秒`;
 
 export interface CallerPageProps {
   readonly onContextChange?: (label: string | null) => void;
-  readonly onSessionActiveChange?: (active: boolean) => void;
-  /** 進行中の内容に、保存を確認できていない部分がある（更新バナーの確認で伝える）。 */
-  readonly onSessionUnsavedChange?: (unsaved: boolean) => void;
   /** テスト用（既定はアプリで 1 つの進行役）。 */
   readonly controller?: CallerController;
 }
 
-export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUnsavedChange, controller = defaultController }: CallerPageProps) {
+export function CallerPage({ onContextChange, controller = callerController }: CallerPageProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
   const session = state.session;
   const over = session !== null && (session.status === 'complete' || session.status === 'aborted');
@@ -80,14 +74,6 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
   const pendingStart = useRef<CallerSettings | null>(null);
 
   const active = session !== null && !over;
-  // 終わった結果が履歴へ保存できていない（保存中・保存の失敗・保存せずに終えた）なら、更新（再読み込み）で失われうる
-  const ending = over && resultSaveState(state) !== 'saved';
-  useEffect(() => onSessionActiveChange?.(active || ending), [active, ending, onSessionActiveChange]);
-  useEffect(() => () => onSessionActiveChange?.(false), [onSessionActiveChange]);
-  // 保存せずに続けている・保存の失敗中・保存の途中（書込みが終わっていない）・終了の保存前は、再読み込みで最後に保存できた時点まで戻る
-  const unsaved = ending || (active && (state.unsaved || state.failure !== null || state.busy || state.saving));
-  useEffect(() => onSessionUnsavedChange?.(unsaved), [unsaved, onSessionUnsavedChange]);
-  useEffect(() => () => onSessionUnsavedChange?.(false), [onSessionUnsavedChange]);
   const [view, setView] = useState<'main' | 'history'>('main');
 
   // 保存先に残っている進行中の練習（この画面に試合が無いときだけ読む。検証済み・読めないものは消さない）
@@ -825,6 +811,13 @@ function CallerPlayView({
           <p className="caller__warning" data-testid="caller-unsaved">
             保存せずに続けています。ここから先の進行は保存されません。画面を閉じる・再読み込みすると、最後に保存できた時点まで戻ります。
             {markFailed && 'この端末に印を残せなかったため、次に開いたときに「保存されていない進行があった」とは表示されません。'}
+          </p>
+        )}
+
+        {/* 最後のビジットの確定表示（0.6 秒）の間も、終了の保存中であることを示す（結果の画面は確定表示の後に出る） */}
+        {hold !== null && resultSaveState(state) === 'saving' && (
+          <p role="status" className="caller__note" data-testid="caller-result-saving">
+            結果を保存しています…
           </p>
         )}
 

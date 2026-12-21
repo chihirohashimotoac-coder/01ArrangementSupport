@@ -51,6 +51,27 @@ function expectedPlayer(p: number) {
   };
 }
 
+/** 明細の着弾の表記（画面の実装とは別に書く: OUT・BOUNCE OUT・区画。シングルの内側・外側は S にまとめる）。 */
+function dartText(d: (typeof darts)[number]): string {
+  if (d.result === 'out') return 'OUT';
+  if (d.result === 'bounce') return 'BOUNCE OUT';
+  const r = d.region ?? d.dartId;
+  return /^S[IO]\d+$/.test(r) ? `S${r.slice(2)}` : r;
+}
+
+/** 正しく回答する（BUST・GAME SHOT はボタン、通常は獲得点 → 残り）。 */
+async function answerRight(page: Page, v: (typeof visits)[number]) {
+  if (v.result === 'bust') await page.getByTestId('caller-bust').click();
+  else if (v.result === 'checkout') await page.getByTestId('caller-game-shot').click();
+  else {
+    await input(page).fill(String(v.scored));
+    await input(page).press('Enter');
+    await expect(page.getByTestId('caller-score-fixed')).toBeVisible();
+    await input(page).fill(String(v.remainingAfter));
+    await input(page).press('Enter');
+  }
+}
+
 test.describe('CALLER 全体統合（実プレイ）', () => {
   test('fixture: 1 試合に BOUNCE OUT・遮蔽の切替・好みの A 評価・BUST・通常の 0 点・複数 Leg が入る', () => {
     expect(darts.some((d) => d.result === 'bounce')).toBe(true);
@@ -137,15 +158,7 @@ test.describe('CALLER 全体統合（実プレイ）', () => {
       });
       if (n === zeroVisit) await miss(n, async () => page.getByTestId('caller-bust').click());
 
-      if (v.result === 'bust') await page.getByTestId('caller-bust').click();
-      else if (v.result === 'checkout') await page.getByTestId('caller-game-shot').click();
-      else {
-        await input(page).fill(String(v.scored));
-        await input(page).press('Enter');
-        await expect(page.getByTestId('caller-score-fixed')).toBeVisible();
-        await input(page).fill(String(v.remainingAfter));
-        await input(page).press('Enter');
-      }
+      await answerRight(page, v);
       await expect(page.getByTestId('caller-correct-result')).toHaveText(
         v.result === 'bust' ? 'BUST' : v.result === 'checkout' ? 'GAME SHOT' : `${v.scored} 点 → 残り ${v.remainingAfter}`,
       );
@@ -165,6 +178,25 @@ test.describe('CALLER 全体統合（実プレイ）', () => {
       expect(await playerRow(page, '実投数 / 記録投数')).toEqual(exp.map((e) => e.darts));
       expect(await playerRow(page, 'BUST')).toEqual(exp.map((e) => e.busts));
       expect((await playerRow(page, 'MISS / BOUNCE OUT')).map((t) => Number(t.split(' / ')[1]))).toEqual(exp.map((e) => e.bounces));
+      // ビジットの明細: 代表の行（誤答した通常・BUST・通常の 0 点・GAME SHOT）の開始・着弾順・結果・誤答・残りを、期待列と照合する
+      const rows = page.getByTestId('caller-result-visit-table').locator('tbody tr');
+      await expect(rows).toHaveCount(visits.length);
+      const wrongOf = new Map<number, string>([
+        [2, String((visits[2].scored + 1) % 181)],
+        [bustVisit, '0'],
+        [zeroVisit, 'BUST'],
+      ]);
+      for (const n of [2, bustVisit, zeroVisit, visits.length - 1]) {
+        const v = visits[n];
+        const cells = await rows.nth(n).locator('td').allTextContents();
+        expect([cells[3], cells[4], cells[5], cells[6], cells[8]], `visit ${n}`).toEqual([
+          String(v.start),
+          v.darts.map(dartText).join(' · '),
+          v.result === 'bust' ? 'BUST' : v.result === 'checkout' ? 'GAME SHOT' : `${v.scored} 点`,
+          wrongOf.get(n) ?? '—',
+          String(v.remainingAfter),
+        ]);
+      }
     };
     await expect(page.getByTestId('caller-result')).toBeVisible();
     await expect(page.getByTestId('caller-result')).toContainText(`Player ${winner + 1} の勝ち`);
@@ -178,6 +210,58 @@ test.describe('CALLER 全体統合（実プレイ）', () => {
     await expect(page.getByTestId('caller-history-item')).toHaveCount(1);
     await page.getByTestId('caller-history-item').click();
     await check();
+  });
+
+  test('2 人・同じ実力（直接入力）の長い Leg: 100 ビジットの確認・中断・再読み込みから再開して上がりまでコールする', async ({ page }, info) => {
+    // 実時間で 144 ビジット（約 6 分）かかるため、desktop だけで流す（画面の配置は他のテストで両方を確かめている）
+    test.skip(info.project.name !== 'desktop-chromium', '長時間の通しは desktop のみ');
+    test.setTimeout(900_000);
+    // 入門相当（First9 20 / 3DA 18）を直接入力した同じ実力の 2 人・Bo1。seed 0x02020202 で 1 Leg が 144 ビジット続く
+    const settings = presetSettings('intro', { players: 2, presetIds: [null, null] });
+    const long = expectedVisits(settings, 0x02020202, 600);
+    expect(long.length).toBeGreaterThan(100);
+    expect(long.at(-1)!.result).toBe('checkout');
+    expect(new Set(long.map((v) => v.leg)).size).toBe(1);
+
+    await fixRandom(page, 0x02);
+    await page.goto('/#/caller');
+    await expect(page.getByTestId('caller-start')).toBeEnabled();
+    await page.getByTestId('caller-players-2').check();
+    await page.getByTestId('caller-best-of').selectOption('1');
+    await page.getByTestId('caller-preset-0').selectOption('custom');
+    await page.getByTestId('caller-first9-0').fill('20');
+    await page.getByTestId('caller-average-0').fill('18');
+    await page.getByTestId('caller-tempo').selectOption('500');
+    await page.getByTestId('caller-start').click();
+    await expect(page.getByTestId('caller-play')).toBeVisible();
+
+    for (const [n, v] of long.entries()) {
+      if (n === 100) {
+        // 100 ビジットで確認に戻る。そこで中断して再読み込みしても、再開すると同じ確認から続く
+        await expect(page.getByTestId('caller-long-leg')).toBeVisible({ timeout: 15_000 });
+        await page.getByTestId('caller-long-pause').click();
+        await expect(page.getByTestId('caller-paused')).toBeVisible();
+        await page.reload();
+        await expect(page.getByTestId('caller-saved')).toContainText('回答済み 100 ビジット');
+        await page.getByTestId('caller-resume-saved').click();
+        await page.getByTestId('caller-resume').click();
+        await expect(page.getByTestId('caller-long-leg')).toBeVisible();
+        await page.getByTestId('caller-long-continue').click();
+      }
+      await expect(input(page)).toBeEnabled({ timeout: 15_000 });
+      await expect(page.getByTestId(`caller-left-${v.player}`)).toHaveText(String(v.start));
+      await answerRight(page, v);
+      await expect(page.getByTestId('caller-correct-result')).toHaveText(
+        v.result === 'bust' ? 'BUST' : v.result === 'checkout' ? 'GAME SHOT' : `${v.scored} 点 → 残り ${v.remainingAfter}`,
+      );
+    }
+
+    await expect(page.getByTestId('caller-result')).toContainText(`Player ${long.at(-1)!.player + 1} の勝ち`);
+    await expect(page.getByTestId('caller-result-saving')).toHaveCount(0);
+    await expect(page.getByTestId('caller-result-visits')).toHaveText(String(long.length));
+    await expect(page.getByTestId('caller-result-visit-table').locator('tbody tr')).toHaveCount(long.length);
+    const busts = [0, 1].map((p) => String(long.filter((v) => v.player === p && v.result === 'bust').length));
+    expect(await playerRow(page, 'BUST')).toEqual(busts);
   });
 
   test('別オリジンのページに iframe で埋め込んでも、保存と再読み込み後の再開ができ、親の履歴を増やさない', async ({ page, baseURL }) => {

@@ -159,6 +159,24 @@ export const CALLER_STORE_CONTRACT_CASES: readonly ContractCase[] = [
     },
   },
   {
+    name: 'Phase 4 監査 1/3 Major 2: 別のタブで先に終えた試合への古い終了（revision が違う）は conflict で、登録済みの履歴を成功扱いにしない',
+    run: async (store) => {
+      const a = game('a');
+      await store.saveSnapshot(a, -1);
+      // タブ A: 1 ビジット確定してから中止（revision 0 → 1 → 2）
+      const first = confirmNext(a);
+      await store.commitVisit(first.session, first.record, 0);
+      eq((await store.finishSession(abort(first.session, 10), 1)).ok, true, 'finish in tab A');
+      // タブ B: revision 0 の古い状態のまま中止を確定する
+      eq(await store.finishSession(abort(a, 11), 0), { ok: false, reason: 'conflict' }, 'stale finish in tab B');
+      const detail = await store.loadHistory('a');
+      if (detail.kind !== 'ok') throw new Error(`loadHistory: ${detail.kind}`);
+      eq(detail.visits.length, 1, 'history keeps tab A');
+      // 同じ終了の再試行（同じ revision・同じ状態）は従来どおり成功
+      eq(await store.finishSession(abort(first.session, 10), 1), { ok: true, revision: 2 }, 'retry same finish');
+    },
+  },
+  {
     name: '破棄は sessionId と revision が一致するときだけ成功し、古い revision では消さない',
     run: async (store) => {
       const a = game('a');
@@ -203,6 +221,22 @@ export const CALLER_STORE_CONTRACT_CASES: readonly ContractCase[] = [
       eq([list[0], list[list.length - 1]], [`h${CALLER_HISTORY_LIMIT}`, 'h001'], 'oldest removed');
       eq((await store.loadHistory('h000')).kind, 'none', 'pruned detail');
       eq(await activeOf(store), { sessionId: 'live', revision: 0, status: 'active', visits: 0 }, 'active kept');
+    },
+  },
+  {
+    name: 'Phase 4 監査 1/3 Major 3: 端末の時計が戻っても、いま終えた試合は整理で消えず、終えた順に並ぶ',
+    run: async (store) => {
+      for (let i = 0; i < CALLER_HISTORY_LIMIT; i += 1) await finished(store, `h${String(i).padStart(3, '0')}`, 1000 + i);
+      // 時計を最古の履歴より前へ戻して 2 試合を終える
+      await finished(store, 'late1', 5);
+      await finished(store, 'late2', 6);
+      const list = await ids(store);
+      eq(list.length, CALLER_HISTORY_LIMIT, 'count');
+      eq(list.slice(0, 3), ['late2', 'late1', `h${String(CALLER_HISTORY_LIMIT - 1).padStart(3, '0')}`], 'newest by finish order');
+      eq([(await store.loadHistory('h000')).kind, (await store.loadHistory('h001')).kind], ['none', 'none'], 'oldest pruned');
+      const late1 = await store.loadHistory('late1');
+      if (late1.kind !== 'ok') throw new Error(`loadHistory late1: ${late1.kind}`);
+      eq(late1.session.updatedAt, 5, 'shown time unchanged');
     },
   },
   {

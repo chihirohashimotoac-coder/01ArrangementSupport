@@ -155,7 +155,9 @@ describe('CALLER の再開（restore）', () => {
     expect(b.getState().finished).toBe(true);
     expect(store.active).toBeNull();
     expect([...store.history.keys()]).toEqual(['s1']);
-    expect(await finish(store.history.get('s1')!.session, 0)).toEqual({ ok: true, revision: 1 });
+    // 同じ終了の再試行（登録した revision の 1 つ前から）は成功として何もしない（Phase 4 監査 1/3 Major 2 で、違う revision は conflict）
+    const done = store.history.get('s1')!.session;
+    expect(await finish(done, done.revision - 1)).toEqual({ ok: true, revision: done.revision });
     expect(store.history.size).toBe(1);
   });
 

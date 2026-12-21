@@ -326,18 +326,24 @@ export class IndexedDbCallerStore implements CallerStore {
         const sessions = tx.objectStore(SESSIONS);
         const active = await this.active(tx);
         const existing = isCallerSessionId(session.sessionId) ? ((await req(sessions.get(session.sessionId))) as SessionRow | undefined) : undefined;
-        // 登録済みなら再試行は成功として何もしない（何も書かない。その後に始まった別の試合の進行中には触れない）。
-        if (existing?.state === 'finished' && !(active.kind === 'id' && active.id === session.sessionId)) return expectedRevision + 1;
+        // 登録済みなら、同じ終了（同じ revision から同じ状態で終えた）の再試行だけを成功として何もしない
+        // （何も書かない。その後に始まった別の試合の進行中には触れない）。別のタブが先に終えた古い終了は conflict。
+        if (existing?.state === 'finished' && !(active.kind === 'id' && active.id === session.sessionId)) {
+          if (revisionOf(existing) === expectedRevision + 1 && isObj(existing.session) && existing.session.status === session.status) return expectedRevision + 1;
+          throw new Conflict();
+        }
         await this.check(tx, session.sessionId, expectedRevision);
         const revision = expectedRevision + 1;
         const final: CallerSession = { ...session, revision };
         const visits = (await req(tx.objectStore(VISITS).index('sessionId').getAll(session.sessionId))) as CallerVisitRecord[];
         visits.sort((a, b) => a.sequence - b.sequence);
+        // 索引の finishedAt は完了順の鍵: 端末の時計が戻っても、登録済みの履歴より後にする（表示の日時は要約の finishedAt のまま）
+        const last = (await req(sessions.index('finishedAt').openCursor(IDBKeyRange.upperBound(Number.MAX_SAFE_INTEGER), 'prev')))?.key;
         const row: SessionRow = {
           sessionId: session.sessionId,
           state: 'finished',
           session: final,
-          finishedAt: final.updatedAt,
+          finishedAt: typeof last === 'number' ? Math.max(final.updatedAt, last + 1) : final.updatedAt,
           summary: summarizeForHistory(final, visits),
         };
         await req(sessions.put(row));

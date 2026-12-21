@@ -9,6 +9,7 @@ import { MemoryCallerStore } from '../storage/callerMemoryStore';
 import { CONTRACT_SETTINGS as SETTINGS_FOR_TEST } from '../storage/callerStoreContractCases';
 import { CALLER_UNSAVED_KEY_PREFIX } from '../storage/callerUnsavedMarker';
 import { CallerPage } from './CallerPage';
+import { callerSessionFlags } from './callerSession';
 
 const settle = () =>
   act(async () => {
@@ -140,10 +141,9 @@ describe('CallerPage（再開・履歴）', () => {
 
   it('監査 2/3 Major 2: 終了の保存が済むまでは、更新の確認で未保存として伝える', async () => {
     const store = new MemoryCallerStore();
-    const active = vi.fn();
-    const unsaved = vi.fn();
     const controller = new CallerController(store);
-    render(<CallerPage controller={controller} onSessionActiveChange={active} onSessionUnsavedChange={unsaved} />);
+    const flags = () => callerSessionFlags(controller.getState());
+    render(<CallerPage controller={controller} />);
     await settle();
     fireEvent.click(screen.getByTestId('caller-start'));
     await settle();
@@ -156,20 +156,17 @@ describe('CallerPage（再開・履歴）', () => {
     fireEvent.click(screen.getByTestId('caller-abort'));
     fireEvent.click(screen.getByTestId('caller-abort-dialog-confirm'));
     await settle();
-    expect(active).toHaveBeenLastCalledWith(true);
-    expect(unsaved).toHaveBeenLastCalledWith(true);
+    expect(flags()).toEqual({ active: true, unsaved: true });
     release();
     await settle();
-    expect(active).toHaveBeenLastCalledWith(false);
-    expect(unsaved).toHaveBeenLastCalledWith(false);
+    expect(flags()).toEqual({ active: false, unsaved: false });
   });
 
   it('監査 3/3 Major 2: 終了の保存に失敗して保存せずに終えた結果は、更新の確認で未保存として伝え、失われることを画面で示す', async () => {
     const store = new MemoryCallerStore();
-    const active = vi.fn();
-    const unsaved = vi.fn();
     const controller = new CallerController(store);
-    render(<CallerPage controller={controller} onSessionActiveChange={active} onSessionUnsavedChange={unsaved} />);
+    const flags = () => callerSessionFlags(controller.getState());
+    render(<CallerPage controller={controller} />);
     await settle();
     fireEvent.click(screen.getByTestId('caller-start'));
     await settle();
@@ -181,8 +178,7 @@ describe('CallerPage（再開・履歴）', () => {
     await settle();
     expect(screen.getByTestId('caller-result')).toBeInTheDocument();
     expect(store.history.size).toBe(0);
-    expect(active).toHaveBeenLastCalledWith(true);
-    expect(unsaved).toHaveBeenLastCalledWith(true);
+    expect(flags()).toEqual({ active: true, unsaved: true });
     expect(screen.getByTestId('caller-result-unsaved')).toHaveTextContent('最後に保存できた時点');
   });
 

@@ -25,7 +25,11 @@ import { summarizeForHistory, type CallerHistorySummary } from '../engine/caller
 interface Finished {
   readonly session: CallerSession;
   readonly summary: CallerHistorySummary;
+  /** 完了順（端末の時計が戻っても前の履歴より後になる。整理と一覧の並びに使う。無ければ summary.finishedAt）。 */
+  readonly order?: number;
 }
+
+const orderOf = (f: Finished): number => f.order ?? f.summary.finishedAt;
 
 export class MemoryCallerStore implements CallerStore {
   active: CallerSession | null = null;
@@ -97,20 +101,29 @@ export class MemoryCallerStore implements CallerStore {
   }
 
   async finishSession(session: CallerSession, expectedRevision: number): Promise<SaveResult> {
-    // 登録済みなら再試行は成功として何もしない（その後に始まった別の試合の進行中には触れない）。
-    if (this.history.has(session.sessionId) && this.active?.sessionId !== session.sessionId) {
-      return { ok: true, revision: expectedRevision + 1 };
+    // 登録済みなら、同じ終了（同じ revision から同じ状態で終えた）の再試行だけを成功として何もしない
+    // （その後に始まった別の試合の進行中には触れない）。別のタブが先に終えた古い終了は conflict。
+    const done = this.history.get(session.sessionId);
+    if (done !== undefined && this.active?.sessionId !== session.sessionId) {
+      return done.session.revision === expectedRevision + 1 && done.session.status === session.status
+        ? { ok: true, revision: expectedRevision + 1 }
+        : { ok: false, reason: 'conflict' };
     }
     const bad = this.check(session.sessionId, expectedRevision);
     if (bad) return bad;
     const revision = expectedRevision + 1;
     const finished = structuredClone({ ...session, revision });
-    this.history.set(session.sessionId, { session: finished, summary: summarizeForHistory(finished, this.visitsOf(session.sessionId)) });
+    const last = Math.max(-Infinity, ...[...this.history.values()].map(orderOf));
+    this.history.set(session.sessionId, {
+      session: finished,
+      summary: summarizeForHistory(finished, this.visitsOf(session.sessionId)),
+      order: Math.max(finished.updatedAt, last + 1),
+    });
     this.active = null;
-    // 完了順（finishedAt、同じなら sessionId）で、履歴として読める記録の古いものから保持件数まで整理する（読めない記録は数えず消さない）
+    // 完了順（order、同じなら sessionId）で、履歴として読める記録の古いものから保持件数まで整理する（読めない記録は数えず消さない）
     const order = [...this.history.entries()]
       .filter(([sid, f]) => restoreHistory(f.session, this.visitsOf(sid), sid).ok)
-      .sort(([a, x], [b, y]) => x.summary.finishedAt - y.summary.finishedAt || (a < b ? -1 : 1));
+      .sort(([a, x], [b, y]) => orderOf(x) - orderOf(y) || (a < b ? -1 : 1));
     for (const [sid] of order.slice(0, Math.max(0, order.length - CALLER_HISTORY_LIMIT))) {
       this.history.delete(sid);
       this.dropVisits(sid);
@@ -142,7 +155,7 @@ export class MemoryCallerStore implements CallerStore {
     const failure = this.takeFailure();
     if (failure) return { kind: 'error', reason: failure.reason };
     const entries: CallerHistoryEntry[] = [...this.history.entries()]
-      .sort(([a, x], [b, y]) => y.summary.finishedAt - x.summary.finishedAt || (a < b ? 1 : -1))
+      .sort(([a, x], [b, y]) => orderOf(y) - orderOf(x) || (a < b ? 1 : -1))
       .map(([sessionId, f]) => ({ sessionId, summary: structuredClone(f.summary) }));
     return { kind: 'ok', entries };
   }

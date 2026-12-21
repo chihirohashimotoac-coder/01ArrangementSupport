@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { HomePage, type HomeDestination } from './pages/HomePage';
 import { GlossaryPage } from './pages/GlossaryPage';
 import { PracticePage } from './pages/PracticePage';
 import { TrainingPage } from './pages/TrainingPage';
 import { SimulationPage } from './pages/SimulationPage';
 import { CallerPage } from './pages/CallerPage';
+import { callerController, callerSessionFlags } from './pages/callerSession';
 import { SettingsPage } from './pages/SettingsPage';
 import { VersionHistoryPage } from './pages/VersionHistoryPage';
 import { ReferencesPage } from './pages/ReferencesPage';
@@ -67,8 +68,14 @@ export default function App() {
   const [practiceInitial, setPracticeInitial] = useState<number | null>(null);
   /** TRAINING / SIMULATION が進行中か（更新バナーで確認を出すため）。 */
   const [sessionActive, setSessionActive] = useState(false);
-  /** 進行中の内容に、保存を確認できていない部分がある（CALLER の保存の失敗・保存せずに続ける・保存の途中）。 */
-  const [sessionUnsaved, setSessionUnsaved] = useState(false);
+  /**
+   * CALLER の進行は画面を移っても残る（アプリで 1 つの進行役）ので、更新の確認はいまの画面にかかわらずその保存状態に従う。
+   * 'unsaved' は保存を確認できていない部分がある（保存の失敗・保存せずに続ける・保存の途中・終了の保存前）。
+   */
+  const caller = useSyncExternalStore(callerController.subscribe, () => {
+    const flags = callerSessionFlags(callerController.getState());
+    return flags.unsaved ? 'unsaved' : flags.active ? 'active' : 'none';
+  });
   const [menuOpen, setMenuOpen] = useState(false);
   /** パンくずの末尾に添える、画面の中の状況（「残り 103」「3 / 10 問目」など）。 */
   const [context, setContext] = useState<string | null>(null);
@@ -217,7 +224,7 @@ export default function App() {
   return (
     <div className="app" data-theme={preferences.theme}>
       {/* 更新が待機しているときだけ出る。どの画面でも、いちばん上。 */}
-      <UpdateBanner sessionActive={sessionActive} sessionUnsaved={sessionUnsaved} />
+      <UpdateBanner sessionActive={sessionActive || caller !== 'none'} sessionUnsaved={caller === 'unsaved'} />
 
       {/*
         ヘッダー = アプリ名 / モードの切り替え / メニュー。
@@ -303,7 +310,7 @@ export default function App() {
             <SimulationPage onContextChange={setContext} onSessionActiveChange={setSessionActive} />
           )}
           {tab === 'caller' && (
-            <CallerPage onContextChange={setContext} onSessionActiveChange={setSessionActive} onSessionUnsavedChange={setSessionUnsaved} />
+            <CallerPage onContextChange={setContext} />
           )}
           {tab === 'settings' && <SettingsPage theme={preferences.theme} onThemeChange={setTheme} />}
           {tab === 'history' && <VersionHistoryPage onBack={backToHome} />}

@@ -45,6 +45,50 @@ describe('CallerPage', () => {
     expect(screen.queryByTestId('caller-suspended')).toBeNull();
   });
 
+  it('Phase 4 監査 1/3 Minor 1: 最後の GAME SHOT の確定表示（0.6 秒）の間も、結果の保存中を表示する', async () => {
+    vi.useFakeTimers();
+    const store = new MemoryCallerStore();
+    let release: () => void = () => {};
+    const finish = store.finishSession.bind(store);
+    store.finishSession = async (...args) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      return finish(...args);
+    };
+    const controller = new CallerController(store);
+    render(<CallerPage controller={controller} />);
+    await settle(); // 保存先の進行中の確認を待つ
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    // 進行役を直接動かして最後まで正しく答える（最後のビジットの確定表示は解かない）
+    await act(async () => {
+      for (let guard = 0; guard < 2000 && controller.getState().session!.status !== 'complete'; guard += 1) {
+        const s = controller.getState().session!;
+        if (s.status === 'leg-break') controller.nextLeg();
+        else if (s.status === 'long-leg-check') controller.continueLongLeg();
+        if (controller.getState().session!.pending === null) controller.next();
+        await vi.advanceTimersByTimeAsync(0);
+        const id = controller.getState().session!.pending!.visitId;
+        while (controller.getState().session!.pending!.stage === 'revealing') controller.reveal(id, controller.getState().session!.pending!.revealed);
+        const v = controller.getState().session!.pending!.visit;
+        if (v.result === 'bust') controller.submit(id, 'score', { kind: 'bust' });
+        else if (v.result === 'checkout') controller.submit(id, 'score', { kind: 'game-shot' });
+        else {
+          controller.submit(id, 'score', { kind: 'text', text: String(v.scored) });
+          controller.submit(id, 'remaining', { kind: 'text', text: String(v.remainingAfter) });
+        }
+        await controller.confirm(id);
+        if (controller.getState().session!.status !== 'complete') controller.release(id);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+    });
+    expect(controller.getState().hold).not.toBeNull();
+    expect(screen.queryByTestId('caller-result')).toBeNull();
+    expect(screen.getByTestId('caller-result-saving')).toHaveTextContent('結果を保存しています');
+    release();
+    await settle();
+    expect(screen.queryByTestId('caller-result-saving')).toBeNull();
+  });
+
   it('開発時の StrictMode（Effect の再実行）でも、開始しただけでは中断しない', async () => {
     vi.useFakeTimers();
     const controller = new CallerController(new MemoryCallerStore());
