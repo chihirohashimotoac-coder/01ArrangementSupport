@@ -204,10 +204,15 @@ export function pause(session: CallerSession): CallerSession {
   return { ...session, status: 'paused' };
 }
 
-/** 明示的な再開（中断した段階のまま）。 */
+/**
+ * 明示的な再開（中断した段階のまま）。長い Leg の確認の前後で中断しても確認を飛ばさないよう、
+ * 次のビジットの前で Leg のビジット数が 100 の倍数なら確認に戻す（保存された状態だけから決まる）。
+ */
 export function resume(session: CallerSession): CallerSession {
   assertState(session.status === 'paused', 'resume');
-  return { ...session, status: 'active' };
+  const legVisits = session.match.players.reduce((n, p) => n + p.legVisits, 0);
+  const ask = session.pending === null && session.match.status === 'in-leg' && legVisits > 0 && legVisits % LONG_LEG_VISITS === 0;
+  return { ...session, status: ask ? 'long-leg-check' : 'active' };
 }
 
 /** 中止（GS・完走としては数えない）。 */

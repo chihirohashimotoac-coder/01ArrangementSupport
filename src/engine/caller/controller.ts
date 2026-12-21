@@ -59,6 +59,8 @@ export interface ControllerState {
   readonly displayError: string | null;
   /** 確定したビジットの結果を見せている（その visitId。release まで次のビジットを始めない）。 */
   readonly hold: string | null;
+  /** 失敗したのは破棄の保存（「保存せずに続ける」は選べず、再試行か「やめる」で元の状態に戻す）。 */
+  readonly failedDiscard: boolean;
 }
 
 const INITIAL: ControllerState = {
@@ -72,16 +74,24 @@ const INITIAL: ControllerState = {
   finished: false,
   displayError: null,
   hold: null,
+  failedDiscard: false,
 };
 
 type Write = (expectedRevision: number) => Promise<SaveResult>;
+/** 失敗した保存（cancel があるのは破棄。やめたときに元の状態へ戻す）。 */
+interface Failed {
+  readonly write: Write;
+  readonly onOk: () => void;
+  readonly cancel?: () => void;
+}
 
 export class CallerController {
   private state: ControllerState = INITIAL;
   private readonly listeners = new Set<() => void>();
   private savedRevision = -1;
   private chain: Promise<unknown> = Promise.resolve();
-  private failed: { write: Write; onOk: () => void } | null = null;
+  /** 失敗した保存と、失敗中に積まれた保存（順番どおり。再試行ではこの順でやり直す）。 */
+  private failed: Failed[] = [];
   private seq = 0;
   private checkpointAt = 0;
   /** 直前に受け付けた回答（visitId・段階・内容）。同じものの連続送信を無視する。 */
@@ -112,13 +122,18 @@ export class CallerController {
   }
 
   /** 保存を列に積む。成功（または保存なしで続行中）なら onOk を呼ぶ。 */
-  private persist(write: Write, onOk: () => void = () => {}): Promise<boolean> {
+  private persist(write: Write, onOk: () => void = () => {}, cancel?: () => void): Promise<boolean> {
     const run = async (): Promise<boolean> => {
       if (this.state.unsaved) {
         onOk();
         return true;
       }
-      if (this.state.failure !== null) return false;
+      if (this.state.failure !== null) {
+        // 失敗中に積まれた保存は捨てずに残す（再試行で順にやり直す。中止の終了保存などを取りこぼさない）。
+        this.failed.push({ write, onOk, cancel });
+        if (cancel !== undefined) this.set({ failedDiscard: true });
+        return false;
+      }
       let result: SaveResult;
       try {
         result = await write(this.savedRevision);
@@ -130,8 +145,8 @@ export class CallerController {
         onOk();
         return true;
       }
-      this.failed = { write, onOk };
-      this.set({ failure: result.reason, busy: false });
+      this.failed = [{ write, onOk, cancel }];
+      this.set({ failure: result.reason, busy: false, failedDiscard: cancel !== undefined });
       return false;
     };
     const promise = this.chain.then(run);
@@ -155,16 +170,17 @@ export class CallerController {
     if (this.state.busy) return Promise.resolve(false);
     if (this.session !== null && !this.isOver()) throw new Error('進行中の試合があります');
     this.savedRevision = -1;
-    this.failed = null;
+    this.failed = [];
     this.checkpointAt = 0;
     this.set({ ...INITIAL, session: createSession(settings, seed, sessionId, this.now()), busy: true });
     return this.snapshot(() => this.set({ busy: false }));
   }
 
-  /** 進行中の試合を破棄する（確認は画面側で取る）。 */
+  /** 進行中の試合を破棄する（確認は画面側で取る。保存の途中は受け付けない）。 */
   discard(): Promise<boolean> {
     const s = this.session;
     if (s === null) return Promise.resolve(true);
+    if (this.state.busy || this.state.failure !== null) return Promise.resolve(false);
     if (this.state.unsaved || this.isOver()) {
       this.dropStale(s.sessionId);
       this.set({ ...INITIAL });
@@ -174,6 +190,7 @@ export class CallerController {
     return this.persist(
       (rev) => this.store.discardActive(s.sessionId, rev),
       () => this.set({ ...INITIAL }),
+      () => {}, // やめたら中断中の試合のまま（保存先も revision もそのまま）
     );
   }
 
@@ -272,12 +289,14 @@ export class CallerController {
       return Promise.resolve(false);
     }
     const { session: confirmed, record } = confirmVisit(s, this.now());
+    // 確定までに中断された（保存の失敗中・再試行の前を含む）なら、確定後も中断のまま書いて見せる（背景で次へ進めない）。
+    const pausable = confirmed.status === 'active' || confirmed.status === 'long-leg-check';
+    const settled = () => (this.session?.status === 'paused' && pausable ? pause(confirmed) : confirmed);
     this.set({ busy: true });
     return this.persist(
-      (rev) => this.store.commitVisit(confirmed, record, rev),
+      (rev) => this.store.commitVisit(settled(), record, rev),
       () => {
-        // 保存中に中断された（タブの非表示など）なら、確定後も中断のまま（背景で次のビジットを始めない）。
-        const next = this.session?.status === 'paused' && confirmed.status === 'active' ? pause(confirmed) : confirmed;
+        const next = settled();
         this.set({
           session: next,
           records: [...this.state.records, record],
@@ -337,30 +356,49 @@ export class CallerController {
   abort(): Promise<boolean> {
     const s = this.ready();
     if (s === null || this.isOver()) return Promise.resolve(false);
-    this.set({ session: abort(s, this.now()) });
+    // 着弾を表示できずに止めた試合も、中止を受け付けたら結果へ進める。
+    this.set({ session: abort(s, this.now()), displayError: null });
     return this.finish();
   }
 
-  /** 失敗した保存をやり直す。 */
+  /** 失敗した保存（と失敗中に積まれた保存）を順にやり直す。 */
   retry(): Promise<boolean> {
-    const failed = this.failed;
-    if (failed === null || this.state.failure === null) return Promise.resolve(false);
-    this.failed = null;
-    // 再試行の完了まで進行を止める（確定をもう一度積んで同じビジットを二重に確定しないように）。
-    this.set({ failure: null, busy: true });
-    return this.persist(failed.write, () => {
-      this.set({ busy: false });
-      failed.onOk();
+    const queue = this.failed;
+    if (queue.length === 0 || this.state.failure === null) return Promise.resolve(false);
+    this.failed = [];
+    // やり直しが全部終わるまで進行を止める（確定をもう一度積んで同じビジットを二重に確定しないように）。
+    this.set({ failure: null, busy: true, failedDiscard: false });
+    let last: Promise<boolean> = Promise.resolve(true);
+    queue.forEach((f, i) => {
+      const onOk =
+        i === queue.length - 1
+          ? () => {
+              this.set({ busy: false });
+              f.onOk();
+            }
+          : f.onOk;
+      last = this.persist(f.write, onOk, f.cancel);
     });
+    return last;
   }
 
-  /** 保存せずに続ける（conflict では選べない。以後は保存しない）。 */
+  /** 保存せずに続ける（conflict と破棄の失敗では選べない。以後は保存しない）。 */
   continueUnsaved(): void {
-    const failed = this.failed;
-    if (failed === null || this.state.failure === null || this.state.failure === 'conflict') return;
-    this.failed = null;
+    const queue = this.failed;
+    if (queue.length === 0 || this.state.failure === null || this.state.failure === 'conflict' || this.state.failedDiscard) return;
+    this.failed = [];
     this.set({ failure: null, unsaved: true, busy: false });
-    failed.onOk();
+    for (const f of queue) f.onOk();
+  }
+
+  /** 破棄の保存の失敗から「やめる」（破棄しない。破棄を試みる前の状態に戻す。ほかの保存の失敗は残す）。 */
+  cancel(): void {
+    if (!this.state.failedDiscard || this.state.failure === null) return;
+    const discards = this.failed.filter((f) => f.cancel !== undefined);
+    this.failed = this.failed.filter((f) => f.cancel === undefined);
+    if (this.failed.length === 0) this.set({ failure: null, busy: false, failedDiscard: false });
+    else this.set({ failedDiscard: false });
+    for (const f of discards) f.cancel!();
   }
 
   /**
@@ -371,7 +409,8 @@ export class CallerController {
   abandon(): Promise<boolean> {
     const s = this.session;
     const owned = s !== null && this.state.failure !== 'conflict' && this.savedRevision >= 0;
-    this.failed = null;
+    const previous = { failed: this.failed, failure: this.state.failure };
+    this.failed = [];
     if (!owned) {
       this.set({ ...INITIAL });
       return Promise.resolve(true);
@@ -380,6 +419,11 @@ export class CallerController {
     return this.persist(
       (rev) => this.store.discardActive(s.sessionId, rev),
       () => this.set({ ...INITIAL }),
+      () => {
+        // やめたら元の保存の失敗（再試行・保存せずに続ける・中止）に戻す。
+        this.failed = previous.failed;
+        this.set({ failure: previous.failure });
+      },
     );
   }
 

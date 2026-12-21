@@ -100,6 +100,7 @@ export function CallerPage({ onContextChange, onSessionActiveChange, controller 
       <>
         <CallerSettingsView
           suspended={active}
+          busy={state.busy}
           onResume={() => setShowSettings(false)}
           onStart={(settings) => {
             pendingStart.current = settings;
@@ -201,10 +202,13 @@ function AbilityField({
 
 function CallerSettingsView({
   suspended,
+  busy,
   onResume,
   onStart,
 }: {
   readonly suspended: boolean;
+  /** 破棄などの保存の途中（開始・再開を受け付けない）。 */
+  readonly busy: boolean;
   readonly onResume: () => void;
   readonly onStart: (settings: CallerSettings) => void;
 }) {
@@ -221,6 +225,7 @@ function CallerSettingsView({
 
   const start = (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const result = buildSettings(prefs);
     if ('issues' in result) {
       setIssues(result.issues);
@@ -242,7 +247,7 @@ function CallerSettingsView({
       {suspended && (
         <div className="caller__suspended" data-testid="caller-suspended">
           <p>中断中の練習があります。</p>
-          <button type="button" className="caller__primary" data-testid="caller-resume-from-settings" onClick={onResume}>
+          <button type="button" className="caller__primary" disabled={busy} data-testid="caller-resume-from-settings" onClick={onResume}>
             続きから再開
           </button>
         </div>
@@ -355,7 +360,7 @@ function CallerSettingsView({
         501・ダブルアウト・ブル 25 / 50。2人対戦の先攻は開始時に抽選し、以降の Leg は交代します。進行中の練習はこの画面を閉じる・再読み込みすると失われます。
       </p>
 
-      <button type="submit" className="caller__primary caller__start" data-testid="caller-start">
+      <button type="submit" className="caller__primary caller__start" disabled={busy} data-testid="caller-start">
         {suspended ? '新しく始める' : '開始'}
       </button>
     </form>
@@ -434,7 +439,10 @@ function CallerPlayView({
     };
   }, [answering, visitId, flushClock]);
   // 非表示になる・画面を離れるときは、直前までの回答時間を精算してから中断する（明示的に再開するまで時間も開示も止める）。
+  // 非表示のまま開いた（破棄の保存を待つ間にタブを隠した等）ときも、開いた時点で中断する。
+  const mounted = useRef(false);
   useEffect(() => {
+    mounted.current = true;
     const suspend = () => {
       flushClock();
       controller.pause();
@@ -442,10 +450,16 @@ function CallerPlayView({
     const onVisibility = () => {
       if (document.hidden) suspend();
     };
+    if (document.hidden) suspend();
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
-      suspend();
+      mounted.current = false;
+      flushClock();
+      // 開発時の StrictMode の再実行（すぐに同じ画面が戻る）では中断せず、本当に離れたときだけ中断する。
+      queueMicrotask(() => {
+        if (!mounted.current) controller.pause();
+      });
     };
   }, [controller, flushClock]);
 
@@ -622,7 +636,7 @@ function CallerPlayView({
           <p className="caller__overlay-title">中断中</p>
           <p>時間と投擲を止めています。</p>
           <div className="caller__overlay-actions">
-            <button type="button" className="caller__primary" autoFocus data-testid="caller-resume" onClick={() => controller.resume()}>
+            <button type="button" className="caller__primary" autoFocus disabled={state.busy} data-testid="caller-resume" onClick={() => controller.resume()}>
               再開
             </button>
             <button type="button" data-testid="caller-to-settings" onClick={onSettings}>
@@ -688,18 +702,27 @@ function CallerPlayView({
               <p data-testid="caller-failure-reason">{FAILURE_JA[state.failure!]}</p>
               <div className="caller__overlay-actions">
                 {state.failure !== 'conflict' && (
+                  <button type="button" className="caller__primary" autoFocus data-testid="caller-retry" onClick={() => void controller.retry()}>
+                    再試行
+                  </button>
+                )}
+                {state.failure !== 'conflict' && state.failedDiscard ? (
+                  // 破棄の失敗: 保存せずに進めると保存先に古い試合が残るので、やめて元に戻すかを選ぶ。
+                  <button type="button" data-testid="caller-cancel-discard" onClick={() => controller.cancel()}>
+                    やめる
+                  </button>
+                ) : (
                   <>
-                    <button type="button" className="caller__primary" autoFocus data-testid="caller-retry" onClick={() => void controller.retry()}>
-                      再試行
-                    </button>
-                    <button type="button" data-testid="caller-continue-unsaved" onClick={() => controller.continueUnsaved()}>
-                      保存せずに続ける
+                    {state.failure !== 'conflict' && (
+                      <button type="button" data-testid="caller-continue-unsaved" onClick={() => controller.continueUnsaved()}>
+                        保存せずに続ける
+                      </button>
+                    )}
+                    <button type="button" autoFocus={state.failure === 'conflict'} data-testid="caller-abandon" onClick={() => void controller.abandon()}>
+                      {state.failure === 'conflict' ? '終了して設定へ' : '中止'}
                     </button>
                   </>
                 )}
-                <button type="button" autoFocus={state.failure === 'conflict'} data-testid="caller-abandon" onClick={() => void controller.abandon()}>
-                  {state.failure === 'conflict' ? '終了して設定へ' : '中止'}
-                </button>
               </div>
             </>
           )}

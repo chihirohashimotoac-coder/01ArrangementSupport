@@ -61,6 +61,12 @@ export function loadCallerPreferences(): CallerPreferences {
   return sanitizeCallerPreferences(readJson<unknown>(CALLER_SETTINGS_KEY, null));
 }
 
+/** 前後の空白を除いて保存する（開始時の検証と同じ扱い。読込時の長さ制限で受理した値が消えないように）。 */
 export function saveCallerPreferences(preferences: CallerPreferences): boolean {
-  return writeJson(CALLER_SETTINGS_KEY, preferences);
+  const trim = (c: CallerAbilityChoice): CallerAbilityChoice => ({ ...c, first9: c.first9.trim(), average: c.average.trim() });
+  return writeJson(CALLER_SETTINGS_KEY, {
+    ...preferences,
+    abilities: [trim(preferences.abilities[0]), trim(preferences.abilities[1])],
+    timeLimitCustom: preferences.timeLimitCustom.trim(),
+  });
 }

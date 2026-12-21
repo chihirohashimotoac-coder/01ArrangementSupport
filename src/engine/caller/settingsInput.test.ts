@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { CALLER_PRESETS } from './ability';
 import { DEFAULT_CALLER_PREFERENCES, buildSettings, parseAbility, type CallerPreferences } from './settingsInput';
-import { sanitizeCallerPreferences } from '../../storage/callerSettings';
+import { loadCallerPreferences, sanitizeCallerPreferences, saveCallerPreferences } from '../../storage/callerSettings';
 
 const custom = (first9: string, average: string) => ({ presetId: null, first9, average });
 const prefs = (over: Partial<CallerPreferences>): CallerPreferences => ({ ...DEFAULT_CALLER_PREFERENCES, ...over });
@@ -63,5 +63,15 @@ describe('CALLER の設定入力', () => {
     expect(s.timeLimitChoice).toBe('10');
     expect(s.abilities[0]).toEqual(custom('70.5', '61'));
     expect(sanitizeCallerPreferences('garbage')).toEqual(DEFAULT_CALLER_PREFERENCES);
+  });
+
+  it('開始できた直接入力（前後に空白を含む）は、空白を除いて保存し、次回も同じ値で読める', () => {
+    const p = prefs({ abilities: [custom(`${' '.repeat(13)}70`, '60 '), DEFAULT_CALLER_PREFERENCES.abilities[1]], timeLimitOn: true, timeLimitChoice: 'custom', timeLimitCustom: ' 45 ' });
+    expect('settings' in buildSettings(p)).toBe(true);
+    saveCallerPreferences(p);
+    const loaded = loadCallerPreferences();
+    expect(loaded.abilities[0]).toEqual(custom('70', '60'));
+    expect(loaded.timeLimitCustom).toBe('45');
+    expect('settings' in buildSettings(loaded)).toBe(true);
   });
 });

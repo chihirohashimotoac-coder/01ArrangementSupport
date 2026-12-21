@@ -386,6 +386,122 @@ describe('CALLER の進行役', () => {
     expect(store.active!.pending!.overLimit).toBe(true);
   });
 
+  it('破棄の保存に失敗したら「保存せずに続ける」は選べず、やめると中断中の試合と revision がそのまま残る', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.pause();
+    await flush();
+    const revision = store.active!.revision;
+    store.fail = 'quota';
+    expect(await c.discard()).toBe(false);
+    expect(c.getState().failedDiscard).toBe(true);
+    c.continueUnsaved();
+    expect(c.getState().unsaved).toBe(false);
+    expect(c.getState().failure).toBe('quota');
+    c.cancel();
+    expect(c.getState().failure).toBeNull();
+    expect(c.getState().session!.status).toBe('paused');
+    expect(store.active!.revision).toBe(revision);
+    expect(await c.discard()).toBe(true); // あとから破棄でき、同じタブで新しく始められる
+    expect(await c.start(SETTINGS, 8, 's2')).toBe(true);
+  });
+
+  it('中止での破棄に失敗して「やめる」と、元の保存の失敗の選択肢に戻る', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    store.fail = 'quota';
+    c.next();
+    await flush();
+    store.fail = 'denied';
+    expect(await c.abandon()).toBe(false);
+    expect(c.getState().failedDiscard).toBe(true);
+    c.cancel();
+    expect(c.getState().failure).toBe('quota');
+    expect(c.getState().failedDiscard).toBe(false);
+    expect(await c.retry()).toBe(true); // 元の snapshot の保存をやり直せる
+    expect(c.getState().revealReady).toBe(true);
+  });
+
+  it('破棄の保存の途中は二度目の破棄を受け付けない', async () => {
+    const store = new MemoryCallerStore();
+    let calls = 0;
+    let gate: (() => void) | null = null;
+    const discard = store.discardActive.bind(store);
+    store.discardActive = async (...args) => {
+      calls += 1;
+      await new Promise<void>((resolve) => (gate = resolve));
+      return discard(...args);
+    };
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.pause();
+    const first = c.discard();
+    expect(await c.discard()).toBe(false);
+    await flush();
+    gate!();
+    expect(await first).toBe(true);
+    expect(calls).toBe(1);
+    expect(await c.start(SETTINGS, 8, 's2')).toBe(true);
+    expect(store.active!.sessionId).toBe('s2');
+  });
+
+  it('確定の保存に失敗した後に中断してから再試行すると、保存先にも中断として書く', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.next();
+    await revealAll(c);
+    const id = c.getState().session!.pending!.visitId;
+    for (const [stage, input] of rightAnswers(c)) c.submit(id, stage, input);
+    await flush();
+    store.fail = 'quota';
+    expect(await c.confirm(id)).toBe(false);
+    c.pause(); // 失敗の表示中にタブを隠した
+    await flush();
+    expect(await c.retry()).toBe(true);
+    await flush();
+    expect(c.getState().session!.status).toBe('paused');
+    expect(store.active!.status).toBe('paused');
+    expect(store.active!.completedVisits).toBe(1);
+    expect(store.visits.size).toBe(1);
+  });
+
+  it('保存の失敗中に積まれた保存（中止の終了保存）も、再試行で順にやり直す', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    store.fail = 'quota';
+    c.pause(); // この snapshot が失敗する
+    const finishing = c.abort(); // 失敗が分かる前に中止した（終了保存は失敗の後ろに積まれる）
+    expect(await finishing).toBe(false);
+    expect(c.getState().failure).toBe('quota');
+    expect(await c.retry()).toBe(true);
+    expect(c.getState().finished).toBe(true);
+    expect(c.getState().busy).toBe(false);
+    expect(store.active).toBeNull();
+    expect(store.history.get('s1')!.status).toBe('aborted');
+    expect(c.close()).toBe(true);
+    expect(await c.start(SETTINGS, 8, 's2')).toBe(true);
+  });
+
+  it('保存の失敗中に積まれた保存は、「保存せずに続ける」でも順に画面へ反映する', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    store.fail = 'quota';
+    c.pause();
+    void c.abort();
+    await flush();
+    c.continueUnsaved();
+    expect(c.getState().finished).toBe(true);
+    expect(c.getState().busy).toBe(false);
+    expect(c.close()).toBe(true);
+    await flush();
+    expect(store.active).toBeNull(); // 保存なしで手放した古い snapshot は消しておく
+  });
+
   it('保存先が例外を投げても保存済みとは扱わない', async () => {
     const throwing: CallerStore = {
       ...new MemoryCallerStore(),

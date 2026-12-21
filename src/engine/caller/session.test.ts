@@ -240,6 +240,15 @@ describe('CALLER 状態機械: 決定性と試合の進行（R04・R05 の状態
     expect(abort(checked, 1).status).toBe('aborted');
   });
 
+  it('長い Leg の確認の前後で中断・再開しても、次のビジットの前なら確認に戻る（飛ばさない）', () => {
+    let s = createSession(settings(), 3, 'sid', 0);
+    s = { ...s, match: { ...s.match, players: s.match.players.map((p) => ({ ...p, legVisits: 100 })) } };
+    expect(resume(pause({ ...s, status: 'long-leg-check' })).status).toBe('long-leg-check');
+    expect(resume(pause(s)).status).toBe('long-leg-check');
+    const midVisit = beginVisit({ ...s, match: { ...s.match, players: s.match.players.map((p) => ({ ...p, legVisits: 99 })) } });
+    expect(resume(pause(midVisit)).status).toBe('active');
+  });
+
   it('2 人戦は両者の合計で Leg 100 ビジット目に確認する（選手別の 50 回では見逃さない）', () => {
     const INTRO = CALLER_PRESETS.find((p) => p.id === 'intro')!;
     const intro = { first9: INTRO.first9, average: INTRO.average };
