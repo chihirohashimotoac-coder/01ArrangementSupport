@@ -82,32 +82,20 @@ export function CallerPage({ onContextChange, onSessionActiveChange, controller 
   useEffect(() => onContextChange?.(contextLabel), [contextLabel, onContextChange]);
   useEffect(() => () => onContextChange?.(null), [onContextChange]);
 
-  // 画面を離れる・非表示になったら中断する（明示的に再開するまで時間も開示も止める）。
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) controller.pause();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      controller.pause();
-    };
-  }, [controller]);
-
   const startWith = useCallback(
     async (settings: CallerSettings) => {
       // 破棄の保存に失敗したら、進行中のまま失敗の表示に任せる（開始しない）。
       if (session !== null && !over) {
         if (!(await controller.discard())) return;
-      }
-      else controller.close();
+      } else if (session !== null && !controller.close()) return; // 終了の保存の途中
       setShowSettings(false);
       await controller.start(settings, randomUint32(), newSessionId());
     },
     [controller, session, over],
   );
 
-  if (session === null || showSettings) {
+  // 保存の失敗（設定画面からの破棄の失敗を含む）は練習画面の失敗表示で選ばせる。
+  if (session === null || (showSettings && state.failure === null)) {
     return (
       <>
         <CallerSettingsView
@@ -394,12 +382,15 @@ function CallerPlayView({
   const halted = state.failure !== null || state.displayError !== null;
   const running = session.status === 'active' && !halted;
   const answering = running && !state.busy && (stage === 'score' || stage === 'remaining');
+  const hold = state.hold;
+  /** hold 中に見せる、確定したビジットの明細。 */
+  const held = hold !== null ? state.records[state.records.length - 1] : undefined;
   const [confirmAbort, setConfirmAbort] = useState(false);
 
   // 次のビジット（全投を確定し、保存を確認してから開示）。
   useEffect(() => {
-    if (running && !state.busy && pending === null && session.match.status === 'in-leg') controller.next();
-  }, [controller, running, state.busy, pending, session.match.status]);
+    if (running && !state.busy && hold === null && pending === null && session.match.status === 'in-leg') controller.next();
+  }, [controller, running, state.busy, hold, pending, session.match.status]);
 
   // 1 投ずつ開示する。
   const tempo = session.settings.tempo;
@@ -407,17 +398,22 @@ function CallerPlayView({
     tempo.kind === 'fixed' ? tempo.ms : pending !== null ? session.match.players[pending.visit.player].persona.tempoMs : 1200;
   const revealed = pending?.revealed ?? 0;
   useEffect(() => {
-    if (!running || stage !== 'revealing' || !state.revealReady || visitId === null) return;
-    const timer = window.setTimeout(() => controller.reveal(visitId), tempoMs);
+    // 保存の再試行中（busy）は待ち、終わったら改めて数え直す（再試行中に発火して開示が止まらないように）。
+    if (!running || state.busy || stage !== 'revealing' || !state.revealReady || visitId === null) return;
+    const timer = window.setTimeout(() => controller.reveal(visitId, revealed), tempoMs);
     return () => window.clearTimeout(timer);
-  }, [controller, running, stage, state.revealReady, visitId, revealed, tempoMs]);
+  }, [controller, running, state.busy, stage, state.revealReady, visitId, revealed, tempoMs]);
 
-  // 正解の確定表示（0.6 秒）の後に確定する。
+  // 正解したら確定を保存し、成功後に結果と更新済みスコアを 0.6 秒見せてから次へ進む。
   useEffect(() => {
-    if (!running || state.busy || stage !== 'confirming' || visitId === null) return;
-    const timer = window.setTimeout(() => void controller.confirm(visitId), CONFIRM_MS);
-    return () => window.clearTimeout(timer);
+    if (running && !state.busy && stage === 'confirming' && visitId !== null) void controller.confirm(visitId);
   }, [controller, running, state.busy, stage, visitId]);
+  const holding = hold !== null && !halted && session.status !== 'paused';
+  useEffect(() => {
+    if (!holding || hold === null) return;
+    const timer = window.setTimeout(() => controller.release(hold), CONFIRM_MS);
+    return () => window.clearTimeout(timer);
+  }, [controller, holding, hold]);
 
   // 回答時間（単調時刻の差分を積算。回答中だけ）。
   const lastTick = useRef<number | null>(null);
@@ -437,14 +433,21 @@ function CallerPlayView({
       lastTick.current = null;
     };
   }, [answering, visitId, flushClock]);
-  // 非表示になる直前の時間を取りこぼさない（中断そのものは CallerPage が行う）。
+  // 非表示になる・画面を離れるときは、直前までの回答時間を精算してから中断する（明示的に再開するまで時間も開示も止める）。
   useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) flushClock();
+    const suspend = () => {
+      flushClock();
+      controller.pause();
     };
-    document.addEventListener('visibilitychange', onVisibility, { capture: true });
-    return () => document.removeEventListener('visibilitychange', onVisibility, { capture: true });
-  }, [flushClock]);
+    const onVisibility = () => {
+      if (document.hidden) suspend();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      suspend();
+    };
+  }, [controller, flushClock]);
 
   useEffect(() => {
     if (state.feedback !== null) announce(state.feedback.kind === 'wrong' ? '不正解、もう一度' : '入力を確認してください');
@@ -463,36 +466,40 @@ function CallerPlayView({
     controller.pause();
   };
 
+  // 開示済みの投（hold 中は確定したビジットの全投）。revealedDarts は pending と開示数だけで決まる。
+  const shown = useMemo(
+    () => (held !== undefined ? held.display.map((display) => ({ display })) : revealedDarts(session)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visitId, revealed, held],
+  );
+  const shownId = held?.visitId ?? visitId;
   const markers = useMemo<BoardMarker[]>(
     () =>
-      revealedDarts(session).flatMap(({ display }, i) =>
-        display.kind === 'board' ? [{ id: `${visitId}-${i}`, x: display.x, y: display.y, kind: 'caller' as const }] : [],
+      shown.flatMap(({ display }, i) =>
+        display.kind === 'board' ? [{ id: `${shownId}-${i}`, x: display.x, y: display.y, kind: 'caller' as const }] : [],
       ),
-    // revealedDarts は pending と開示数だけで決まる
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [visitId, revealed],
+    [shown, shownId],
   );
   const slots = useMemo(() => {
-    const shown = revealedDarts(session);
     return [0, 1, 2].map((i) => {
       const d = shown[i];
       if (d === undefined) return { text: '—', label: `${i + 1}投目: 未表示` };
       if (d.display.kind === 'slot') return { text: d.display.label, label: `${i + 1}投目: ${d.display.label}` };
       return { text: '●', label: `${i + 1}投目: 盤面` };
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visitId, revealed]);
+  }, [shown]);
 
-  const current = pending?.visit.player ?? session.match.turn;
+  const current = pending?.visit.player ?? held?.visit.player ?? session.match.turn;
   const limit = session.settings.timeLimitSeconds;
-  const elapsed = pending?.elapsedMs ?? 0;
+  const timing = pending ?? held;
+  const elapsed = timing?.elapsedMs ?? 0;
   const clock =
     limit === null
       ? `${Math.floor(elapsed / 1000)} 秒`
-      : pending?.overLimit
-        ? '時間超過'
+      : timing?.overLimit
+        ? '残り 0 秒・時間超過'
         : `残り ${Math.max(0, Math.ceil((limit * 1000 - elapsed) / 1000))} 秒`;
-  const showClock = stage === 'score' || stage === 'remaining' || stage === 'confirming';
+  const showClock = stage === 'score' || stage === 'remaining' || stage === 'confirming' || held !== undefined;
 
   return (
     <section className="caller caller--play" data-testid="caller-play" aria-label="CALLER の練習">
@@ -557,18 +564,23 @@ function CallerPlayView({
       <div className="caller__answer" data-testid="caller-answer">
         <div className="caller__answer-head">
           <p className="caller__start-left" data-testid="caller-start-left">
-            {playerName(players, current)} ・ 開始 LEFT {session.called.remaining[current]}
+            {playerName(players, current)} ・ 開始 LEFT {held?.visit.start ?? session.called.remaining[current]}
           </p>
           {showClock && (
-            <p className="caller__clock" data-testid="caller-clock" data-over={pending?.overLimit ? 'true' : undefined}>
+            <p className="caller__clock" data-testid="caller-clock" data-over={timing?.overLimit ? 'true' : undefined}>
               {clock}
             </p>
           )}
         </div>
 
-        {stage === 'confirming' ? (
+        {stage === 'confirming' || held !== undefined ? (
           <p className="caller__correct" data-testid="caller-correct">
             正解
+            {held !== undefined && (
+              <span className="caller__correct-result" data-testid="caller-correct-result">
+                {held.visit.result === 'bust' ? 'BUST' : held.visit.result === 'checkout' ? 'GAME SHOT' : `${held.visit.scored} 点 → 残り ${held.visit.remainingAfter}`}
+              </span>
+            )}
           </p>
         ) : (
           <AnswerForm
@@ -620,7 +632,7 @@ function CallerPlayView({
         </div>
       )}
 
-      {session.status === 'long-leg-check' && !halted && (
+      {session.status === 'long-leg-check' && !halted && hold === null && (
         <div className="caller__overlay" data-testid="caller-long-leg" role="dialog" aria-modal="false" aria-label="長い Leg の確認">
           <p className="caller__overlay-title">この Leg は 100 ビジットに達しました</p>
           <p>自動では終わりません。続けるか、中断・中止を選んでください。</p>
@@ -638,7 +650,7 @@ function CallerPlayView({
         </div>
       )}
 
-      {session.status === 'leg-break' && !halted && (
+      {session.status === 'leg-break' && !halted && hold === null && (
         <div className="caller__overlay" data-testid="caller-leg-break" role="dialog" aria-modal="false" aria-label="Leg の結果">
           <p className="caller__overlay-title">
             Leg {session.called.leg}：{playerName(players, session.match.legWinner ?? 0)} の勝ち
@@ -654,7 +666,7 @@ function CallerPlayView({
         </div>
       )}
 
-      {(session.status === 'complete' || session.status === 'aborted') && !halted && (
+      {(session.status === 'complete' || session.status === 'aborted') && !halted && hold === null && (
         <CallerResult controller={controller} onSettings={() => controller.close()} onRestart={onRestart} />
       )}
 
@@ -685,7 +697,7 @@ function CallerPlayView({
                     </button>
                   </>
                 )}
-                <button type="button" autoFocus={state.failure === 'conflict'} data-testid="caller-abandon" onClick={() => controller.abandon()}>
+                <button type="button" autoFocus={state.failure === 'conflict'} data-testid="caller-abandon" onClick={() => void controller.abandon()}>
                   {state.failure === 'conflict' ? '終了して設定へ' : '中止'}
                 </button>
               </div>
@@ -790,7 +802,7 @@ function CallerResult({
   readonly onSettings: () => void;
   readonly onRestart: (settings: CallerSettings) => void;
 }) {
-  const { session, records } = controller.getState();
+  const { session, records, busy } = useSyncExternalStore(controller.subscribe, controller.getState);
   const s = session!;
   const players = s.settings.players;
   const wrong = records.reduce((n, r) => n + r.wrong.length, 0);
@@ -816,11 +828,16 @@ function CallerResult({
           <dd data-testid="caller-result-wrong">{wrong}</dd>
         </div>
       </dl>
+      {busy && (
+        <p role="status" data-testid="caller-result-saving">
+          結果を保存しています…
+        </p>
+      )}
       <div className="caller__overlay-actions">
-        <button type="button" className="caller__primary" autoFocus data-testid="caller-restart" onClick={() => onRestart(s.settings)}>
+        <button type="button" className="caller__primary" autoFocus disabled={busy} data-testid="caller-restart" onClick={() => onRestart(s.settings)}>
           同じ設定で新しく始める
         </button>
-        <button type="button" data-testid="caller-result-settings" onClick={onSettings}>
+        <button type="button" disabled={busy} data-testid="caller-result-settings" onClick={onSettings}>
           設定に戻る
         </button>
       </div>

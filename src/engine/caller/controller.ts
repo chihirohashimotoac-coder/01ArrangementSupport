@@ -5,7 +5,9 @@
  *   「再試行 / 保存せずに続ける / 中止」を選ばせる（conflict は続行させない）。
  * - 開示はそのビジットを含む snapshot の保存成功を確認してから（revealReady）。
  * - 確定（commitVisit）と終了（finishSession）は保存の成功を待ってから画面へ反映する。
- * - 回答・開示・確定は visitId と段階を照合し、古いイベントや連打を無視する。
+ * - 回答・開示・確定は visitId と段階（開示は投の番号）を照合し、古いイベントや連打を無視する。
+ *   同じ回答の連続送信（多重タップ）は 1 回として扱う。
+ * - 確定の保存に成功したら、結果と更新済みスコアを hold として 0.6 秒見せてから次へ進む（release）。
  */
 import type {
   CallerSession,
@@ -55,6 +57,8 @@ export interface ControllerState {
   readonly finished: boolean;
   /** 着弾の表示位置を安全に割り当てられなかった（描画を止めて中断する。正本は引き直さない）。 */
   readonly displayError: string | null;
+  /** 確定したビジットの結果を見せている（その visitId。release まで次のビジットを始めない）。 */
+  readonly hold: string | null;
 }
 
 const INITIAL: ControllerState = {
@@ -67,6 +71,7 @@ const INITIAL: ControllerState = {
   feedback: null,
   finished: false,
   displayError: null,
+  hold: null,
 };
 
 type Write = (expectedRevision: number) => Promise<SaveResult>;
@@ -79,6 +84,8 @@ export class CallerController {
   private failed: { write: Write; onOk: () => void } | null = null;
   private seq = 0;
   private checkpointAt = 0;
+  /** 直前に受け付けた回答（visitId・段階・内容）。同じものの連続送信を無視する。 */
+  private lastAttempt: string | null = null;
 
   private readonly store: CallerStore;
   private readonly now: () => number;
@@ -144,6 +151,8 @@ export class CallerController {
 
   /** 新しい試合を始める（進行中があれば先に discard すること）。 */
   start(settings: CallerSettings, seed: number, sessionId: string): Promise<boolean> {
+    // 終了の保存の途中は始めない（古い試合の保存が新しい試合の revision を上書きしないように）。
+    if (this.state.busy) return Promise.resolve(false);
     if (this.session !== null && !this.isOver()) throw new Error('進行中の試合があります');
     this.savedRevision = -1;
     this.failed = null;
@@ -176,7 +185,16 @@ export class CallerController {
   /** 次のビジットの全投と表示位置を確定し、保存できたら開示を許す。 */
   next(): void {
     const s = this.ready();
-    if (s === null || s.status !== 'active' || s.pending !== null || s.match.status !== 'in-leg' || this.state.displayError !== null) return;
+    if (
+      s === null ||
+      s.status !== 'active' ||
+      s.pending !== null ||
+      s.match.status !== 'in-leg' ||
+      this.state.displayError !== null ||
+      this.state.hold !== null
+    ) {
+      return;
+    }
     let started: CallerSession;
     try {
       started = beginVisit(s);
@@ -193,10 +211,21 @@ export class CallerController {
     });
   }
 
-  reveal(visitId: string): void {
+  /** index 投目（0 始まり）を開示する。同じ投の開示イベントが重なっても 1 投しか進めない。 */
+  reveal(visitId: string, index: number): void {
     const s = this.ready();
     const p = s?.pending;
-    if (s === null || s.status !== 'active' || !this.state.revealReady || p == null || p.visitId !== visitId || p.stage !== 'revealing') return;
+    if (
+      s === null ||
+      s.status !== 'active' ||
+      !this.state.revealReady ||
+      p == null ||
+      p.visitId !== visitId ||
+      p.stage !== 'revealing' ||
+      p.revealed !== index
+    ) {
+      return;
+    }
     this.set({ session: revealNext(s) });
     void this.snapshot();
   }
@@ -205,6 +234,9 @@ export class CallerController {
     const s = this.ready();
     const p = s?.pending;
     if (s === null || s.status !== 'active' || p == null || p.visitId !== visitId || p.stage !== stage) return;
+    const attempt = `${visitId}|${stage}|${input.kind === 'text' ? `text:${input.text.trim()}` : input.kind}`;
+    if (attempt === this.lastAttempt) return;
+    this.lastAttempt = attempt;
     const value = input.kind === 'text' ? parseNumberAnswer(input.text, stage) : input;
     if (value.kind === 'input-error') {
       this.set({ session: recordInputError(s), feedback: { kind: 'input-error', seq: ++this.seq } });
@@ -218,7 +250,7 @@ export class CallerController {
     void this.snapshot();
   }
 
-  /** 回答時間を進める（1 秒ごとにチェックポイントを保存）。 */
+  /** 回答時間を進める（1 秒ごと、および超過が確定した瞬間にチェックポイントを保存）。 */
   tick(deltaMs: number): void {
     const s = this.ready();
     if (s === null) return;
@@ -226,13 +258,13 @@ export class CallerController {
     if (advanced === s) return;
     this.set({ session: advanced });
     const elapsed = advanced.pending!.elapsedMs;
-    if (elapsed - this.checkpointAt >= CHECKPOINT_MS) {
+    if (elapsed - this.checkpointAt >= CHECKPOINT_MS || advanced.pending!.overLimit !== s.pending!.overLimit) {
       this.checkpointAt = elapsed;
       void this.snapshot();
     }
   }
 
-  /** 確定表示の後、明細の追加と snapshot の更新を保存してからスコアボードを進める。 */
+  /** 正解の後、明細の追加と snapshot の更新を保存してからスコアボードを進め、結果を hold で見せる。 */
   confirm(visitId: string): Promise<boolean> {
     const s = this.ready();
     const p = s?.pending;
@@ -246,10 +278,22 @@ export class CallerController {
       () => {
         // 保存中に中断された（タブの非表示など）なら、確定後も中断のまま（背景で次のビジットを始めない）。
         const next = this.session?.status === 'paused' && confirmed.status === 'active' ? pause(confirmed) : confirmed;
-        this.set({ session: next, records: [...this.state.records, record], busy: false, revealReady: false, feedback: null });
+        this.set({
+          session: next,
+          records: [...this.state.records, record],
+          busy: false,
+          revealReady: false,
+          feedback: null,
+          hold: record.visitId,
+        });
         if (confirmed.status === 'complete') void this.finish();
       },
     );
+  }
+
+  /** 確定結果の表示（0.6 秒）を終えて次へ進めるようにする。 */
+  release(visitId: string): void {
+    if (this.state.hold === visitId) this.set({ hold: null });
   }
 
   private finish(): Promise<boolean> {
@@ -302,8 +346,12 @@ export class CallerController {
     const failed = this.failed;
     if (failed === null || this.state.failure === null) return Promise.resolve(false);
     this.failed = null;
-    this.set({ failure: null });
-    return this.persist(failed.write, failed.onOk);
+    // 再試行の完了まで進行を止める（確定をもう一度積んで同じビジットを二重に確定しないように）。
+    this.set({ failure: null, busy: true });
+    return this.persist(failed.write, () => {
+      this.set({ busy: false });
+      failed.onOk();
+    });
   }
 
   /** 保存せずに続ける（conflict では選べない。以後は保存しない）。 */
@@ -315,17 +363,32 @@ export class CallerController {
     failed.onOk();
   }
 
-  /** 保存の失敗から抜ける（この試合を手放して設定へ戻る。保存先は書き換えない）。 */
-  abandon(): void {
+  /**
+   * 保存の失敗から抜ける（この試合を手放して設定へ戻る）。
+   * 自分が保存した進行中の試合（revision が自分の最後の保存と一致）は破棄してから戻る（残すと次の開始が conflict になる）。
+   * 破棄に失敗したら失敗の表示に戻す。conflict（他のタブが更新した）では保存先に触れない。
+   */
+  abandon(): Promise<boolean> {
+    const s = this.session;
+    const owned = s !== null && this.state.failure !== 'conflict' && this.savedRevision >= 0;
     this.failed = null;
-    this.set({ ...INITIAL });
+    if (!owned) {
+      this.set({ ...INITIAL });
+      return Promise.resolve(true);
+    }
+    this.set({ failure: null, busy: true });
+    return this.persist(
+      (rev) => this.store.discardActive(s.sessionId, rev),
+      () => this.set({ ...INITIAL }),
+    );
   }
 
-  /** 結果・中止の画面から設定へ戻る。 */
-  close(): void {
-    if (!this.isOver()) return;
+  /** 結果・中止の画面から設定へ戻る（終了の保存の途中は戻れない）。 */
+  close(): boolean {
+    if (!this.isOver() || this.state.busy) return false;
     this.dropStale(this.session!.sessionId);
     this.set({ ...INITIAL });
+    return true;
   }
 
   /** 保存なしで続けた試合は保存先に古い snapshot が残るので、手放すときに消しておく（失敗しても進行には影響させない）。 */

@@ -231,11 +231,22 @@ describe('CALLER 状態機械: 決定性と試合の進行（R04・R05 の状態
 
   it('100 の倍数のビジットに達したら自動で終わらせず確認する。続ける・中止を選べる（中止は完了扱いしない）', () => {
     let s = revealAll(beginVisit(createSession(settings(), 3, 'sid', 0)));
-    s = { ...s, pending: { ...s.pending!, visit: { ...s.pending!.visit, visitNumber: 100, result: 'normal' } } };
+    const players = s.match.players.map((p) => ({ ...p, legVisits: 100 }));
+    s = { ...s, match: { ...s.match, players }, pending: { ...s.pending!, visit: { ...s.pending!.visit, result: 'normal' } } };
     for (const a of correctAnswers(s.pending!.visit)) s = answer(s, a).session;
     const checked = confirmVisit(s, 0).session;
     expect(checked.status).toBe('long-leg-check');
     expect(continueLongLeg(checked).status).toBe('active');
     expect(abort(checked, 1).status).toBe('aborted');
+  });
+
+  it('2 人戦は両者の合計で Leg 100 ビジット目に確認する（選手別の 50 回では見逃さない）', () => {
+    const INTRO = CALLER_PRESETS.find((p) => p.id === 'intro')!;
+    const intro = { first9: INTRO.first9, average: INTRO.average };
+    let s = createSession(settings({ players: 2, bestOf: 1, abilities: [intro, intro], presetIds: ['intro', 'intro'] }), 5, 'sid', 0);
+    while (s.status === 'active' && s.completedVisits < 100) s = callCorrectly(beginVisit(s));
+    expect(s.completedVisits).toBe(100); // seed 5 の入門同士はこの Leg を 100 ビジットでは終えない
+    expect(s.match.players.map((p) => p.legVisits)).toEqual([50, 50]);
+    expect(s.status).toBe('long-leg-check');
   });
 });

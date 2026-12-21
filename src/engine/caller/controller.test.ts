@@ -35,7 +35,7 @@ function rightAnswers(c: CallerController): Array<[stage: 'score' | 'remaining',
 async function revealAll(c: CallerController) {
   await flush();
   const id = c.getState().session!.pending!.visitId;
-  while (c.getState().session!.pending!.stage === 'revealing') c.reveal(id);
+  while (c.getState().session!.pending!.stage === 'revealing') c.reveal(id, c.getState().session!.pending!.revealed);
 }
 
 /** 1 ビジットを正しく回答して確定まで進める。 */
@@ -45,6 +45,7 @@ async function playOne(c: CallerController) {
   const id = c.getState().session!.pending!.visitId;
   for (const [stage, input] of rightAnswers(c)) c.submit(id, stage, input);
   await c.confirm(id);
+  c.release(id);
 }
 
 describe('CALLER の進行役', () => {
@@ -70,17 +71,18 @@ describe('CALLER の進行役', () => {
     store.fail = 'quota';
     c.next();
     const id = c.getState().session!.pending!.visitId;
-    c.reveal(id); // 保存の確認前の開示は無視
+    c.reveal(id, 0); // 保存の確認前の開示は無視
     expect(c.getState().session!.pending!.revealed).toBe(0);
     await flush();
     expect(c.getState().failure).toBe('quota');
     expect(c.getState().revealReady).toBe(false);
-    c.reveal(id);
+    c.reveal(id, 0);
     expect(c.getState().session!.pending!.revealed).toBe(0);
     expect(await c.retry()).toBe(true);
     expect(c.getState().revealReady).toBe(true);
     expect(store.active!.pending!.visitId).toBe(id);
-    c.reveal(id);
+    c.reveal(id, 0);
+    c.reveal(id, 0); // 同じ投の開示イベントの再送は 1 投しか進めない
     expect(c.getState().session!.pending!.revealed).toBe(1);
   });
 
@@ -103,6 +105,7 @@ describe('CALLER の進行役', () => {
     c.continueUnsaved();
     expect(c.getState().unsaved).toBe(true);
     expect(c.getState().session!.completedVisits).toBe(1);
+    c.release(id);
     await playOne(c);
     await flush();
     expect(store.writes).toBe(writes);
@@ -123,6 +126,7 @@ describe('CALLER の進行役', () => {
     const s = c.getState().session!;
     expect(s.completedVisits).toBe(1);
     expect(s.status).toBe('paused');
+    c.release(id);
     c.next();
     expect(c.getState().session!.pending).toBeNull();
     expect(store.active!.status).toBe('paused');
@@ -139,7 +143,7 @@ describe('CALLER の進行役', () => {
     c.continueUnsaved();
     expect(c.getState().unsaved).toBe(false);
     expect(c.getState().failure).toBe('conflict');
-    c.abandon();
+    await c.abandon();
     expect(c.getState().session).toBeNull();
     expect(store.active!.revision).toBe(5); // 他のタブのデータは消さない
   });
@@ -227,6 +231,7 @@ describe('CALLER の進行役', () => {
         }
         for (const [stage, input] of rightAnswers(c)) c.submit(id, stage, input);
         await c.confirm(id);
+        c.release(id);
       }
       return c.getState().records.map((r) => r.visit.darts.map((d) => `${d.region}@${d.point?.x},${d.point?.y}`).join('|'));
     };
@@ -247,12 +252,138 @@ describe('CALLER の進行役', () => {
     expect(store.active).toBeNull();
     expect(store.history.has('s1')).toBe(true);
 
-    c.close();
+    expect(c.close()).toBe(true);
     await c.start(SETTINGS, 8, 's2');
     await c.abort();
     expect(c.getState().session!.status).toBe('aborted');
     expect(store.history.get('s2')!.status).toBe('aborted');
     expect(store.active).toBeNull();
+  });
+
+  it('同じ回答の連続送信（多重タップ）は 1 回として扱い、別の回答は新しい試行として数える', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.next();
+    await revealAll(c);
+    const id = c.getState().session!.pending!.visitId;
+    const v = c.getState().session!.pending!.visit;
+    const wrong: CallerInput = v.result === 'normal' ? { kind: 'bust' } : { kind: 'text', text: '0' };
+    c.submit(id, 'score', wrong);
+    c.submit(id, 'score', wrong);
+    expect(c.getState().session!.pending!.wrong).toHaveLength(1);
+    c.submit(id, 'score', { kind: 'text', text: '' });
+    c.submit(id, 'score', { kind: 'text', text: ' ' });
+    expect(c.getState().session!.pending!.inputErrors).toBe(1);
+    c.submit(id, 'score', wrong); // 別の試行を挟んだ再送信は新しい試行
+    expect(c.getState().session!.pending!.wrong).toHaveLength(2);
+  });
+
+  it('確定の保存を再試行している間は進行を止め、同じビジットを二重に確定しない', async () => {
+    const store = new MemoryCallerStore();
+    let gate: (() => void) | null = null;
+    const commit = store.commitVisit.bind(store);
+    store.commitVisit = async (...args) => {
+      if (gate === null && store.fail === null) await new Promise<void>((resolve) => (gate = resolve));
+      return commit(...args);
+    };
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.next();
+    await revealAll(c);
+    const id = c.getState().session!.pending!.visitId;
+    for (const [stage, input] of rightAnswers(c)) c.submit(id, stage, input);
+    await flush();
+    store.fail = 'quota';
+    expect(await c.confirm(id)).toBe(false);
+    const retrying = c.retry(); // 保存先の応答を保留させる
+    await flush();
+    expect(c.getState().busy).toBe(true);
+    expect(await c.confirm(id)).toBe(false); // 確定のタイマーが再び動いても受け付けない
+    gate!();
+    expect(await retrying).toBe(true);
+    await flush();
+    expect(store.visits.size).toBe(1);
+    expect(c.getState().records).toHaveLength(1);
+    expect(c.getState().session!.completedVisits).toBe(1);
+  });
+
+  it('確定の保存に成功したら結果を hold で見せ、release まで次のビジットを始めない', async () => {
+    const c = new CallerController(new MemoryCallerStore(), () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.next();
+    await revealAll(c);
+    const id = c.getState().session!.pending!.visitId;
+    const v = c.getState().session!.pending!.visit;
+    for (const [stage, input] of rightAnswers(c)) c.submit(id, stage, input);
+    await c.confirm(id);
+    expect(c.getState().hold).toBe(id);
+    expect(c.getState().session!.called.remaining[0]).toBe(v.remainingAfter); // 更新済みのスコアを見せる
+    c.next();
+    expect(c.getState().session!.pending).toBeNull();
+    c.release('s1:999');
+    expect(c.getState().hold).toBe(id);
+    c.release(id);
+    c.next();
+    expect(c.getState().session!.pending).not.toBeNull();
+  });
+
+  it('終了の保存が終わるまで、結果から新しい試合を始めたり設定へ戻ったりできない', async () => {
+    const store = new MemoryCallerStore();
+    let gate: (() => void) | null = null;
+    const finish = store.finishSession.bind(store);
+    store.finishSession = async (...args) => {
+      await new Promise<void>((resolve) => (gate = resolve));
+      return finish(...args);
+    };
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    const finishing = c.abort();
+    await flush();
+    expect(c.isOver()).toBe(true);
+    expect(c.getState().finished).toBe(false);
+    expect(await c.start(SETTINGS, 8, 's2')).toBe(false);
+    expect(c.close()).toBe(false);
+    expect(c.getState().session!.sessionId).toBe('s1');
+    gate!();
+    expect(await finishing).toBe(true);
+    expect(c.close()).toBe(true);
+    expect(await c.start(SETTINGS, 8, 's2')).toBe(true);
+    expect(store.active!.sessionId).toBe('s2');
+  });
+
+  it('保存の失敗から中止すると自分の進行中を破棄して戻り、同じタブで新しく始められる', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    store.fail = 'quota';
+    c.next();
+    await flush();
+    expect(c.getState().failure).toBe('quota');
+    store.fail = 'quota'; // 破棄も失敗したら失敗の表示に戻る
+    expect(await c.abandon()).toBe(false);
+    expect(c.getState().failure).toBe('quota');
+    expect(c.getState().session!.sessionId).toBe('s1');
+    expect(await c.abandon()).toBe(true);
+    expect(c.getState().session).toBeNull();
+    expect(store.active).toBeNull();
+    expect(await c.start(SETTINGS, 8, 's2')).toBe(true);
+    expect(c.getState().failure).toBeNull();
+  });
+
+  it('超過が確定した瞬間（1 秒の区切りの前でも）に保存する', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start({ ...SETTINGS, timeLimitSeconds: 3 }, 7, 's1');
+    c.next();
+    await revealAll(c);
+    c.tick(3000);
+    await flush();
+    expect(store.active!.pending!.overLimit).toBe(false);
+    c.tick(1);
+    await flush();
+    expect(store.active!.pending!.elapsedMs).toBe(3001);
+    expect(store.active!.pending!.overLimit).toBe(true);
   });
 
   it('保存先が例外を投げても保存済みとは扱わない', async () => {

@@ -21,7 +21,7 @@ import {
 export const ANSWER_RANGE = { score: 180, remaining: START_SCORE } as const;
 /** 正解後に確定表示する時間。 */
 export const CONFIRM_MS = 600;
-/** この倍数のビジットに達したら「続ける／中断／中止」を尋ねる（自動では終わらせない）。 */
+/** Leg のビジット数（2 人戦は両者の合計）がこの倍数に達したら「続ける／中断／中止」を尋ねる（自動では終わらせない）。 */
 export const LONG_LEG_VISITS = 100;
 
 export function createSession(settings: CallerSettings, seed: number, sessionId: string, now: number): CallerSession {
@@ -164,7 +164,7 @@ export function confirmVisit(session: CallerSession, now: number): { session: Ca
       ? 'complete'
       : session.match.status === 'leg-complete'
         ? 'leg-break'
-        : visit.visitNumber % LONG_LEG_VISITS === 0
+        : session.match.players.reduce((n, pl) => n + pl.legVisits, 0) % LONG_LEG_VISITS === 0
           ? 'long-leg-check'
           : 'active';
   return {

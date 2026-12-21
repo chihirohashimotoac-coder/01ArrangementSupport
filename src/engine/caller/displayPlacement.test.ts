@@ -127,7 +127,18 @@ describe('表示位置の割当（R08: 実エンジンのビジット・最悪�
       bad.push(...violationsOf(darts as unknown as CallerDart[], display));
     }
     expect(bad).toEqual([]);
-    expect(fallback).toBeGreaterThanOrEqual(0);
+    expect(fallback).toBeGreaterThan(0); // 固定スロットへの切替も実際に通っている
+  });
+
+  it('近い順の割当で 3 投目を置けない入力（T6 の細い帯の 1 点に 3 投）では、全投を固定スロットへ切り替える', () => {
+    const a = (3 * Math.PI) / 180;
+    const point = { x: 102 * Math.cos(a), y: 102 * Math.sin(a) };
+    const region = regionOf(landingAt(point));
+    expect(region).toBe('T6');
+    const darts = [1, 2, 3].map((index) => ({ index, result: 'board' as const, region, point }));
+    const display = assignDisplay(darts);
+    expect(display).toEqual(fixedSlots('T6').map((p) => ({ kind: 'board', x: p.x, y: p.y })));
+    expect(violationsOf(darts as unknown as CallerDart[], display)).toEqual([]);
   });
 
   it('全 82 区画で 3 投が同じ区画の中心でも置ける。MISS・BOUNCE OUT は盤面に置かない', () => {

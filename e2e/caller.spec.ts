@@ -61,6 +61,24 @@ test.describe('CALLER', () => {
     expect(visits.some((v) => v.result === 'bust')).toBe(true);
     expect(visits.at(-1)!.result).toBe('checkout');
     let wrongGiven = 0;
+    // 開示の途中・確定表示の間も、一度描いたマーカー（同じ id）の座標が変わらないことを DOM の変化ごとに確かめる（R08）。
+    await page.evaluate(() => {
+      const seen = new Map<string, string>();
+      const bad: string[] = [];
+      let partial = 0;
+      new MutationObserver(() => {
+        const markers = [...document.querySelectorAll('[data-marker-kind="caller"]')];
+        if (markers.length > 0 && markers.length < 3) partial += 1;
+        for (const m of markers) {
+          const id = m.getAttribute('data-testid')!;
+          const t = m.getAttribute('transform')!;
+          const prev = seen.get(id);
+          if (prev !== undefined && prev !== t) bad.push(`${id}: ${prev} → ${t}`);
+          seen.set(id, t);
+        }
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['transform'] });
+      (window as unknown as { callerMarkers: () => unknown }).callerMarkers = () => ({ bad, ids: seen.size, partial });
+    });
 
     for (const [n, v] of visits.entries()) {
       // 開示中: 回答欄は無効、表示は開示済みの分だけ、区画名は出ない。
@@ -103,12 +121,19 @@ test.describe('CALLER', () => {
         await input(page).fill(String(v.remainingAfter));
         await page.getByTestId('caller-submit').click();
       }
-      await expect(page.getByTestId('caller-correct')).toBeVisible();
-      if (v.result !== 'checkout') {
-        await expect(page.getByTestId('caller-left-0')).toHaveText(String(v.remainingAfter));
-        await expect(page.getByTestId('caller-last-0')).toHaveText(`直前 ${v.scored}`);
-      }
+      // 確定表示（0.6 秒）の間に、結果と更新済みのスコアを見せる。
+      await expect(page.getByTestId('caller-correct-result')).toHaveText(
+        v.result === 'bust' ? 'BUST' : v.result === 'checkout' ? 'GAME SHOT' : `${v.scored} 点 → 残り ${v.remainingAfter}`,
+      );
+      await expect(page.getByTestId('caller-left-0')).toHaveText(String(v.remainingAfter));
+      await expect(page.getByTestId('caller-last-0')).toHaveText(`直前 ${v.scored}`);
+      await expect(page.locator('[data-marker-kind="caller"]')).toHaveCount(boardDarts);
     }
+
+    const tracked = await page.evaluate(() => (window as unknown as { callerMarkers: () => { bad: string[]; ids: number; partial: number } }).callerMarkers());
+    expect(tracked.bad).toEqual([]);
+    expect(tracked.ids).toBe(visits.reduce((n, v) => n + v.darts.filter((d) => d.result === 'board').length, 0));
+    expect(tracked.partial).toBeGreaterThan(0);
 
     await expect(page.getByTestId('caller-result')).toBeVisible();
     await expect(page.getByTestId('caller-result-visits')).toHaveText(String(visits.length));
@@ -157,12 +182,12 @@ test.describe('CALLER', () => {
     const v = expectedVisits(presetSettings('elite'))[0];
     await expect(input(page)).toBeEnabled({ timeout: 10_000 });
     await expect(page.getByTestId('caller-clock')).toHaveText('残り 1 秒');
-    await expect(page.getByTestId('caller-clock')).toHaveText('時間超過', { timeout: 5_000 });
+    await expect(page.getByTestId('caller-clock')).toHaveText('残り 0 秒・時間超過', { timeout: 5_000 });
     await expect(input(page)).toBeEnabled();
     await input(page).fill(String(v.scored));
     await input(page).press('Enter');
     await expect(page.getByTestId('caller-score-fixed')).toBeVisible();
-    await expect(page.getByTestId('caller-clock')).toHaveText('時間超過');
+    await expect(page.getByTestId('caller-clock')).toHaveText('残り 0 秒・時間超過');
   });
 
   test('非表示になると中断し、明示的に再開するまで時間も開示も止まる', async ({ page }) => {

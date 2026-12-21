@@ -41,11 +41,30 @@
 | 項目 | 結果 |
 | --- | --- |
 | lint / typecheck / build | 合格 |
-| unit test | 62 files / 1,377 tests 合格（`a1a82e6`） |
-| e2e | caller / a11y-audit / simulation の 134 件合格（`a1a82e6` のビルド）。全件は `540d760` で 331 / 332（失敗は既存の `ux-audit.spec.ts:65`。origin/main のビルドでも同じ 785.9px で失敗することを再測定） |
+| unit test | 62 files / 1,377 tests 合格（`a1a82e6`）。監査 1 の修正後は 63 files / 1,387 tests 合格 |
+| e2e | caller / a11y-audit / simulation の 134 件合格（`a1a82e6` のビルド）。全件は `540d760` で 331 / 332（失敗は既存の `ux-audit.spec.ts:65`。origin/main のビルドでも同じ 785.9px で失敗することを再測定）。監査 1 の修正後: caller + a11y-audit 64 件合格、全件 330 / 332（失敗 2 件はどちらも既存の `ux-audit.spec.ts:65` の desktop / mobile） |
 | GitHub CI | `540d760`: lint / typecheck / test / build / e2e 成功 |
-| Ponytail レビュー | 指摘 3 件（確定の保存中の中断が消える・破棄失敗時の例外・枠のフォーカス）をすべて修正。1 件目は再現テストを追加し、修正前に失敗することを確認 |
+| Ponytail レビュー | 指摘 3 件（確定の保存中の中断が消える・破棄失敗時の例外・枠のフォーカス）をすべて修正。1 件目は再現テストを追加し、修正前に失敗することを確認。監査 1 の修正差分のレビューは指摘なし |
 
 ## 4. Codex 独立監査（P2、上限 3 回）
+
+### 監査 1 / 3 — FAIL（対象 `a1a82e6`、差分 `d1449ec..a1a82e6`）
+
+Blocker 0・Major 6・Minor 4。すべて最小修正し、再現テストは修正前のコードで失敗することを確認した。
+
+| 指摘 | 修正 | 再現テスト |
+| --- | --- | --- |
+| Major 1 確定保存の再試行中に同じビジットを二重確定できる | 再試行の完了まで `busy` で進行を止める（開示のタイマーも busy 中は待つ） | `controller.test.ts`「再試行している間は…二重に確定しない」 |
+| Major 2 終了保存の完了前に結果から次の試合を始められる | `start` / `close` は busy 中に拒否。結果の操作は保存中は無効にし「結果を保存しています…」を表示 | `controller.test.ts`「終了の保存が終わるまで…」 |
+| Major 3 保存失敗から中止すると同じタブで新規開始できない | `abandon` は自分が保存した進行中（revision 一致）を `discardActive` してから戻る。破棄に失敗したら失敗の表示に戻す。conflict では保存先に触れない | `controller.test.ts`「保存の失敗から中止すると…」 |
+| Major 4 設定画面での破棄の失敗が表示されない | 保存の失敗中は設定画面ではなく練習画面の失敗表示（再試行 / 保存せずに続ける / 中止）を出し、破棄の成功後にだけ設定へ戻る | `CallerPage.test.tsx`（修正前は失敗表示が見つからない） |
+| Major 5 同じ段階の連打・同じ投の開示イベントの再送 | 開示は投の番号 `reveal(visitId, index)` で 1 回だけ。回答は「visitId・段階・内容」が直前と同じなら無視（多重送信の無効化。別の試行を挟めば新しい試行） | `controller.test.ts`「多重タップ」、開示の再送 |
+| Major 6 画面離脱直前の回答時間・超過確定時の保存 | 中断を練習画面側へ移し、時計を精算してから中断を保存。超過が立った瞬間にもチェックポイントを保存 | `CallerPage.test.tsx`（修正前は 0ms）、`controller.test.ts`「超過が確定した瞬間」 |
+| Minor 1 2 人戦の Leg 100 ビジット | 両者の当該 Leg のビジット数の合計で判定 | `session.test.ts`（seed 5・入門同士で 50 + 50 回目に確認） |
+| Minor 2 0.6 秒の確定表示に結果と更新済みスコアが出ない | 正解したら直ちに確定を保存し、成功後に結果（得点 → 残り / BUST / GAME SHOT）と更新済みスコアを 0.6 秒表示してから次へ（`hold` / `release`） | `controller.test.ts`「hold」、E2E（確定表示中に結果・LEFT・直前得点を確認） |
+| Minor 3 時間超過後に残り 0 秒が出ない | 「残り 0 秒・時間超過」と表示 | E2E（制限 1 秒） |
+| Minor 4 R08 の fallback と開示途中の座標保持の直接検証がない | fallback 回数を `> 0` に。T6 の 1 点に 3 投で固定スロットへ切り替わる決定的なケースを追加。E2E で 1 Leg の間、DOM の変化ごとに同じ id のマーカー座標が変わらないことを確認 | `displayPlacement.test.ts`、E2E |
+
+### 監査 2 / 3
 
 （記入予定）
