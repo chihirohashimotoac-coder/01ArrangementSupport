@@ -48,7 +48,7 @@ async function shown(page: Page) {
 async function stored(page: Page) {
   return page.evaluate(
     () =>
-      new Promise<{ revision: number; status: string; completedVisits: number; pending: boolean } | null>((resolve, reject) => {
+      new Promise<{ revision: number; status: string; completedVisits: number; pending: boolean; draft: string | null; updatedAt: number } | null>((resolve, reject) => {
         const req = indexedDB.open('oas-caller', 1);
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
@@ -60,7 +60,14 @@ async function stored(page: Page) {
             const row = tx.objectStore('sessions').get(meta.result.sessionId);
             row.onsuccess = () => {
               const s = row.result.session;
-              resolve({ revision: s.revision, status: s.status, completedVisits: s.completedVisits, pending: s.pending !== null });
+              resolve({
+                revision: s.revision,
+                status: s.status,
+                completedVisits: s.completedVisits,
+                pending: s.pending !== null,
+                draft: s.pending?.draft?.text ?? null,
+                updatedAt: s.updatedAt,
+              });
             };
           };
           tx.oncomplete = () => db.close();
@@ -79,6 +86,9 @@ test.describe('CALLER 保存と再開（実ブラウザ）', () => {
     const before = await shown(page);
     await expect.poll(async () => (await stored(page))?.completedVisits).toBe(2);
     await expect.poll(async () => (await stored(page))?.pending).toBe(true);
+    // 未送信の入力も、回答中のチェックポイント（1 秒ごと）で保存される
+    await input(page).fill('12');
+    await expect.poll(async () => (await stored(page))?.draft, { timeout: 5000 }).toBe('12');
 
     await context.setOffline(true);
     await page.reload();
@@ -88,6 +98,7 @@ test.describe('CALLER 保存と再開（実ブラウザ）', () => {
     await expect(page.getByTestId('caller-paused')).toBeVisible();
     await page.getByTestId('caller-resume').click();
     expect(await shown(page)).toEqual(before);
+    await expect(input(page)).toHaveValue('12');
     await answerCorrectly(page, visits[2]);
     await expect.poll(async () => (await stored(page))?.completedVisits).toBe(3);
     await context.setOffline(false);

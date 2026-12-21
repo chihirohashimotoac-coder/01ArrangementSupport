@@ -13,7 +13,7 @@ import { Select } from '../components/ui/Select';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { announce } from '../components/liveAnnouncement';
 import { CALLER_PRESETS } from '../engine/caller/ability';
-import type { CallerSettings, LoadResult, TempoSetting, UnreadableReason } from '../engine/caller/contract';
+import { CALLER_DRAFT_MAX, type CallerSettings, type LoadResult, type TempoSetting, type UnreadableReason } from '../engine/caller/contract';
 import { CallerController, type CallerInput } from '../engine/caller/controller';
 import { BEST_OF_OPTIONS, type BestOf } from '../engine/caller/match';
 import { ANSWER_RANGE, CONFIRM_MS, revealedDarts } from '../engine/caller/session';
@@ -28,7 +28,7 @@ import {
   type SettingsIssue,
 } from '../engine/caller/settingsInput';
 import { IndexedDbCallerStore } from '../storage/callerIndexedDbStore';
-import { clearCallerUnsaved, isCallerUnsaved, markCallerUnsaved } from '../storage/callerUnsavedMarker';
+import { isCallerUnsaved, markCallerUnsaved } from '../storage/callerUnsavedMarker';
 import { CallerHistoryView, CallerResultDetails } from './CallerHistory';
 import { FAILURE_JA, playerName } from './callerText';
 import { loadCallerPreferences, saveCallerPreferences } from '../storage/callerSettings';
@@ -82,8 +82,8 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
   const active = session !== null && !over;
   useEffect(() => onSessionActiveChange?.(active), [active, onSessionActiveChange]);
   useEffect(() => () => onSessionActiveChange?.(false), [onSessionActiveChange]);
-  // 保存せずに続けている・保存の失敗中・保存の途中は、再読み込みで最後に保存できた時点まで戻る
-  const unsaved = active && (state.unsaved || state.failure !== null || state.busy);
+  // 保存せずに続けている・保存の失敗中・保存の途中（書込みが終わっていない）は、再読み込みで最後に保存できた時点まで戻る
+  const unsaved = active && (state.unsaved || state.failure !== null || state.busy || state.saving);
   useEffect(() => onSessionUnsavedChange?.(unsaved), [unsaved, onSessionUnsavedChange]);
   useEffect(() => () => onSessionUnsavedChange?.(false), [onSessionUnsavedChange]);
   const [view, setView] = useState<'main' | 'history'>('main');
@@ -99,9 +99,7 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
     if (session !== null) return;
     let live = true;
     void controller.store.loadActive().then((loaded) => {
-      if (!live) return;
-      if (loaded.kind === 'none') clearCallerUnsaved();
-      setSaved(loaded);
+      if (live) setSaved(loaded);
     });
     return () => {
       live = false;
@@ -797,6 +795,8 @@ function CallerPlayView({
             enabled={answering}
             scoreFixed={pending?.scoreFixed ?? null}
             feedbackSeq={state.feedback?.seq ?? 0}
+            initialText={pending?.draft?.stage === stage ? pending.draft.text : ''}
+            onDraft={(text) => visitId !== null && (stage === 'score' || stage === 'remaining') && controller.setDraft(visitId, stage, text)}
             onSubmit={submit}
           />
         )}
@@ -942,21 +942,25 @@ function CallerPlayView({
   );
 }
 
-/** 回答欄（ビジット・段階ごとに作り直して入力を空にする）。 */
+/** 回答欄（ビジット・段階ごとに作り直す。始めの値は保存した未送信の入力、無ければ空）。 */
 function AnswerForm({
   stage,
   enabled,
   scoreFixed,
   feedbackSeq,
+  initialText,
+  onDraft,
   onSubmit,
 }: {
   readonly stage: 'score' | 'remaining';
   readonly enabled: boolean;
   readonly scoreFixed: number | null;
   readonly feedbackSeq: number;
+  readonly initialText: string;
+  readonly onDraft: (text: string) => void;
   readonly onSubmit: (input: CallerInput) => void;
 }) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(initialText);
   const inputRef = useRef<HTMLInputElement | null>(null);
   useEffect(() => {
     if (enabled) inputRef.current?.focus({ preventScroll: true });
@@ -988,10 +992,14 @@ function AnswerForm({
           pattern="[0-9]*"
           enterKeyHint="done"
           autoComplete="off"
+          maxLength={CALLER_DRAFT_MAX}
           value={text}
           disabled={!enabled}
           data-testid="caller-input"
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value);
+            onDraft(event.target.value);
+          }}
         />
       </label>
       <button type="submit" className="caller__primary" disabled={!enabled} data-testid="caller-submit">

@@ -17,13 +17,14 @@
  * - 再試行は、やり直す列が全部終わるまで busy を保つ（途中の保存の完了では解かない）。途中で失敗したら
  *   まだ書いていない保存を残して失敗の表示に戻る。
  */
-import type {
-  CallerSession,
-  CallerSettings,
-  CallerStore,
-  CallerVisitRecord,
-  SaveFailure,
-  SaveResult,
+import {
+  CALLER_DRAFT_MAX,
+  type CallerSession,
+  type CallerSettings,
+  type CallerStore,
+  type CallerVisitRecord,
+  type SaveFailure,
+  type SaveResult,
 } from './contract';
 import {
   abort,
@@ -57,8 +58,10 @@ export interface ControllerState {
   readonly unsaved: boolean;
   /** 今のビジットを開示してよい（このビジットを含む snapshot の保存を確認済み）。 */
   readonly revealReady: boolean;
-  /** 保存の完了を待つ操作（開始・確定・終了・破棄）の途中。 */
+  /** 保存の完了を待つ操作（開始・確定・終了・破棄・明示的な再開）の途中。 */
   readonly busy: boolean;
+  /** 保存先への書込みが 1 件以上終わっていない（中断・誤答・チェックポイントを含む。更新の確認で未確認として伝える）。 */
+  readonly saving: boolean;
   /** 直前の回答が誤答・入力エラーだった（seq は同じ文言の再通知を区別する通し番号）。 */
   readonly feedback: { readonly kind: 'wrong' | 'input-error'; readonly seq: number } | null;
   /** 終了（完了・中止）の保存が済んだ。 */
@@ -78,6 +81,7 @@ const INITIAL: ControllerState = {
   unsaved: false,
   revealReady: false,
   busy: false,
+  saving: false,
   feedback: null,
   finished: false,
   displayError: null,
@@ -107,6 +111,10 @@ export class CallerController {
   private epoch = 0;
   /** 再試行の列をやり直している（全部終わるまで busy を解かない）。 */
   private retrying = false;
+  /** 終了の保存が終わるまで busy を保つ（再試行の列の末尾が先に終わっても解かない）。 */
+  private finishing = false;
+  /** 終わっていない書込みの数（saving の元）。 */
+  private writes = 0;
   /** 再試行の通し番号。列の末尾で busy を解くのは、その再試行の番号が今も最新のときだけ。 */
   private retryRound = 0;
   /** 直前に受け付けた回答（visitId・段階・内容）。同じものの連続送信を無視する。 */
@@ -130,7 +138,7 @@ export class CallerController {
 
   private set(patch: Partial<ControllerState>): void {
     // 再試行の列の途中の保存の完了（開始・確定の onOk）では busy を解かない。
-    this.state = { ...this.state, ...patch, ...(this.retrying ? { busy: true } : {}) };
+    this.state = { ...this.state, ...patch, ...(this.retrying || this.finishing ? { busy: true } : {}) };
     for (const listener of this.listeners) listener();
   }
 
@@ -169,19 +177,27 @@ export class CallerController {
       }
       // 再試行の途中の失敗でも、後ろに積まれた保存は失敗中として列に残る（run が failed へ積む）。
       this.retrying = false;
+      this.finishing = false;
       this.failed = [{ write, onOk, cancel }];
       this.set({ failure: result.reason, busy: false, failedDiscard: cancel !== undefined });
       return false;
     };
-    const promise = this.chain.then(run);
+    this.track(1);
+    const promise = this.chain.then(run).finally(() => this.track(-1));
     this.chain = promise;
     return promise;
+  }
+
+  private track(delta: number): void {
+    this.writes += delta;
+    if ((this.writes > 0) !== this.state.saving) this.set({ saving: this.writes > 0 });
   }
 
   /** 今の状態を snapshot として保存する（書く内容は実行時点の最新。回答時間のチェックポイントも兼ねる）。 */
   private snapshot(onOk?: () => void): Promise<boolean> {
     this.checkpointAt = this.session?.pending?.elapsedMs ?? 0;
-    return this.persist((rev) => this.store.saveSnapshot(this.session!, rev), onOk);
+    // 保存した時刻を残す（再開の画面で「最終保存」として見せる）
+    return this.persist((rev) => this.store.saveSnapshot({ ...this.session!, updatedAt: this.now() }, rev), onOk);
   }
 
   private ready(): CallerSession | null {
@@ -194,7 +210,8 @@ export class CallerController {
     this.epoch += 1;
     this.failed = [];
     this.retrying = false;
-    this.set({ ...INITIAL });
+    this.finishing = false;
+    this.set({ ...INITIAL, saving: this.writes > 0 });
   }
 
   /**
@@ -383,10 +400,14 @@ export class CallerController {
   }
 
   private finish(): Promise<boolean> {
+    this.finishing = true;
     this.set({ busy: true });
     return this.persist(
       (rev) => this.store.finishSession(this.session!, rev),
-      () => this.set({ busy: false, finished: true }),
+      () => {
+        this.finishing = false;
+        this.set({ busy: false, finished: true });
+      },
     );
   }
 
@@ -415,8 +436,18 @@ export class CallerController {
   resume(): void {
     const s = this.ready();
     if (s === null || s.status !== 'paused' || this.state.displayError !== null) return;
-    this.set({ session: resume(s) });
-    void this.snapshot();
+    // 再開の保存（保存先の sessionId・revision の照合）が通るまで、回答・開示・時計を止める（別のタブが先に進めていたら競合で止まる）
+    this.set({ session: resume(s), busy: true });
+    void this.snapshot(() => this.set({ busy: false }));
+  }
+
+  /** 回答欄の未送信の入力（今のビジット・段階のときだけ。保存は次の snapshot に任せる）。 */
+  setDraft(visitId: string, stage: 'score' | 'remaining', text: string): void {
+    const s = this.session;
+    const p = s?.pending;
+    if (s == null || p == null || p.visitId !== visitId || p.stage !== stage || text.length > CALLER_DRAFT_MAX) return;
+    if (p.draft?.stage === stage && p.draft.text === text) return;
+    this.set({ session: { ...s, pending: { ...p, draft: { stage, text } } } });
   }
 
   /** 中止（GS・完走として数えない）。履歴へ中止として登録する。 */
@@ -453,7 +484,8 @@ export class CallerController {
           : f.onOk;
       last = this.persist(f.write, onOk, f.cancel);
     });
-    return last;
+    // 列の途中の確定から終了の保存が積まれたら、それが終わるまでを再試行とする
+    return last.then(async (ok) => ok && (await this.chain) === true);
   }
 
   /** 保存せずに続ける（conflict と破棄の失敗では選べない。以後は保存しない）。 */

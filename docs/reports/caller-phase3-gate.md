@@ -91,3 +91,25 @@ snapshot 1,909 バイト、確定の書込み 中央値 1.6 ms・最大 約 30�
      visitId が `sessionId:連番` なので範囲 1 回で消せるが、visitId の形に依存させることになるため**見送り**。
      全削除の時間は未計測。
 - 判定: 出荷可（1 を修正済み）。
+
+## 5. Codex 独立監査（P3、上限 3 回。gpt-6.2-sol・reasoning effort high・read-only）
+
+範囲（オーナー指定）: IndexedDB 保存アダプタと、controller.ts と統合した後の保存ライフサイクル。
+
+### 監査 1 / 3 — FAIL（対象 `668befd`、差分 `92c51f5..668befd`）
+
+Blocker 1・Major 5・Minor 2。すべて再現テストを先に書き、修正前のコードで失敗することを確かめてから最小修正した。
+
+| 指摘 | 修正 | 再現テスト |
+| --- | --- | --- |
+| Blocker 履歴の全削除・整理が `finishedAt` の索引だけで候補を選び、`finishedAt` が混じった進行中の行を消す | 候補は同じトランザクションの中で `state: 'finished'` かつ進行中の印が指していない行に限る（`finishedIds`）。全削除も meta を読む | 実 Chromium `caller-store.spec.ts`「履歴の削除・全削除は終わった試合だけを消し…」 |
+| Major 1 「保存せずに続ける」の印が 1 件だけで、別のタブが古い revision で上書きすると新しい revision の警告が消える | 印は sessionId と revision の組ごとに残す（直近 20 件）。読込み時の一括消去をやめた | `callerUnsavedMarker.test.ts` |
+| Major 2 読み込んだ試合の明示的な再開が、保存先の照合（保存の成功）を待たずに回答・開示・時計を進める | 再開は snapshot の保存が成功するまで busy（回答・開示・時計を止める）。競合なら失敗表示で止まる | `controller.phase3audit.test.ts`「Major 2」 |
+| Major 3 行のキーと中の試合の sessionId の食い違いを見逃し、再開・破棄が別の id を指す | 読込みで両方を照合し、食い違えば unreadable（保存先の id と revision で削除できる） | 実 Chromium `caller-store.spec.ts`（unreadable の 4 件目） |
+| Major 4 回答欄の未送信の入力が保存・復元されない（仕様 6.2「入力値」） | 入力中の文字列を pending の `draft`（段階つき、最大 16 文字、旧データは空欄）に入れ、次の snapshot で保存。再開時は同じ段階のときだけ入力欄に戻す。検証は形を確かめる | `controller.phase3audit.test.ts`「Major 4」、`CallerPage.resume.test.tsx`、実 Chromium `caller-resume.spec.ts`（再読み込み後に入力欄が戻る） |
+| Major 5 中断・誤答・チェックポイントの書込みが終わっていなくても、更新の確認が「一時保存してある」と案内する | 終わっていない書込みの数から `saving` を出し、更新の確認の「未保存の進行がある」判定に含める | `controller.phase3audit.test.ts`「Major 5」 |
+| Minor 1 最終ビジットの確定の再試行で、列の末尾の snapshot が先に終わると、終了の保存の途中でも busy を解き再試行を完了とする | 終了の保存が終わるまで busy を保つ（`finishing`）。再試行は列の後に積まれた終了の保存まで待って結果を返す | `controller.lifecycle.test.ts`（既存のテストに busy と完了判定を追加） |
+| Minor 2 再開カードの「最終保存」が保存時刻でなく開始・確定の時刻 | snapshot の保存時に `updatedAt` を保存した時刻にする | `controller.phase3audit.test.ts`「Minor 2」 |
+
+挙動の変更に合わせた既存テストの更新: 再開の保存が通るまで時計が進まないことを、`controller.test.ts`（時間のチェックポイント）と
+`controller.lifecycle.test.ts`（再開後のチェックポイントの期限）に明記した（期待値を緩めたのではなく、保存の後に進むことを確かめる形にした）。

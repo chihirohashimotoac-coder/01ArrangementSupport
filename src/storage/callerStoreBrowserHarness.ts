@@ -116,11 +116,30 @@ const harness = {
       seen.push(await store.loadActive());
       await write({ ...row.session, called: { ...(row.session.called as object), remaining: [1] } });
       seen.push(await store.loadActive());
+      // 行のキー（と進行中の印）と、中の試合の sessionId が食い違う（Phase 3 監査 1/3 Major 3）
+      await write({ ...createSession(CONTRACT_SETTINGS, 7, 'x', 0), revision: 0 } as unknown as Record<string, unknown>);
+      seen.push(await store.loadActive());
       const stillThere = (await raw<Row | undefined>(db, 'sessions', 'readonly', (s) => s.get('a'))) !== undefined;
       const create = await store.saveSnapshot(game('b'), -1);
       const wrongRevision = await store.discardUnreadable('a', 5);
       const discarded = await store.discardUnreadable('a', 0);
       return { seen, stillThere, create, wrongRevision, discarded, after: await store.loadActive() };
+    }),
+
+  /** Phase 3 監査 1/3 Blocker: 履歴の削除・全削除は、終わった試合だけを消す（進行中の行に finishedAt が混じっていても消さない）。 */
+  historyDeleteKeepsActive: (db: string) =>
+    withStore(db, async (store) => {
+      const h = game('h');
+      await store.saveSnapshot(h, -1);
+      await store.finishSession(abort(h, 5), 0);
+      await store.saveSnapshot(game('a'), -1);
+      const row = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('a'));
+      await raw(db, 'sessions', 'readwrite', (s) => s.put({ ...row, finishedAt: 1 }));
+      const deleteOne = await store.deleteHistory('a');
+      const cleared = await store.clearHistory();
+      const kept = (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get('a'))) !== undefined;
+      const history = await store.listHistory();
+      return { deleteOne, cleared, kept, history: history.kind === 'ok' ? history.entries.length : history, after: await summaryOf(store) };
     }),
 
   /** A4・A5: 2 つの接続（別のタブと同じ）から同じ revision で書くと、後の方は conflict。同時に書いても 1 つだけ通る。 */

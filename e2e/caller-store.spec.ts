@@ -71,12 +71,23 @@ test.describe('CALLER の保存（実 IndexedDB）', () => {
       { kind: 'unreadable', reason: 'unknown-schema', sessionId: 'a', revision: 0 },
       { kind: 'unreadable', reason: 'model-mismatch', sessionId: 'a', revision: 0 },
       { kind: 'unreadable', reason: 'corrupt', sessionId: 'a', revision: 0 },
+      { kind: 'unreadable', reason: 'corrupt', sessionId: 'a', revision: 0 },
     ]);
     expect(r.stillThere).toBe(true);
     expect(r.create).toEqual({ ok: false, reason: 'conflict' });
     expect(r.wrongRevision).toEqual({ ok: false, reason: 'conflict' });
     expect(r.discarded).toEqual({ ok: true });
     expect(r.after).toEqual({ kind: 'none' });
+  });
+
+  test('履歴の削除・全削除は終わった試合だけを消し、進行中は消さない（行に finishedAt が混じっていても）', async ({ page }) => {
+    await harnessPage(page);
+    const r = await page.evaluate(() => window.callerStoreHarness.historyDeleteKeepsActive('caller-history-delete'));
+    expect(r.deleteOne).toEqual({ ok: false, reason: 'conflict' });
+    expect(r.cleared).toEqual({ ok: true });
+    expect(r.kept).toBe(true);
+    expect(r.history).toBe(0);
+    expect(r.after).toEqual({ kind: 'ok', revision: 0, visits: 0 });
   });
 
   test('2 つの接続から同じ revision で書くと 1 つだけ通り、古い revision の破棄・終了は相手を変えない', async ({ page }) => {

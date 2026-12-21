@@ -8,6 +8,7 @@
  *   画面と集計が読む項目の形だけを確かめる。
  */
 import {
+  CALLER_DRAFT_MAX,
   CALLER_SESSION_SCHEMA_VERSION,
   type AnswerValue,
   type CallerSession,
@@ -166,7 +167,9 @@ function restoreChecked(raw: unknown, rawVisits: readonly unknown[]): RestoreRes
       isInt(p.revealed, 0, n) &&
       (stage === 'revealing' ? (p.revealed as number) < n : ['score', 'remaining', 'confirming'].includes(stage as string) && p.revealed === n) &&
       scoreFixedOk &&
-      isAnswerSide(p, limit);
+      isAnswerSide(p, limit) &&
+      (p.draft === undefined ||
+        (isObj(p.draft) && (p.draft.stage === 'score' || p.draft.stage === 'remaining') && typeof p.draft.text === 'string' && p.draft.text.length <= CALLER_DRAFT_MAX));
     if (!shaped) return { ok: false, reason: 'corrupt' };
   }
   // Leg の結果の後に「次の Leg」を押していれば、次の Leg が始まっている

@@ -62,6 +62,27 @@ describe('CallerPage（再開・履歴）', () => {
     expect(store.active!.revision).toBe(saved.revision + 1);
   });
 
+  it('回答欄の未送信の入力は保存され、再開すると同じ段階の入力欄に戻る（Phase 3 監査 1/3 Major 4）', async () => {
+    const store = new MemoryCallerStore();
+    await open(store);
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    fireEvent.change(screen.getByTestId('caller-input'), { target: { value: '4' } });
+    fireEvent.click(screen.getByTestId('caller-pause'));
+    await settle();
+    cleanup();
+
+    await open(store);
+    fireEvent.click(screen.getByTestId('caller-resume-saved'));
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-resume'));
+    await settle();
+    expect(screen.getByTestId('caller-input')).toHaveValue('4');
+  });
+
   it('「保存せずに続ける」の後に開き直すと、その後の進行が失われていることと再開地点を明示する', async () => {
     const store = new MemoryCallerStore();
     await open(store);

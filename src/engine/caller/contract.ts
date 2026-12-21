@@ -88,7 +88,12 @@ export interface PendingVisit {
   readonly elapsedMs: number;
   /** elapsed > limit になった時点で 1 回だけ true にする。 */
   readonly overLimit: boolean;
+  /** 回答欄に入力中で未送信の文字列（その段階のときだけ再開時に戻す。判定・乱数には使わない。旧データは無し = 空欄）。 */
+  readonly draft?: { readonly stage: 'score' | 'remaining'; readonly text: string };
 }
+
+/** 保存する未送信の入力の長さの上限。 */
+export const CALLER_DRAFT_MAX = 16;
 
 /** 確認済みの表示状態（正しくコールして確定したものだけ）。 */
 export interface CalledScoreboard {

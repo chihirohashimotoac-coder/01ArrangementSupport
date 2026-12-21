@@ -329,7 +329,9 @@ describe('CALLER の保存ライフサイクル', () => {
       expect(c.checkpointDueIn()).toBeNull();
       await flush();
       c.resume();
-      expect(c.checkpointDueIn()).toBe(1000); // 中断の保存が最後のチェックポイント
+      expect(c.checkpointDueIn()).toBeNull(); // 再開の保存（照合）が通るまでは時計を止める
+      await flush();
+      expect(c.checkpointDueIn()).toBe(1000); // 再開の保存が最後のチェックポイント
       await c.abort();
       expect(c.checkpointDueIn()).toBeNull();
       expect(await c.close()).toBe(true);
@@ -368,9 +370,14 @@ describe('CALLER の保存ライフサイクル', () => {
       await flush();
       const finish = holdCall(store, 'finishSession');
       const retrying = c.retry();
+      let settled = false;
+      void retrying.then(() => (settled = true));
       await flush();
       expect(c.isOver()).toBe(true);
       expect(c.getState().finished).toBe(false);
+      // Phase 3 監査 1/3 Minor 1: 列の末尾（中断の保存）が先に終わっても、終了の保存まで busy を保ち、再試行も完了としない
+      expect(c.getState().busy).toBe(true);
+      expect(settled).toBe(false);
       expect(await c.close()).toBe(false); // 終了の保存の途中は戻れない
       finish.open();
       await retrying;

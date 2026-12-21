@@ -188,6 +188,13 @@ export class IndexedDbCallerStore implements CallerStore {
     await req(tx.objectStore(SESSIONS).delete(sessionId));
   }
 
+  /** 履歴として消してよい試合の id（完了順）。索引に載っていても、終わっていない行・進行中の行は含めない。 */
+  private async finishedIds(tx: IDBTransaction): Promise<string[]> {
+    const meta = (await req(tx.objectStore(META).get(ACTIVE))) as { sessionId?: unknown } | undefined;
+    const rows = (await req(tx.objectStore(SESSIONS).index('finishedAt').getAll())) as SessionRow[];
+    return rows.filter((row) => row.state === 'finished' && row.sessionId !== meta?.sessionId).map((row) => row.sessionId);
+  }
+
   private static saved(outcome: Outcome<number>): SaveResult {
     return outcome.ok ? { ok: true, revision: outcome.value } : outcome;
   }
@@ -203,7 +210,9 @@ export class IndexedDbCallerStore implements CallerStore {
       const sessionId = String(meta.sessionId);
       const row = (await req(tx.objectStore(SESSIONS).get(sessionId))) as SessionRow | undefined;
       const visits = await req(tx.objectStore(VISITS).index('sessionId').getAll(sessionId));
-      const restored = row?.state === 'active' ? restoreSession(row.session, visits) : ({ ok: false, reason: 'corrupt' } as const);
+      const checked = row?.state === 'active' ? restoreSession(row.session, visits) : ({ ok: false, reason: 'corrupt' } as const);
+      // 行のキー・進行中の印と、中の試合の sessionId が食い違う保存は再開しない（再開・破棄が別の id を指してしまう）
+      const restored = checked.ok && checked.session.sessionId !== sessionId ? ({ ok: false, reason: 'corrupt' } as const) : checked;
       return restored.ok
         ? { kind: 'ok', session: restored.session, visits: restored.visits }
         : { kind: 'unreadable', reason: restored.reason, sessionId, revision: revisionOf(row) };
@@ -258,7 +267,7 @@ export class IndexedDbCallerStore implements CallerStore {
         await req(sessions.put(row));
         await req(tx.objectStore(META).delete(ACTIVE));
         // 完了順（finishedAt、同じなら sessionId）で古いものから保持件数まで整理する
-        const order = (await req(sessions.index('finishedAt').getAllKeys())) as string[];
+        const order = await this.finishedIds(tx);
         for (const sid of order.slice(0, Math.max(0, order.length - CALLER_HISTORY_LIMIT))) await this.deleteSession(tx, sid);
         return revision;
       }),
@@ -325,9 +334,8 @@ export class IndexedDbCallerStore implements CallerStore {
 
   async clearHistory(): Promise<DeleteResult> {
     return IndexedDbCallerStore.deleted(
-      await this.run([SESSIONS, VISITS], 'readwrite', async (tx) => {
-        const ids = (await req(tx.objectStore(SESSIONS).index('finishedAt').getAllKeys())) as string[];
-        for (const sid of ids) await this.deleteSession(tx, sid);
+      await this.run([SESSIONS, VISITS, META], 'readwrite', async (tx) => {
+        for (const sid of await this.finishedIds(tx)) await this.deleteSession(tx, sid);
       }),
     );
   }

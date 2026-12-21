@@ -210,6 +210,9 @@ describe('CALLER の進行役', () => {
     c.tick(5000);
     expect(c.getState().session!.pending!.elapsedMs).toBe(2500);
     c.resume();
+    c.tick(500); // 再開の保存（照合）が通るまで時計は進まない
+    expect(c.getState().session!.pending!.elapsedMs).toBe(2500);
+    await flush();
     c.tick(500);
     expect(c.getState().session!.pending!.overLimit).toBe(false); // ちょうど 3000 は超過ではない
     c.tick(1);
