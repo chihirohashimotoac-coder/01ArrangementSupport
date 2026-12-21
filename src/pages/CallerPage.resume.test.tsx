@@ -80,6 +80,23 @@ describe('CallerPage（再開・履歴）', () => {
     expect(screen.getByTestId('caller-saved-lost')).toHaveTextContent('その後の進行は保存されていません');
   });
 
+  it('「保存せずに続ける」の印を書けなかったときは、開き直しても失われた分を示せないことをその場で伝える', async () => {
+    const store = new MemoryCallerStore();
+    await open(store);
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    store.fail = 'quota';
+    fireEvent.click(screen.getByTestId('caller-pause'));
+    await settle();
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota', 'QuotaExceededError');
+    });
+    fireEvent.click(screen.getByTestId('caller-continue-unsaved'));
+    await settle();
+    setItem.mockRestore();
+    expect(screen.getByTestId('caller-unsaved')).toHaveTextContent('印を残せなかった');
+  });
+
   it('読めない保存は消さずに再開できないと示し、確認の後にだけ削除する（それまで新しく始められない）', async () => {
     const store = new MemoryCallerStore();
     await leaveMidGame(store);

@@ -93,6 +93,8 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
   const [savedNote, setSavedNote] = useState<string | null>(null);
   const [reloadSaved, setReloadSaved] = useState(0);
   const [confirmDeleteSaved, setConfirmDeleteSaved] = useState(false);
+  /** 「保存せずに続ける」の印を書けなかった（開き直したときに、失われた分があることを示せない）。 */
+  const [markFailed, setMarkFailed] = useState(false);
   useEffect(() => {
     if (session !== null) return;
     let live = true;
@@ -139,6 +141,7 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
         }
       }
       setSavedNote(null);
+      setMarkFailed(false);
       // 破棄の保存に失敗したら、元の試合のまま失敗の表示に任せる（開始しない）。
       if (session !== null && !over) {
         if (!(await controller.discard())) return;
@@ -214,9 +217,10 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
       controller={controller}
       onSettings={() => setShowSettings(true)}
       onRestart={(settings) => void startWith(settings)}
+      markFailed={markFailed}
       onContinueUnsaved={() => {
         // 保存先に残る古い snapshot を、次に開いたときに「最新ではない」と伝えるための印
-        if (controller.lastSavedRevision() >= 0) markCallerUnsaved(session.sessionId, controller.lastSavedRevision());
+        if (controller.lastSavedRevision() >= 0) setMarkFailed(!markCallerUnsaved(session.sessionId, controller.lastSavedRevision()));
         controller.continueUnsaved();
       }}
     />
@@ -549,11 +553,13 @@ function CallerPlayView({
   controller,
   onSettings,
   onRestart,
+  markFailed,
   onContinueUnsaved,
 }: {
   readonly controller: CallerController;
   readonly onSettings: () => void;
   readonly onRestart: (settings: CallerSettings) => void;
+  readonly markFailed: boolean;
   readonly onContinueUnsaved: () => void;
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
@@ -806,6 +812,7 @@ function CallerPlayView({
         {state.unsaved && (
           <p className="caller__warning" data-testid="caller-unsaved">
             保存せずに続けています。ここから先の進行は保存されません。画面を閉じる・再読み込みすると、最後に保存できた時点まで戻ります。
+            {markFailed && 'この端末に印を残せなかったため、次に開いたときに「保存されていない進行があった」とは表示されません。'}
           </p>
         )}
 
