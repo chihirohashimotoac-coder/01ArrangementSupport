@@ -5,7 +5,7 @@
   Phase 3 の起点は `92c51f5`。
 - 正本: 承認済み仕様書 v1.0 第 4・6・7 章（R04 / R10 / R12 / R13 / R14）、統合実装プロンプト「4. Phase 3」。
 - Codex 監査の上限: Phase 3 は 3 回（Phase 1・2 の枠の流用・繰越・リセットなし。Phase 2 の例外措置は自動適用しない）。
-- **状態: 実装中**
+- **状態: 停止（Codex 監査 3 / 3 FAIL・上限到達・未解決の指摘あり）。オーナー判断待ち。Phase 2 の例外措置は適用していない（§5 監査 3 / 3）。**
 
 ## 1. 着手前の確認: retry() の末尾処理の持越し（指示 §2）
 
@@ -133,3 +133,30 @@ Blocker 2・Major 4・Minor 2。監査 1 と同じく、再現テストを先に
 
 検証（`20af83e` からの修正後、コミット前）: 単体 72 ファイル / 1452 件すべて成功、typecheck・lint 成功、build 成功、
 CALLER の E2E（`caller-store` / `caller-resume` / `caller`）68 / 68 成功。
+
+CI（`cd6a762`）: `lint / typecheck / test / build / e2e` 成功。全 E2E 362 / 362 成功（既存の不安定な `ux-audit.spec.ts:65` も今回は成功）。
+
+### 監査 3 / 3（最終） — FAIL（対象 `cd6a762`、差分 `92c51f5..cd6a762`）→ 上限到達のため停止
+
+Blocker 2・Major 4・Minor 3。オーナー指示（「上限到達時に未解決指摘があれば停止」「Phase 2 の例外措置を自動適用しない」）に従い、
+**修正していない**。各指摘の該当箇所はコードの読取りで確かめたが、再現テストはまだ書いていない（実行での再現は未確認）。
+Codex の記録では、監査 2 / 3 の修正（文字列キーと内部 ID の不一致の拒否、壊れた meta・`finished` 行を指す meta の印だけの解除、
+破棄待ちの再開カードの無効化、入力直後の draft 保存、終了保存中の未保存の通知）は確認済みとされている。
+
+| 重大度 | 指摘（未修正） | 該当箇所 | Codex の最小修正案 |
+| --- | --- | --- | --- |
+| Blocker 1 | 主キーが配列 `["B"]` の壊れた履歴行を、一覧が `String(row.sessionId)` で `"B"` に変換する。それを選ぶと正常な履歴 `"B"` の詳細が開き、削除で正常な行と明細が消える（A7・A11、仕様 6.2） | `callerIndexedDbStore.ts` `listHistory`、`CallerHistory.tsx` | 一覧で主キーを実行時に検証し、不正なキーの行は個別操作を無効にする |
+| Blocker 2 | 履歴が 100 件あり、最古の行が `state: 'finished'` のまま未知の `schemaVersion` で読めない。そこで 101 件目を終えると、自動整理がその行と明細を確認なしに消す（「読めない保存は勝手に消さない」、仕様 6.2・R10） | `callerIndexedDbStore.ts` `finishedIds` / `finishSession` | 自動整理の削除候補を履歴として検証し、読めない行を外す |
+| Major 1 | 試合を開いた後に、行の中の `sessionId` が別の値に変わる（キー・meta・revision はそのまま）。他タブからは unreadable だが、開いているタブの保存・破棄は `check()` を通って上書き・削除する（A4・A10、破損保護） | `callerIndexedDbStore.ts` `check` | 通常の更新・破棄の前に、同じトランザクションで内部 ID・スキーマ版・モデル版の整合を必須にする |
+| Major 2 | 終了の保存が容量超過で失敗し「保存せずに続ける」を選ぶと、`finished: true` になる。結果画面は更新バナーへ進行中・未保存ともに `false` を渡し、確認なしで再読み込みできる（監査 2/3 Major 2 の残存経路。A8・A13、仕様 6.2） | `controller.ts`、`CallerPage.tsx`、`UpdateBanner.tsx` | 「結果画面を手放せる」と「履歴への保存に成功した」を分けて判定する |
+| Major 3 | 印が 20 件ある状態の整理で、タブ A が古い `(S, r)` の印を削除候補に選んだ直後にタブ B が同じ印を付け直すと、A の削除で B の印が消える（監査 2/3 Major 3 の残存経路。Codex がメモリ上の Storage で再現） | `callerUnsavedMarker.ts` | 同一オリジン内で印の書込みと整理を一体として直列化する |
+| Major 4 | 履歴の末尾の明細だけが欠けても、連番検査を通り、詳細が欠けた件数で再集計する（A10・A12、仕様 6.1・R13） | `restore.ts` `restoreHistory` | 保存された `completedVisits` と明細件数の一致を形の検証に加える |
+| Minor 1 | 中止で破棄待ちのまま中断 snapshot が積まれ、破棄も失敗した後の再試行で、破棄は成功しても手放した後の snapshot の `false` で `retry()` が `false` になる | `controller.ts` `retry` | 成功した破棄の結果を、その後に無効化された書込みより優先する |
+| Minor 2 | 最終確定の snapshot は書いた時刻（例 120000）になるが、続く終了保存の `finishedAt` は積んだ時刻（例 1000）のまま | `controller.ts` `confirm` / `finish` | 確定で書いた時刻を成功後のセッションに引き継ぎ、履歴化に渡す |
+| Minor 3 | `sessionId: "corrupt"` の保存は成功するが、読込みで壊れた meta と取り違えられ、破棄すると meta だけ消えて行が残る（通常の画面は 16 進の id を作るため、アダプタ契約上の問題） | `callerIndexedDbStore.ts` `activeId` | 破損を sessionId と衝突しないタグ付きの型で表す |
+
+Codex が確認できなかったとした事項: ブランチ・HEAD と差分の独立照合、実 Chromium での再実行（原子性・容量超過・2 タブ・オフライン）、
+`npm run verify` と全 E2E の再実行（実装担当の記録による）、履歴全削除の所要時間・CPU・メモリ・draft 保存追加後の書込み頻度の実測。
+
+**停止理由**: Phase 3 の Codex 監査枠（3 回）を使い切り、未解決の指摘（Blocker 2・Major 4・Minor 3）が残っている。
+追加の修正・監査・例外措置はオーナーの判断を待つ。
