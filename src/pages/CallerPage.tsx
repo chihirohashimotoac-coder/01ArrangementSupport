@@ -14,7 +14,7 @@ import { ConfirmDialog } from '../components/ui/Modal';
 import { announce } from '../components/liveAnnouncement';
 import { CALLER_PRESETS } from '../engine/caller/ability';
 import { CALLER_DRAFT_MAX, type CallerSettings, type LoadResult, type TempoSetting, type UnreadableReason } from '../engine/caller/contract';
-import { CallerController, type CallerInput } from '../engine/caller/controller';
+import { CallerController, resultSaveState, type CallerInput } from '../engine/caller/controller';
 import { BEST_OF_OPTIONS, type BestOf } from '../engine/caller/match';
 import { ANSWER_RANGE, CONFIRM_MS, revealedDarts } from '../engine/caller/session';
 import {
@@ -28,7 +28,7 @@ import {
   type SettingsIssue,
 } from '../engine/caller/settingsInput';
 import { IndexedDbCallerStore } from '../storage/callerIndexedDbStore';
-import { isCallerUnsaved, markCallerUnsaved } from '../storage/callerUnsavedMarker';
+import { callerUnsavedMarks, dropStaleCallerUnsaved, isCallerUnsaved, markCallerUnsaved } from '../storage/callerUnsavedMarker';
 import { CallerHistoryView, CallerResultDetails } from './CallerHistory';
 import { FAILURE_JA, playerName } from './callerText';
 import { loadCallerPreferences, saveCallerPreferences } from '../storage/callerSettings';
@@ -80,8 +80,8 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
   const pendingStart = useRef<CallerSettings | null>(null);
 
   const active = session !== null && !over;
-  // 終わったのに終了の保存が済んでいない試合も、更新（再読み込み）で失われうる
-  const ending = over && !state.finished;
+  // 終わった結果が履歴へ保存できていない（保存中・保存の失敗・保存せずに終えた）なら、更新（再読み込み）で失われうる
+  const ending = over && resultSaveState(state) !== 'saved';
   useEffect(() => onSessionActiveChange?.(active || ending), [active, ending, onSessionActiveChange]);
   useEffect(() => () => onSessionActiveChange?.(false), [onSessionActiveChange]);
   // 保存せずに続けている・保存の失敗中・保存の途中（書込みが終わっていない）・終了の保存前は、再読み込みで最後に保存できた時点まで戻る
@@ -100,7 +100,14 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
   useEffect(() => {
     if (session !== null) return;
     let live = true;
+    // 印の一覧は保存先を読む前に取る（読んだ保存先の進行中と一致しない印は、以後も有効にならないので消す。callerUnsavedMarker.ts）
+    const marks = callerUnsavedMarks();
     void controller.store.loadActive().then((loaded) => {
+      if (loaded.kind === 'none') dropStaleCallerUnsaved(marks, null);
+      else if (loaded.kind === 'ok') dropStaleCallerUnsaved(marks, loaded.session);
+      else if (loaded.kind === 'unreadable' && loaded.sessionId !== '' && loaded.revision !== null) {
+        dropStaleCallerUnsaved(marks, { sessionId: loaded.sessionId, revision: loaded.revision });
+      }
       if (live) setSaved(loaded);
     });
     return () => {
@@ -1045,7 +1052,8 @@ function CallerResult({
       {players === 2 && <p>Leg {s.called.legWins.join(' − ')}</p>}
       {unsaved && (
         <p className="caller__warning" data-testid="caller-result-unsaved">
-          保存せずに続けた練習のため、この結果は履歴に残りません。
+          保存せずに続けた練習のため、この結果は履歴に残りません。この画面を閉じる・更新する・読み込み直すと結果は失われ、
+          保存先には最後に保存できた時点の練習が残ります。
         </p>
       )}
       <CallerResultDetails settings={s.settings} records={records} />

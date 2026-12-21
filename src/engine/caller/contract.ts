@@ -18,6 +18,9 @@
  *   新規作成（expectedRevision = -1）は進行中が無いときだけ成功する。sessionId を見ないと、破棄された試合の
  *   遅れた保存や別タブの保存が、同じ revision から始まった別の試合を上書きする（複数タブ・複数の進行役で共有するため）。
  * - 破棄（discardActive）も sessionId と revision が一致するときだけ成功する。失敗（conflict を含む）は破棄済みと扱わない。
+ * - 通常の保存・確定・終了・破棄は、保存先の行が「進行中として正常」なときだけ書く: キー・進行中の印・行の中の sessionId が一致し、
+ *   スキーマ版・モデル版がこのアプリのもので、行の状態が進行中。読めない進行中を消すのは、利用者が確認した明示的な削除（discardUnreadable）だけ。
+ * - 保存は空の id など有効でない sessionId を受け付けない（保存先の印の破損と区別できなくなる）。
  * - 新しいビジットの開示は、そのビジットを含む snapshot の保存成功を確認してから始める。
  * - ビジット確定は「visit 明細の追加 + snapshot 更新」を 1 トランザクションで行う。
  * - 試合の終了は「履歴への登録（要約つき）+ 進行中の解除 + 保持件数への整理」を 1 トランザクションで行い、再試行しても二重登録しない
@@ -149,12 +152,18 @@ export type LoadResult =
   | { readonly kind: 'unreadable'; readonly reason: UnreadableReason; readonly sessionId: string; readonly revision: number | null }
   | { readonly kind: 'error'; readonly reason: SaveFailure };
 
-/** 完了・中止の履歴の保持件数（完了順で古いものから、終了と同じトランザクションで整理する）。 */
+/**
+ * 完了・中止の履歴の保持件数。終了と同じトランザクションで、履歴として読める記録だけを完了順に数え、
+ * 超えた古いものから消す。読めない・識別できない記録は数えず、自動では消さない（行の総数はこれを超えうる）。
+ */
 export const CALLER_HISTORY_LIMIT = 100;
 
-/** 履歴の一覧の 1 件。summary が null は形の壊れた記録（削除だけできる）。 */
+/**
+ * 履歴の一覧の 1 件。summary が null は形の壊れた記録（削除だけできる）。
+ * sessionId が null は保存先のキーが有効な sessionId でない記録（安全に識別できないので、開く・削除する対象にしない）。
+ */
 export interface CallerHistoryEntry {
-  readonly sessionId: string;
+  readonly sessionId: string | null;
   readonly summary: CallerHistorySummary | null;
 }
 
@@ -192,8 +201,8 @@ export interface CallerStore {
   /** 履歴（完了・中止）を新しい順に。 */
   listHistory(): Promise<HistoryListResult>;
   loadHistory(sessionId: string): Promise<HistoryDetailResult>;
-  /** 履歴の 1 件を明細ごと削除する（進行中の sessionId は conflict で消さない。無ければ成功）。 */
+  /** 履歴の 1 件を明細ごと削除する（読めない記録も対象。進行中・無効な id は conflict で消さない。無ければ成功）。 */
   deleteHistory(sessionId: string): Promise<DeleteResult>;
-  /** 履歴をすべて削除する（進行中には触れない）。 */
+  /** 識別できる終わった記録（読めないものを含む）をすべて削除する。進行中と、識別できない記録には触れない。 */
   clearHistory(): Promise<DeleteResult>;
 }

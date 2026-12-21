@@ -192,4 +192,84 @@ describe('Phase 3 監査 1/3', () => {
     await confirming;
     expect(store.active!.updatedAt).toBe(120_000);
   });
+
+  it('監査 3/3 Minor 1: 失敗中の破棄（中止）の再試行が成功したら、待つ間に積んだ中断が無効になっても true を返す', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    store.fail = 'quota';
+    c.next(); // 開示前の snapshot が失敗する
+    await flush();
+    expect(c.getState().failure).toBe('quota');
+    const original = store.discardActive.bind(store);
+    let release: () => void = () => {};
+    let calls = 0;
+    store.discardActive = async (...args) => {
+      calls += 1;
+      if (calls === 1) {
+        await new Promise<void>((resolve) => (release = resolve));
+        return { ok: false, reason: 'quota' };
+      }
+      return original(...args);
+    };
+    const abandoning = c.abandon(); // 「中止」（この試合を手放す）
+    await flush();
+    c.pause(); // 破棄を待つ間にタブを隠した（中断の snapshot が積まれる）
+    release(); // 破棄も失敗する
+    expect(await abandoning).toBe(false);
+    expect(c.getState().failure).toBe('quota');
+    expect(await c.retry()).toBe(true); // 破棄は成功した（中断の snapshot は手放した試合のものなので書かない）
+    expect(c.getState().session).toBeNull();
+    expect(store.active).toBeNull();
+  });
+
+  it('監査 3/3 Minor 1（失敗は隠さない）: 再試行の破棄がまた失敗したら false を返す', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    store.fail = 'quota';
+    expect(await c.discard()).toBe(false);
+    store.fail = 'quota';
+    expect(await c.retry()).toBe(false);
+    expect(c.getState().failure).toBe('quota');
+    expect(store.active).not.toBeNull();
+  });
+
+  it('監査 3/3 Minor 2: 最終確定の書込みが遅れて後の時刻に書かれても、履歴の finishedAt はその時刻より古くならない', async () => {
+    const store = new MemoryCallerStore();
+    let now = 0;
+    const c = new CallerController(store, () => now);
+    await c.start(SETTINGS, 7, 's1');
+    for (let guard = 0; guard < 200; guard += 1) {
+      c.next();
+      await flush();
+      const id = c.getState().session!.pending!.visitId;
+      while (c.getState().session!.pending!.stage === 'revealing') c.reveal(id, c.getState().session!.pending!.revealed);
+      await flush();
+      const v = c.getState().session!.pending!.visit;
+      const last = v.result === 'checkout';
+      const held = last ? holdNextSnapshot(store) : null;
+      if (v.result === 'bust') c.submit(id, 'score', { kind: 'bust' });
+      else if (v.result === 'checkout') c.submit(id, 'score', { kind: 'game-shot' });
+      else {
+        c.submit(id, 'score', { kind: 'text', text: String(v.scored) });
+        c.submit(id, 'remaining', { kind: 'text', text: String(v.remainingAfter) });
+      }
+      now = last ? 1000 : now + 10;
+      const confirming = c.confirm(id);
+      if (held !== null) {
+        now = 120_000; // 先の保存を待つ間に時間が過ぎてから確定を書く
+        await held.open();
+      }
+      await confirming;
+      await flush();
+      c.release(id);
+      if (last) break;
+    }
+    expect(c.getState().finished).toBe(true);
+    const h = store.history.get('s1')!;
+    expect(h.session.updatedAt).toBe(120_000);
+    expect(h.summary.finishedAt).toBe(120_000);
+  });
 });
+

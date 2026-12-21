@@ -6,6 +6,7 @@
  */
 import {
   CALLER_HISTORY_LIMIT,
+  CALLER_SESSION_SCHEMA_VERSION,
   type CallerHistoryEntry,
   type CallerSession,
   type CallerStore,
@@ -17,7 +18,8 @@ import {
   type SaveFailure,
   type SaveResult,
 } from '../engine/caller/contract';
-import { restoreHistory, restoreSession } from '../engine/caller/restore';
+import { CALLER_MODEL_ID } from '../engine/caller/match';
+import { isCallerSessionId, restoreHistory, restoreSession } from '../engine/caller/restore';
 import { summarizeForHistory, type CallerHistorySummary } from '../engine/caller/result';
 
 interface Finished {
@@ -39,14 +41,22 @@ export class MemoryCallerStore implements CallerStore {
     return { ok: false, reason };
   }
 
-  /** 新規作成（-1）は進行中が無いときだけ、更新は進行中の sessionId と revision が両方一致するときだけ通す。 */
+  /**
+   * 新規作成（-1）は進行中が無いときだけ、更新は進行中が「進行中として正常」（同じ sessionId・このアプリのスキーマ版とモデル版）で
+   * revision が一致するときだけ通す。有効でない sessionId は受け付けない（IndexedDB 実装と同じ判定）。
+   */
   private check(sessionId: string, expected: number): SaveResult | null {
     const failure = this.takeFailure();
     if (failure) return failure;
+    const a = this.active;
     const matches =
-      this.active === null
+      isCallerSessionId(sessionId) &&
+      (a === null
         ? expected === -1 && !this.history.has(sessionId)
-        : this.active.sessionId === sessionId && this.active.revision === expected;
+        : a.sessionId === sessionId &&
+          a.schemaVersion === CALLER_SESSION_SCHEMA_VERSION &&
+          a.modelVersion === CALLER_MODEL_ID &&
+          a.revision === expected);
     return matches ? null : { ok: false, reason: 'conflict' };
   }
 
@@ -97,8 +107,10 @@ export class MemoryCallerStore implements CallerStore {
     const finished = structuredClone({ ...session, revision });
     this.history.set(session.sessionId, { session: finished, summary: summarizeForHistory(finished, this.visitsOf(session.sessionId)) });
     this.active = null;
-    // 完了順（finishedAt、同じなら sessionId）で古いものから保持件数まで整理する
-    const order = [...this.history.entries()].sort(([a, x], [b, y]) => x.summary.finishedAt - y.summary.finishedAt || (a < b ? -1 : 1));
+    // 完了順（finishedAt、同じなら sessionId）で、履歴として読める記録の古いものから保持件数まで整理する（読めない記録は数えず消さない）
+    const order = [...this.history.entries()]
+      .filter(([sid, f]) => restoreHistory(f.session, this.visitsOf(sid), sid).ok)
+      .sort(([a, x], [b, y]) => x.summary.finishedAt - y.summary.finishedAt || (a < b ? -1 : 1));
     for (const [sid] of order.slice(0, Math.max(0, order.length - CALLER_HISTORY_LIMIT))) {
       this.history.delete(sid);
       this.dropVisits(sid);
@@ -147,7 +159,7 @@ export class MemoryCallerStore implements CallerStore {
   async deleteHistory(sessionId: string): Promise<DeleteResult> {
     const failure = this.takeFailure();
     if (failure) return failure;
-    if (this.active?.sessionId === sessionId) return { ok: false, reason: 'conflict' };
+    if (!isCallerSessionId(sessionId) || this.active?.sessionId === sessionId) return { ok: false, reason: 'conflict' };
     this.history.delete(sessionId);
     this.dropVisits(sessionId);
     return { ok: true };

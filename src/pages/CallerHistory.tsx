@@ -211,7 +211,7 @@ function resultLine(s: CallerHistorySummary): string {
 type Detail =
   | { readonly kind: 'loading'; readonly sessionId: string }
   | { readonly kind: 'ok'; readonly sessionId: string; readonly session: CallerSession; readonly visits: readonly CallerVisitRecord[] }
-  | { readonly kind: 'message'; readonly sessionId: string; readonly text: string };
+  | { readonly kind: 'message'; readonly sessionId: string; readonly text: string; readonly unreadable?: boolean };
 
 /** 履歴（直近 100 件の完了・中止）。進行中の練習はここに出さず、削除の対象にもしない。 */
 export function CallerHistoryView({ store, onBack }: { readonly store: CallerStore; readonly onBack: () => void }) {
@@ -245,7 +245,7 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
       // 削除などの対象は、一覧で選んだ記録（保存先のキー）のまま持つ
       if (r.kind === 'ok') setDetail({ ...r, sessionId });
       else if (r.kind === 'none') setDetail({ kind: 'message', sessionId, text: 'この記録は見つかりません（削除済みの可能性があります）。' });
-      else if (r.kind === 'unreadable') setDetail({ kind: 'message', sessionId, text: 'この記録は壊れているか、形式が不明なため表示できません。削除はできます。' });
+      else if (r.kind === 'unreadable') setDetail({ kind: 'message', sessionId, unreadable: true, text: 'この記録は壊れているか、形式が不明なため表示できません。削除はできます。' });
       else setDetail({ kind: 'message', sessionId, text: `この記録を読み込めません。${FAILURE_JA[r.reason]}` });
     },
     [store],
@@ -315,21 +315,31 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
         <p data-testid="caller-history-empty">まだ履歴はありません。</p>
       ) : (
         <ol className="caller-history__list" data-testid="caller-history-list">
-          {entries.map((e) => (
-            <li key={e.sessionId}>
-              <button type="button" className="caller-history__item" data-testid="caller-history-item" onClick={() => void open(e.sessionId)}>
-                {e.summary === null ? (
-                  <span>読めない記録（削除できます）</span>
-                ) : (
-                  <>
-                    <span className="caller-history__when">{dateTime(e.summary.finishedAt)}</span>
-                    <span>{summaryLine(e.summary)}</span>
-                    <span>{resultLine(e.summary)}</span>
-                  </>
-                )}
-              </button>
-            </li>
-          ))}
+          {entries.map((e, i) => {
+            const id = e.sessionId;
+            // 保存先のキーが有効な id でない記録は、別の記録を指さないよう開く・削除を無効にする
+            return id === null ? (
+              <li key={`unidentified-${i}`}>
+                <p className="caller-history__item" data-testid="caller-history-unidentified">
+                  識別できない記録です。別の記録を誤って開いたり削除したりしないよう、開く・削除はできません（すべて削除でも残ります）。
+                </p>
+              </li>
+            ) : (
+              <li key={id}>
+                <button type="button" className="caller-history__item" data-testid="caller-history-item" onClick={() => void open(id)}>
+                  {e.summary === null ? (
+                    <span>読めない記録（削除できます）</span>
+                  ) : (
+                    <>
+                      <span className="caller-history__when">{dateTime(e.summary.finishedAt)}</span>
+                      <span>{summaryLine(e.summary)}</span>
+                      <span>{resultLine(e.summary)}</span>
+                    </>
+                  )}
+                </button>
+              </li>
+            );
+          })}
         </ol>
       )}
 
@@ -342,7 +352,11 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
         onCancel={() => setConfirm(null)}
         onConfirm={() => void remove()}
       >
-        削除した履歴は元に戻せません。進行中の練習は削除されません。
+        {confirm?.kind === 'all'
+          ? '読めない記録も含めて、終わった練習の記録をすべて削除します。元に戻せません。進行中の練習と、識別できない記録は削除しません。'
+          : detail?.kind === 'message' && detail.unreadable === true
+            ? 'この読めない記録を削除します。元に戻せません。進行中の練習は削除されません。'
+            : '削除した履歴は元に戻せません。進行中の練習は削除されません。'}
       </ConfirmDialog>
     </section>
   );

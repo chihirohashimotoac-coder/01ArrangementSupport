@@ -48,6 +48,21 @@ export const CHECKPOINT_MS = 1000;
 
 export type CallerInput = { readonly kind: 'text'; readonly text: string } | { readonly kind: 'bust' } | { readonly kind: 'game-shot' };
 
+/**
+ * 終わった練習の結果の保存の状態（画面・更新の確認で区別する）。
+ * none: 練習中（終わっていない）/ saving: 終了の保存中 / failed: 終了の保存に失敗（未解決）/
+ * unsaved: 保存せずに終えた（履歴に無く、保存先には最後に保存できた時点が残る）/ saved: 履歴へ保存した。
+ */
+export type ResultSaveState = 'none' | 'saving' | 'failed' | 'unsaved' | 'saved';
+
+export function resultSaveState(state: ControllerState): ResultSaveState {
+  const status = state.session?.status;
+  if (status !== 'complete' && status !== 'aborted') return 'none';
+  if (state.failure !== null) return 'failed';
+  if (state.unsaved) return 'unsaved';
+  return state.finished ? 'saved' : 'saving';
+}
+
 export interface ControllerState {
   readonly session: CallerSession | null;
   /** 今の試合で確定したビジットの明細（結果表示用）。 */
@@ -64,7 +79,7 @@ export interface ControllerState {
   readonly saving: boolean;
   /** 直前の回答が誤答・入力エラーだった（seq は同じ文言の再通知を区別する通し番号）。 */
   readonly feedback: { readonly kind: 'wrong' | 'input-error'; readonly seq: number } | null;
-  /** 終了（完了・中止）の保存が済んだ。 */
+  /** 終了（完了・中止）の処理が済んだ（結果を手放せる）。保存せずに終えた場合も立つ。履歴へ保存できたかは resultSaveState で見る。 */
   readonly finished: boolean;
   /** 着弾の表示位置を安全に割り当てられなかった（描画を止めて中断する。正本は引き直さない）。 */
   readonly displayError: string | null;
@@ -377,10 +392,18 @@ export class CallerController {
     const { session: confirmed, record } = confirmVisit(s, this.now());
     // 確定までに中断された（保存の失敗中・再試行の前を含む）なら、確定後も中断のまま書いて見せる（背景で次へ進めない）。
     const pausable = confirmed.status === 'active' || confirmed.status === 'long-leg-check';
-    const settled = () => (this.session?.status === 'paused' && pausable ? pause(confirmed) : confirmed);
+    // 書いた時刻（列で待たされたら、積んだ時刻より後）。成功後の試合にも同じ時刻を持たせ、終了の finishedAt を古くしない
+    let writtenAt = confirmed.updatedAt;
+    const settled = () => {
+      const s = this.session?.status === 'paused' && pausable ? pause(confirmed) : confirmed;
+      return { ...s, updatedAt: writtenAt };
+    };
     this.set({ busy: true });
     return this.persist(
-      (rev) => this.store.commitVisit({ ...settled(), updatedAt: this.now() }, record, rev),
+      (rev) => {
+        writtenAt = this.now();
+        return this.store.commitVisit(settled(), record, rev);
+      },
       () => {
         const next = settled();
         this.set({
@@ -471,9 +494,10 @@ export class CallerController {
     // 途中の保存の完了（開始・確定の onOk の busy: false）では解かない（set が retrying の間は busy を保つ）。
     // 末尾の完了処理は、途中の失敗で次の再試行へ持ち越されても、その再試行の列の途中では busy を解かない（通し番号で照合）。
     const round = ++this.retryRound;
+    const epoch = this.epoch;
     this.retrying = true;
     this.set({ failure: null, busy: true, failedDiscard: false });
-    let last: Promise<boolean> = Promise.resolve(true);
+    const results: Promise<boolean>[] = [];
     queue.forEach((f, i) => {
       const onOk =
         i === queue.length - 1
@@ -485,11 +509,15 @@ export class CallerController {
               f.onOk();
             }
           : f.onOk;
-      last = this.persist(f.write, onOk, f.cancel);
+      results.push(this.persist(f.write, onOk, f.cancel));
     });
-    // 列の途中の確定から終了の保存が積まれたら、それが終わるまでを再試行とする
-    // （破棄で手放した後の、無効になった書込みは結果に含めない）
-    return last.then(async (ok) => ok && (!this.finishing || (await this.finishWrite)));
+    return Promise.all(results).then(async (oks) => {
+      // 列の書込みがすべて通った: 列の途中の確定から終了の保存が積まれていたら、それが終わるまでを再試行とする
+      if (oks.every(Boolean)) return !this.finishing || (await this.finishWrite);
+      // 通らなかった書込みがある: 列の途中の破棄が成功して試合を手放し（世代が進み）、その後ろが無効になっただけなら成功。
+      // 実際の失敗（failure が立つ）は失敗のまま返す
+      return this.epoch !== epoch && this.state.failure === null && this.failed.length === 0;
+    });
   }
 
   /** 保存せずに続ける（conflict と破棄の失敗では選べない。以後は保存しない）。 */

@@ -99,4 +99,14 @@ describe('restoreHistory（履歴の検証）', () => {
     expect(restoreHistory({ ...finished, schemaVersion: 9 }, [], finished.sessionId)).toEqual({ ok: false, reason: 'unknown-schema' });
     expect(restoreHistory({ ...finished, status: 'active' }, [], finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
   });
+
+  it('監査 3/3 Major 4: 明細の末尾だけが欠けた履歴は、連番が続いていても読めない（completedVisits と件数の一致）', () => {
+    const { session, visits } = played(2);
+    const finished = { ...clone(session), status: 'aborted' };
+    expect(finished.completedVisits).toBe(2);
+    expect(restoreHistory(finished, clone(visits), finished.sessionId).ok).toBe(true);
+    expect(restoreHistory(finished, clone(visits).slice(0, 1), finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
+    expect(restoreHistory(finished, [], finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
+    expect(restoreHistory({ ...finished, completedVisits: 'x' }, clone(visits), finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
+  });
 });

@@ -104,6 +104,48 @@ test.describe('CALLER の保存（実 IndexedDB）', () => {
     expect(r.after).toEqual({ kind: 'none' });
   });
 
+  test('監査 3/3 Blocker 1: 主キーが ["B"] の壊れた履歴から、正常な履歴 "B" を開けず・消せない。全削除も識別できない行は残す', async ({ page }) => {
+    await harnessPage(page);
+    const r = await page.evaluate(() => window.callerStoreHarness.invalidKey('caller-invalid-key'));
+    expect(r.entries).toEqual([
+      { sessionId: 'B', summary: true },
+      { sessionId: null, summary: true },
+    ]);
+    expect(r.opened).toBe('disabled');
+    expect(r.deleted).toBe('disabled');
+    expect(r.normalAfterDelete).toBe(true);
+    expect(r.cleared).toEqual({ ok: true });
+    expect(r.normalAfterClear).toBe(false);
+    expect(r.brokenAfterClear).toBe(true);
+  });
+
+  test('監査 3/3 Blocker 2・Major 4: 読めない履歴は自動整理で消さず、読める履歴を直近 100 件残す（明細の末尾の欠損は読めない記録）', async ({ page }, info) => {
+    test.setTimeout(120_000);
+    await harnessPage(page);
+    const r = await page.evaluate(() => window.callerStoreHarness.pruneKeepsUnreadable('caller-prune-unreadable'));
+    console.log(`[caller-prune-measure] ${info.project.name} prune=${r.pruneMs.toFixed(1)}ms clear=${r.clearMs.toFixed(1)}ms`);
+    expect(r.missingTail).toBe('unreadable');
+    expect(r.before).toEqual({ m: true, u: true, z: true, h0: true });
+    expect(r.finished).toEqual({ ok: true, revision: 1 });
+    expect(r.after).toEqual({ m: true, u: true, z: true, h0: false, h1: true, n: true });
+    expect(r.listed).toBe(103); // 読める 100 件 + 読めない 3 件
+    expect(r.cleared).toEqual({ ok: true });
+    expect(r.afterClear).toEqual({ m: false, u: false, z: true, h1: false });
+  });
+
+  test('監査 3/3 Major 1・Minor 3: 開いた後に中身が変わった進行中は、通常の保存・確定・終了・破棄で書き換えない。"corrupt" も普通の id', async ({ page }) => {
+    await harnessPage(page);
+    const r = await page.evaluate(() => window.callerStoreHarness.tamperedActive('caller-tampered-active'));
+    const conflict = { ok: false, reason: 'conflict' };
+    const refused = { snapshot: conflict, commit: conflict, finish: conflict, discard: conflict, unchanged: true, visit: false };
+    expect(r.results).toEqual({ sessionId: refused, schemaVersion: refused, modelVersion: refused });
+    expect(r.createCorrupt).toEqual({ ok: true, revision: 0 });
+    expect(r.loaded).toEqual({ kind: 'ok', sessionId: 'corrupt' });
+    expect(r.discardCorrupt).toEqual({ ok: true, revision: 1 });
+    expect(r.corruptRowLeft).toBe(false);
+    expect(r.emptyId).toEqual(conflict);
+  });
+
   test('2 つの接続から同じ revision で書くと 1 つだけ通り、古い revision の破棄・終了は相手を変えない', async ({ page }) => {
     await harnessPage(page);
     const r = await page.evaluate(() => window.callerStoreHarness.twoConnections('caller-two-connections'));

@@ -164,6 +164,65 @@ describe('CallerPage（再開・履歴）', () => {
     expect(unsaved).toHaveBeenLastCalledWith(false);
   });
 
+  it('監査 3/3 Major 2: 終了の保存に失敗して保存せずに終えた結果は、更新の確認で未保存として伝え、失われることを画面で示す', async () => {
+    const store = new MemoryCallerStore();
+    const active = vi.fn();
+    const unsaved = vi.fn();
+    const controller = new CallerController(store);
+    render(<CallerPage controller={controller} onSessionActiveChange={active} onSessionUnsavedChange={unsaved} />);
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    store.fail = 'quota';
+    fireEvent.click(screen.getByTestId('caller-abort'));
+    fireEvent.click(screen.getByTestId('caller-abort-dialog-confirm'));
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-continue-unsaved'));
+    await settle();
+    expect(screen.getByTestId('caller-result')).toBeInTheDocument();
+    expect(store.history.size).toBe(0);
+    expect(active).toHaveBeenLastCalledWith(true);
+    expect(unsaved).toHaveBeenLastCalledWith(true);
+    expect(screen.getByTestId('caller-result-unsaved')).toHaveTextContent('最後に保存できた時点');
+  });
+
+  it('監査 3/3 Blocker 1: 保存先のキーが有効な id でない記録は、一覧に出すが開く・削除はできず、全削除の確認で範囲を伝える', async () => {
+    const store = new MemoryCallerStore();
+    const controller = new CallerController(store, () => 1000);
+    await controller.start(SETTINGS_FOR_TEST, 7, 'B');
+    await controller.abort();
+    await controller.close();
+    const list = await store.listHistory();
+    if (list.kind !== 'ok') throw new Error('list');
+    // 保存先のキーが配列だった記録（IndexedDB 実装はこれを sessionId: null で返す）
+    store.listHistory = async () => ({ kind: 'ok', entries: [...list.entries, { sessionId: null, summary: list.entries[0].summary }] });
+    render(<CallerPage controller={controller} />);
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-open-history'));
+    await settle();
+    expect(screen.getAllByTestId('caller-history-item')).toHaveLength(1);
+    const unidentified = screen.getByTestId('caller-history-unidentified');
+    expect(unidentified.tagName).not.toBe('BUTTON');
+    expect(unidentified).toHaveTextContent('開く・削除はできません');
+    fireEvent.click(screen.getByTestId('caller-history-clear'));
+    expect(screen.getByTestId('caller-history-confirm')).toHaveTextContent('読めない記録も含めて');
+    expect(screen.getByTestId('caller-history-confirm')).toHaveTextContent('識別できない記録は削除しません');
+  });
+
+  it('監査 3/3 Major 3: 開いたときに、保存先の進行中と一致しない「保存せずに続ける」の印だけを消す', async () => {
+    const store = new MemoryCallerStore();
+    await leaveMidGame(store);
+    const s = store.active!;
+    localStorage.setItem(`${CALLER_UNSAVED_KEY_PREFIX}${s.sessionId}:${s.revision}`, '1');
+    localStorage.setItem(`${CALLER_UNSAVED_KEY_PREFIX}${s.sessionId}:${s.revision - 1}`, '1');
+    localStorage.setItem(`${CALLER_UNSAVED_KEY_PREFIX}gone:3`, '1');
+    await open(store);
+    expect(screen.getByTestId('caller-saved-lost')).toBeInTheDocument();
+    expect(Object.keys(localStorage).filter((k) => k.startsWith(CALLER_UNSAVED_KEY_PREFIX))).toEqual([
+      `${CALLER_UNSAVED_KEY_PREFIX}${s.sessionId}:${s.revision}`,
+    ]);
+  });
+
   it('監査 2/3 Blocker 1: 行のキーと中身の sessionId が食い違う履歴は表示せず、削除は一覧で選んだ記録だけを消す', async () => {
     const store = new MemoryCallerStore();
     let now = 1000;

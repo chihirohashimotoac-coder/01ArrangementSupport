@@ -29,6 +29,12 @@ const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !
 const isInt = (v: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): v is number =>
   typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+
+/**
+ * 保存先のキー・進行中の印として有効な sessionId（空でない 64 文字以内の文字列）。
+ * これに当たらない値は、別の id へ変換せず「安全に識別できない」として扱う（保存先の判定はすべてこれを使う）。
+ */
+export const isCallerSessionId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
 /** 再生した値と保存値の比較（どちらも素のデータ。キーの順まで同じものだけを一致とする）。 */
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -95,9 +101,7 @@ function restoreChecked(raw: unknown, rawVisits: readonly unknown[]): RestoreRes
   }
   const sessionId = raw.sessionId;
   if (
-    typeof sessionId !== 'string' ||
-    sessionId.length === 0 ||
-    sessionId.length > 64 ||
+    !isCallerSessionId(sessionId) ||
     !isInt(raw.revision) ||
     !isTime(raw.createdAt) ||
     !isTime(raw.updatedAt) ||
@@ -228,12 +232,21 @@ function isVisitShape(v: unknown, players: number): boolean {
 /**
  * 終わった試合（履歴）の検証。再生はせず、画面と集計が読む項目の形だけを確かめる。
  * sessionId は保存先で引いたキー。中の試合の sessionId と食い違う記録は壊れている（別の記録を指してしまう）。
+ * 明細は 1 からの連番で、件数が保存した completedVisits と一致すること（末尾だけの欠損も読めない記録にする）。
  */
 export function restoreHistory(raw: unknown, rawVisits: readonly unknown[], sessionId: string): RestoreResult {
   try {
     if (!isObj(raw)) return { ok: false, reason: 'corrupt' };
     if (raw.schemaVersion !== CALLER_SESSION_SCHEMA_VERSION) return { ok: false, reason: 'unknown-schema' };
-    if (raw.sessionId !== sessionId || !isSettings(raw.settings) || (raw.status !== 'complete' && raw.status !== 'aborted') || !isTime(raw.updatedAt)) {
+    if (
+      !isCallerSessionId(sessionId) ||
+      raw.sessionId !== sessionId ||
+      !isSettings(raw.settings) ||
+      (raw.status !== 'complete' && raw.status !== 'aborted') ||
+      !isTime(raw.updatedAt) ||
+      !isInt(raw.completedVisits) ||
+      rawVisits.length !== raw.completedVisits
+    ) {
       return { ok: false, reason: 'corrupt' };
     }
     const settings = raw.settings as unknown as CallerSession['settings'];

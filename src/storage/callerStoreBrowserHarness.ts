@@ -177,6 +177,121 @@ const harness = {
       return { badMeta, clearWithBadMeta, keptAfterClear, discardBadMeta, afterBadMeta, finishedRow, discardFinishedRow, keptB, after: await store.loadActive() };
     }),
 
+  /**
+   * 監査 3/3 Blocker 1: 主キーが配列 ["B"] の壊れた履歴と、正常な履歴 "B" が共存する。
+   * 壊れた行を一覧で選んで操作しても正常な "B" を開かない・消さない。全削除は識別できない行を残す。
+   */
+  invalidKey: (db: string) =>
+    withStore(db, async (store) => {
+      const b = game('B');
+      await store.saveSnapshot(b, -1);
+      await store.finishSession(abort(b, 50), 0);
+      const row = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('B'));
+      await raw(db, 'sessions', 'readwrite', (s) => s.put({ ...row, sessionId: ['B'], finishedAt: 1 }));
+      const list = await store.listHistory();
+      const entries = list.kind === 'ok' ? list.entries.map((e) => ({ sessionId: e.sessionId, summary: e.summary !== null })) : [];
+      // 古い方（壊れた行）を一覧で選んだつもりで、その記録の id で詳細を開き削除する（識別できない記録は操作できない）
+      const broken = list.kind === 'ok' ? list.entries[list.entries.length - 1] : null;
+      const opened = broken?.sessionId != null ? (await store.loadHistory(broken.sessionId)).kind : 'disabled';
+      const deleted = broken?.sessionId != null ? await store.deleteHistory(broken.sessionId) : 'disabled';
+      const normalAfterDelete = (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get('B'))) !== undefined;
+      const cleared = await store.clearHistory();
+      const normalAfterClear = (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get('B'))) !== undefined;
+      const brokenAfterClear = (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get(['B']))) !== undefined;
+      return { entries, opened, deleted, normalAfterDelete, cleared, normalAfterClear, brokenAfterClear };
+    }),
+
+  /**
+   * 監査 3/3 Blocker 2・Major 4: 読めない履歴（未知のスキーマ・不正なキー・明細の末尾の欠損）が最古にある状態で 100 件を超えても、
+   * 自動整理は読める履歴だけを数えて古いものを消し、読めない行は残す。末尾の明細が欠けた履歴の詳細は読めない記録。
+   */
+  pruneKeepsUnreadable: (db: string) =>
+    withStore(db, async (store) => {
+      const exists = async (key: IDBValidKey) => (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get(key))) !== undefined;
+      // 明細 2 件の中止の履歴 m（finishedAt 3）から、末尾の明細だけを消す
+      let m = game('m');
+      await store.saveSnapshot(m, -1);
+      let revision = 0;
+      for (let i = 0; i < 2; i += 1) {
+        const c = confirmNext(m);
+        const r = await store.commitVisit(c.session, c.record, revision);
+        if (!r.ok) throw new Error(`commit ${i}: ${r.reason}`);
+        revision = r.revision;
+        m = c.session.status === 'leg-break' ? nextLeg(c.session) : c.session;
+      }
+      await store.finishSession(abort(m, 3), revision);
+      await raw(db, 'visits', 'readwrite', (s) => s.delete('m:2'));
+      const missingTail = (await store.loadHistory('m')).kind;
+      // 未知のスキーマの履歴 u（finishedAt 1）と、不正なキー ["z"] の履歴（finishedAt 2）
+      const u = game('u');
+      await store.saveSnapshot(u, -1);
+      await store.finishSession(abort(u, 1), 0);
+      const rowU = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('u'));
+      await raw(db, 'sessions', 'readwrite', (s) => s.put({ ...rowU, session: { ...(rowU.session as object), schemaVersion: 99 } }));
+      await raw(db, 'sessions', 'readwrite', (s) => s.put({ ...rowU, sessionId: ['z'], finishedAt: 2 }));
+      for (let i = 0; i < CALLER_HISTORY_LIMIT; i += 1) {
+        const h = game(`h${i}`);
+        await store.saveSnapshot(h, -1);
+        await store.finishSession(abort(h, 10 + i), 0);
+      }
+      const before = { m: await exists('m'), u: await exists('u'), z: await exists(['z']), h0: await exists('h0') };
+      const n = game('n');
+      await store.saveSnapshot(n, -1);
+      const t0 = performance.now();
+      const finished = await store.finishSession(abort(n, 500), 0);
+      const pruneMs = performance.now() - t0;
+      const after = { m: await exists('m'), u: await exists('u'), z: await exists(['z']), h0: await exists('h0'), h1: await exists('h1'), n: await exists('n') };
+      const list = await store.listHistory();
+      const t1 = performance.now();
+      const cleared = await store.clearHistory();
+      const clearMs = performance.now() - t1;
+      const afterClear = { m: await exists('m'), u: await exists('u'), z: await exists(['z']), h1: await exists('h1') };
+      return { missingTail, before, finished, after, listed: list.kind === 'ok' ? list.entries.length : -1, cleared, afterClear, pruneMs, clearMs };
+    }),
+
+  /** 監査 3/3 Major 1・Minor 3: 開いた後に中身が変わった進行中を、通常の保存・確定・終了・破棄で書き換えない。"corrupt" も普通の id。 */
+  tamperedActive: (db: string) =>
+    withStore(db, async (store) => {
+      const a = game('a');
+      await store.saveSnapshot(a, -1); // このタブが revision 0 を開いている
+      const row = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('a'));
+      const session = row.session as Record<string, unknown>;
+      const results: Record<string, unknown> = {};
+      for (const [name, changed] of [
+        ['sessionId', { ...session, sessionId: 'y' }],
+        ['schemaVersion', { ...session, schemaVersion: 99 }],
+        ['modelVersion', { ...session, modelVersion: 'old-model' }],
+      ] as const) {
+        await raw(db, 'sessions', 'readwrite', (s) => s.put({ ...row, session: changed }));
+        const c = confirmNext(a);
+        results[name] = {
+          snapshot: await store.saveSnapshot(a, 0),
+          commit: await store.commitVisit(c.session, c.record, 0),
+          finish: await store.finishSession(abort(a, 5), 0),
+          discard: await store.discardActive('a', 0),
+          unchanged: JSON.stringify((await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('a'))).session) === JSON.stringify(changed),
+          visit: (await raw<unknown>(db, 'visits', 'readonly', (s) => s.get('a:1'))) !== undefined,
+        };
+      }
+      await raw(db, 'sessions', 'readwrite', (s) => s.delete('a'));
+      await raw(db, 'meta', 'readwrite', (s) => s.delete('active'));
+      const createCorrupt = await store.saveSnapshot(game('corrupt'), -1);
+      const loaded = await store.loadActive();
+      const discardCorrupt = await store.discardActive('corrupt', 0);
+      const corruptRowLeft = (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get('corrupt'))) !== undefined;
+      await raw(db, 'sessions', 'readwrite', (s) => s.delete('corrupt'));
+      await raw(db, 'meta', 'readwrite', (s) => s.delete('active'));
+      const emptyId = await store.saveSnapshot(game(''), -1);
+      return {
+        results,
+        createCorrupt,
+        loaded: loaded.kind === 'ok' ? { kind: 'ok', sessionId: loaded.session.sessionId } : loaded,
+        discardCorrupt,
+        corruptRowLeft,
+        emptyId,
+      };
+    }),
+
   /** A4・A5: 2 つの接続（別のタブと同じ）から同じ revision で書くと、後の方は conflict。同時に書いても 1 つだけ通る。 */
   twoConnections: (db: string) =>
     withStore(db, async (first) => {

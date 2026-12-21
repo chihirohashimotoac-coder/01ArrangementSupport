@@ -69,7 +69,7 @@ async function activeOf(store: CallerStore): Promise<{ sessionId: string; revisi
   return { sessionId: loaded.session.sessionId, revision: loaded.session.revision, status: loaded.session.status, visits: loaded.visits.length };
 }
 
-const ids = async (store: CallerStore): Promise<string[]> => {
+const ids = async (store: CallerStore): Promise<(string | null)[]> => {
   const list = await store.listHistory();
   if (list.kind !== 'ok') throw new Error(`listHistory: ${list.reason}`);
   return list.entries.map((e) => e.sessionId);
