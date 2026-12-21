@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CallerSettings, CallerVisitRecord, WrongAnswer } from './contract';
 import type { CallerVisit, VisitResult } from './match';
-import { buildCallerResult, median } from './result';
+import { buildCallerResult, isHistorySummary, median, type CallerHistorySummary } from './result';
 
 /** 手計算用の最小の明細（集計が読む項目だけを持つ）。 */
 function rec(
@@ -94,5 +94,54 @@ describe('buildCallerResult（手計算との照合）', () => {
 
   it('中央値は偶数件なら中央 2 件の平均', () => {
     expect([median([4, 1, 3, 2]), median([5]), median([])]).toEqual([2.5, 5, null]);
+  });
+});
+
+describe('isHistorySummary（Phase 4 例外措置 Major 5）', () => {
+  const ok: CallerHistorySummary = {
+    finishedAt: 1000,
+    status: 'complete',
+    players: 2,
+    bestOf: 3,
+    abilities: [
+      { first9: 60, average: 55 },
+      { first9: 40, average: 38 },
+    ],
+    presetIds: ['elite', null],
+    visits: 30,
+    firstTryRate: 0.9,
+    meanAnswerMs: 2100,
+    legWins: [2, 1],
+    winner: 0,
+  };
+  const holed = (length: number, fill: Record<number, unknown>): unknown[] => {
+    const a: unknown[] = [];
+    a.length = length;
+    for (const [i, v] of Object.entries(fill)) a[Number(i)] = v;
+    return a;
+  };
+
+  it('正常な要約は通す', () => {
+    expect(isHistorySummary(ok)).toBe(true);
+    expect(isHistorySummary(JSON.parse(JSON.stringify(ok)))).toBe(true);
+  });
+
+  it('配列（abilities・presetIds・legWins）に空き要素があれば、長さが合っていても正常として扱わない', () => {
+    const bad = {
+      abilities: { ...ok, abilities: holed(2, { 1: ok.abilities[1] }) },
+      presetIds: { ...ok, presetIds: holed(2, { 0: 'elite' }) },
+      legWins: { ...ok, legWins: holed(2, { 0: 2 }) },
+    };
+    const accepted = Object.entries(bad).filter(([, v]) => isHistorySummary(v)).map(([k]) => k);
+    expect(accepted).toEqual([]);
+  });
+
+  it('選手ごとの配列の長さが選手数と合わない要約は正常として扱わない', () => {
+    const bad = {
+      presetIds: { ...ok, presetIds: ['elite'] },
+      legWins: { ...ok, legWins: [2, 1, 0] },
+    };
+    const accepted = Object.entries(bad).filter(([, v]) => isHistorySummary(v)).map(([k]) => k);
+    expect(accepted).toEqual([]);
   });
 });

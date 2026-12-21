@@ -188,6 +188,33 @@ describe('CALLER の進行役', () => {
     expect(c.getState().session!.pending!.wrong).toHaveLength(2);
   });
 
+  it('Phase 4 例外措置 Minor 1: 専用ボタンの同じ答えは、表示し直した後に押し直せば別の試行として数え、同じ表示からの二重の処理は 1 回', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 11, 's1');
+    c.next();
+    await revealAll(c);
+    const p = c.getState().session!.pending!;
+    expect(p.visit.result).toBe('normal'); // BUST は誤答
+    const basis = () => c.getState().session!.pending!.wrong.length + c.getState().session!.pending!.inputErrors;
+    const seen = basis(); // 画面が表示した時点の回答の数
+    c.submit(p.visitId, 'score', { kind: 'bust' }, seen);
+    c.submit(p.visitId, 'score', { kind: 'bust' }, seen); // 同じ操作の二重の処理（表示し直す前）
+    expect(c.getState().session!.pending!.wrong).toHaveLength(1);
+    c.submit(p.visitId, 'score', { kind: 'bust' }, basis()); // 誤答を見た後に、もう一度 BUST を押した
+    c.submit(p.visitId, 'score', { kind: 'game-shot' }, basis());
+    expect(c.getState().session!.pending!.wrong.map((w) => w.answer.kind)).toEqual(['bust', 'bust', 'game-shot']);
+    c.submit('s1:999', 'score', { kind: 'bust' }, basis()); // 古い visitId は無視
+    expect(c.getState().session!.pending!.wrong).toHaveLength(3);
+    for (const [stage, input] of rightAnswers(c)) c.submit(p.visitId, stage, input);
+    c.submit(p.visitId, 'score', { kind: 'bust' }, basis()); // 正解した後の段階違いは無視
+    expect(c.getState().session!.pending!.wrong).toHaveLength(3);
+    const first = c.confirm(p.visitId);
+    expect(await c.confirm(p.visitId)).toBe(false); // 正解後の重複確定はしない
+    expect(await first).toBe(true);
+    expect(store.visits.get(p.visitId)!.wrong).toHaveLength(3); // 保存した明細も同じ回数
+  });
+
   it('入力エラーは誤答に数えず、誤答は記録して同じ段階に留まる', async () => {
     const store = new MemoryCallerStore();
     const c = new CallerController(store, () => 0);

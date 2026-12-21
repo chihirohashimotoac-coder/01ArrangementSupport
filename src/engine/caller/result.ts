@@ -168,16 +168,19 @@ export function isHistorySummary(v: unknown): v is CallerHistorySummary {
     (o.status === 'complete' || o.status === 'aborted') &&
     (o.players === 1 || o.players === 2) &&
     isNum(o.bestOf) &&
+    // 選手ごとの配列は選手数の長さで、空き要素も調べる（every は空き要素を飛ばすので Array.from を通す）
     Array.isArray(o.abilities) &&
     o.abilities.length === o.players &&
-    o.abilities.every((a) => typeof a === 'object' && a !== null && isNum((a as Record<string, unknown>).first9) && isNum((a as Record<string, unknown>).average)) &&
+    Array.from(o.abilities).every((a) => typeof a === 'object' && a !== null && isNum((a as Record<string, unknown>).first9) && isNum((a as Record<string, unknown>).average)) &&
     Array.isArray(o.presetIds) &&
-    o.presetIds.every((p) => p === null || typeof p === 'string') &&
+    o.presetIds.length === o.players &&
+    Array.from(o.presetIds).every((p) => p === null || typeof p === 'string') &&
     isNum(o.visits) &&
     isNumOrNull(o.firstTryRate) &&
     isNumOrNull(o.meanAnswerMs) &&
     Array.isArray(o.legWins) &&
-    o.legWins.every(isNum) &&
+    o.legWins.length === o.players &&
+    Array.from(o.legWins).every(isNum) &&
     isNumOrNull(o.winner)
   );
 }

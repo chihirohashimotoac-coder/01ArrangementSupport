@@ -20,7 +20,7 @@ import {
 } from '../engine/caller/contract';
 import { CALLER_MODEL_ID } from '../engine/caller/match';
 import { isCallerSessionId, restoreHistory, restoreSession } from '../engine/caller/restore';
-import { summarizeForHistory, type CallerHistorySummary } from '../engine/caller/result';
+import { isHistorySummary, summarizeForHistory, type CallerHistorySummary } from '../engine/caller/result';
 import { MAX_ORDER, sameFinish } from './callerFinish';
 
 interface Finished {
@@ -113,23 +113,38 @@ export class MemoryCallerStore implements CallerStore {
     const revision = expectedRevision + 1;
     const finished = structuredClone({ ...session, revision });
     const last = Math.max(-Infinity, ...[...this.history.values()].map(orderOf).filter((o) => o <= MAX_ORDER));
+    let order = Math.max(finished.updatedAt, last + 1);
+    // 上限を超える鍵は付けない（IndexedDB 実装の makeRoom と同じ）: 読める履歴だけを完了順のまま今の終了の前へ詰め直す
+    if (order > MAX_ORDER) {
+      order = finished.updatedAt;
+      let next = order;
+      for (const [sid, f] of this.readable().reverse()) {
+        next = Math.min(orderOf(f), next - 1);
+        this.history.set(sid, { ...f, order: next });
+      }
+    }
     this.history.set(session.sessionId, {
       session: finished,
       summary: summarizeForHistory(finished, this.visitsOf(session.sessionId)),
-      order: Math.min(MAX_ORDER, Math.max(finished.updatedAt, last + 1)),
+      order,
     });
     this.active = null;
     // 完了順（order、同じなら sessionId）で、履歴として読める記録の古いものから保持件数まで整理する（読めない記録は数えず消さない）
-    const order = [...this.history.entries()]
-      .filter(([sid, f]) => restoreHistory(f.session, this.visitsOf(sid), sid).ok)
-      .sort(([a, x], [b, y]) => orderOf(x) - orderOf(y) || (a < b ? -1 : 1));
+    const readable = this.readable();
     // いま終えた試合は消さない
-    for (const [sid] of order.filter(([sid]) => sid !== session.sessionId).slice(0, Math.max(0, order.length - CALLER_HISTORY_LIMIT))) {
+    for (const [sid] of readable.filter(([sid]) => sid !== session.sessionId).slice(0, Math.max(0, readable.length - CALLER_HISTORY_LIMIT))) {
       this.history.delete(sid);
       this.dropVisits(sid);
     }
     this.writes += 1;
     return { ok: true, revision };
+  }
+
+  /** 履歴として正常な記録（IndexedDB 実装の readableHistory と同じ条件）を完了順（order、同じなら sessionId）で。 */
+  private readable(): [string, Finished][] {
+    return [...this.history.entries()]
+      .filter(([sid, f]) => orderOf(f) <= MAX_ORDER && isHistorySummary(f.summary) && restoreHistory(f.session, this.visitsOf(sid), sid).ok)
+      .sort(([a, x], [b, y]) => orderOf(x) - orderOf(y) || (a < b ? -1 : 1));
   }
 
   async discardActive(sessionId: string, expectedRevision: number): Promise<SaveResult> {
@@ -156,7 +171,7 @@ export class MemoryCallerStore implements CallerStore {
     if (failure) return { kind: 'error', reason: failure.reason };
     const entries: CallerHistoryEntry[] = [...this.history.entries()]
       .sort(([a, x], [b, y]) => orderOf(y) - orderOf(x) || (a < b ? 1 : -1))
-      .map(([sessionId, f]) => ({ sessionId, summary: structuredClone(f.summary) }));
+      .map(([sessionId, f]) => ({ sessionId, summary: isHistorySummary(f.summary) && orderOf(f) <= MAX_ORDER ? structuredClone(f.summary) : null }));
     return { kind: 'ok', entries };
   }
 

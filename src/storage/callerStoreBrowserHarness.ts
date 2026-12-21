@@ -287,6 +287,53 @@ const harness = {
       return { finished, kept, firstIds, unindexedEntry, cleared, afterClear };
     }),
 
+  /**
+   * Phase 4 例外措置 Major 4・5: 壊れた行の索引値が完了順の上限ちょうどでも、その後に終えた正常な履歴は完了順を保ち、
+   * 直近 100 件の整理で新しい方を消さない（時計を戻した終了も含む）。要約の配列に空き要素がある行は読めない記録として数えず消さない。
+   */
+  orderSaturation: (db: string) =>
+    withStore(db, async (store) => {
+      const exists = async (key: IDBValidKey) => (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get(key))) !== undefined;
+      const finish = async (id: string, at: number) => {
+        const g = game(id);
+        await store.saveSnapshot(g, -1);
+        return store.finishSession(abort(g, at), 0);
+      };
+      await finish('x', 1);
+      const rowX = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('x'));
+      const corruptX = { ...rowX, session: { ...(rowX.session as object), schemaVersion: 99 }, finishedAt: 8.64e15 };
+      await raw(db, 'sessions', 'readwrite', (s) => s.put(corruptX));
+      await finish('h', 2);
+      const rowH = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('h'));
+      const holed: unknown[] = [];
+      holed.length = 1; // 長さを保って要素だけが無い
+      await raw(db, 'sessions', 'readwrite', (s) => s.put({ ...rowH, summary: { ...(rowH.summary as object), abilities: holed } }));
+      // x は要約が正常なので一覧には要約つきで出る（開くと読めない記録。Phase 3 からの挙動）。比べるのは正常な履歴だけ
+      const readableIds = async () => {
+        const list = await store.listHistory();
+        return list.kind === 'ok' ? list.entries.filter((e) => e.summary !== null && e.sessionId !== 'x').map((e) => e.sessionId) : [];
+      };
+      await finish('z00', 10);
+      await finish('a01', 11);
+      const early = await readableIds();
+      for (let i = 0; i < CALLER_HISTORY_LIMIT - 2; i += 1) await finish(`b${String(i).padStart(3, '0')}`, 20 + i);
+      const back = await finish('c-back', 5); // 端末の時計を戻して終えた
+      const kept = { z00: await exists('z00'), a01: await exists('a01'), b000: await exists('b000'), back: await exists('c-back'), x: await exists('x'), h: await exists('h') };
+      const ids = await readableIds();
+      const list = await store.listHistory();
+      const entries = list.kind === 'ok' ? list.entries : [];
+      const xAfter = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('x'));
+      return {
+        back,
+        early,
+        kept,
+        readable: { count: ids.length, first: ids.slice(0, 2), last: ids[ids.length - 1] },
+        h: entries.find((e) => e.sessionId === 'h') ?? null,
+        backShownAt: entries.find((e) => e.sessionId === 'c-back')?.summary?.finishedAt ?? null,
+        xUntouched: JSON.stringify(xAfter) === JSON.stringify(corruptX),
+      };
+    }),
+
   /** 監査 3/3 Major 1・Minor 3: 開いた後に中身が変わった進行中を、通常の保存・確定・終了・破棄で書き換えない。"corrupt" も普通の id。 */
   tamperedActive: (db: string) =>
     withStore(db, async (store) => {

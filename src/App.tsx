@@ -10,6 +10,7 @@ import { SettingsPage } from './pages/SettingsPage';
 import { VersionHistoryPage } from './pages/VersionHistoryPage';
 import { ReferencesPage } from './pages/ReferencesPage';
 import { UpdateBanner } from './components/UpdateBanner';
+import { setUpdateRisk } from './pwa/updateStore';
 import { LiveAnnouncer } from './components/LiveAnnouncer';
 import { AppMenu, MenuToggle, type MenuDestination } from './components/AppMenu';
 import { Breadcrumbs, type BreadcrumbItem } from './components/ui/Breadcrumbs';
@@ -76,6 +77,17 @@ export default function App() {
     const flags = callerSessionFlags(callerController.getState());
     return flags.unsaved ? 'unsaved' : flags.active ? 'active' : 'none';
   });
+  // 新しい版へ切り替わる時点の失うもの（読み込み直す直前に、いまの保存状態で確認し直すため。updateStore）
+  const sessionActiveRef = useRef(sessionActive);
+  useEffect(() => {
+    sessionActiveRef.current = sessionActive;
+  }, [sessionActive]);
+  useEffect(() => {
+    setUpdateRisk(() => {
+      const flags = callerSessionFlags(callerController.getState());
+      return flags.unsaved ? 2 : flags.active || sessionActiveRef.current ? 1 : 0;
+    });
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   /** パンくずの末尾に添える、画面の中の状況（「残り 103」「3 / 10 問目」など）。 */
   const [context, setContext] = useState<string | null>(null);

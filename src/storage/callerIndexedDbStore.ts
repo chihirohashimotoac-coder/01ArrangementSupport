@@ -106,7 +106,7 @@ function readableHistory(row: SessionRow, visits: readonly unknown[]): boolean {
   );
 }
 
-// 完了順の鍵は MAX_ORDER 以内だけを有効とする（超える値は壊れた行）。採番もこの範囲だけを見て範囲内に収める（範囲外の後ろへ採番すると同じ値が続く）
+// 完了順の鍵は MAX_ORDER 以内だけを有効とする（超える値は壊れた行）。採番はこの範囲だけを見て、超えるときは読める履歴を詰め直す（makeRoom）
 /** 完了順の鍵。数でない・範囲外の索引値の行は null（自動整理では数えず、一覧では読めない記録）。 */
 const orderKey = (row: SessionRow): number | null =>
   typeof row.finishedAt === 'number' && Number.isFinite(row.finishedAt) && row.finishedAt <= MAX_ORDER ? row.finishedAt : null;
@@ -272,6 +272,14 @@ export class IndexedDbCallerStore implements CallerStore {
   private async prune(tx: IDBTransaction, keep: string): Promise<void> {
     const rows = await this.finishedRows(tx);
     if (rows.length <= CALLER_HISTORY_LIMIT) return;
+    const readable = await this.readableOf(tx, rows);
+    // いま終えた試合は消さない（索引値が壊れた行と同じ値になっても、保存に成功した結果を同じトランザクションで消さない）
+    const candidates = readable.filter((row) => row.sessionId !== keep);
+    for (const row of candidates.slice(0, Math.max(0, readable.length - CALLER_HISTORY_LIMIT))) await this.deleteSession(tx, row.sessionId);
+  }
+
+  /** 行のうち履歴として正常なもの（並びはそのまま）。明細を 1 回でまとめて読み、形と件数を確かめる。 */
+  private async readableOf<T extends SessionRow & { readonly sessionId: string }>(tx: IDBTransaction, rows: readonly T[]): Promise<T[]> {
     const visitsOf = new Map<string, unknown[]>();
     for (const v of (await req(tx.objectStore(VISITS).getAll())) as unknown[]) {
       const sid = isObj(v) ? v.sessionId : undefined;
@@ -280,10 +288,22 @@ export class IndexedDbCallerStore implements CallerStore {
       if (list) list.push(v);
       else visitsOf.set(sid, [v]);
     }
-    const readable = rows.filter((row) => readableHistory(row, visitsOf.get(row.sessionId) ?? []));
-    // いま終えた試合は消さない（索引値が壊れた行と同じ値になっても、保存に成功した結果を同じトランザクションで消さない）
-    const candidates = readable.filter((row) => row.sessionId !== keep);
-    for (const row of candidates.slice(0, Math.max(0, readable.length - CALLER_HISTORY_LIMIT))) await this.deleteSession(tx, row.sessionId);
+    return rows.filter((row) => readableHistory(row, visitsOf.get(row.sessionId) ?? []));
+  }
+
+  /**
+   * 完了順の鍵が上限に達したとき（範囲内の最大値が上限ちょうどの行があるときだけ起きる）、今の終了（鍵 top）の前へ
+   * 読める履歴だけを完了順のまま詰め直す。後ろから見て、top より小さく、後の行より小さい鍵になるよう下げる（足りている行は書かない）。
+   * 読めない行・壊れた行は書き換えない（数えず、消さない）。表示の日時（要約の finishedAt）は変えない。
+   */
+  private async makeRoom(tx: IDBTransaction, top: number): Promise<void> {
+    const readable = await this.readableOf(tx, await this.finishedRows(tx));
+    let next = top;
+    for (const row of readable.reverse()) {
+      const key = Math.min(row.finishedAt as number, next - 1);
+      if (key !== row.finishedAt) await req(tx.objectStore(SESSIONS).put({ ...row, finishedAt: key }));
+      next = key;
+    }
   }
 
   private static saved(outcome: Outcome<number>): SaveResult {
@@ -356,11 +376,17 @@ export class IndexedDbCallerStore implements CallerStore {
         visits.sort((a, b) => a.sequence - b.sequence);
         // 索引の finishedAt は完了順の鍵: 端末の時計が戻っても、登録済みの履歴より後にする（表示の日時は要約の finishedAt のまま）
         const last = (await req(sessions.index('finishedAt').openCursor(IDBKeyRange.upperBound(MAX_ORDER), 'prev')))?.key;
+        let finishedAt = typeof last === 'number' ? Math.max(final.updatedAt, last + 1) : final.updatedAt;
+        // 上限を超える鍵は付けない（頭打ちにすると同じ鍵が続き、完了順が失われる）。読める履歴を今の終了の前へ詰め直す
+        if (finishedAt > MAX_ORDER) {
+          finishedAt = final.updatedAt;
+          await this.makeRoom(tx, finishedAt);
+        }
         const row: SessionRow = {
           sessionId: session.sessionId,
           state: 'finished',
           session: final,
-          finishedAt: Math.min(MAX_ORDER, typeof last === 'number' ? Math.max(final.updatedAt, last + 1) : final.updatedAt),
+          finishedAt,
           summary: summarizeForHistory(final, visits),
         };
         await req(sessions.put(row));

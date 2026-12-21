@@ -4,6 +4,7 @@ import {
   dismissUpdate,
   getUpdateState,
   subscribeUpdateState,
+  type UpdateRisk,
 } from '../pwa/updateStore';
 import { ConfirmDialog } from './ui/Modal';
 import './UpdateBanner.css';
@@ -29,6 +30,8 @@ export function UpdateBanner({ sessionActive = false, sessionUnsaved = false }: 
   const state = useSyncExternalStore(subscribeUpdateState, getUpdateState, getUpdateState);
   const [confirming, setConfirming] = useState(false);
   if (state !== 'available') return null;
+  /** 画面に示した（確認した）失うもの。新しい版へ切り替わる時点でこれより増えていたら、確認し直す（updateStore）。 */
+  const risk: UpdateRisk = sessionUnsaved ? 2 : sessionActive ? 1 : 0;
 
   return (
     <div className="update-banner" role="status" data-testid="update-banner">
@@ -38,7 +41,7 @@ export function UpdateBanner({ sessionActive = false, sessionUnsaved = false }: 
           type="button"
           className="update-banner__apply"
           data-testid="update-banner-apply"
-          onClick={() => (sessionActive ? setConfirming(true) : applyPendingUpdate())}
+          onClick={() => (sessionActive ? setConfirming(true) : applyPendingUpdate(risk))}
         >
           更新
         </button>
@@ -57,7 +60,7 @@ export function UpdateBanner({ sessionActive = false, sessionUnsaved = false }: 
         confirmLabel="更新する"
         onConfirm={() => {
           setConfirming(false);
-          applyPendingUpdate();
+          applyPendingUpdate(risk);
         }}
         onCancel={() => setConfirming(false)}
         testId="update-confirm"

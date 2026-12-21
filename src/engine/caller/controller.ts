@@ -339,11 +339,17 @@ export class CallerController {
     void this.snapshot();
   }
 
-  submit(visitId: string, stage: 'score' | 'remaining', input: CallerInput): void {
+  /**
+   * 回答する。basis は画面がその操作を表示した時点の回答の数（誤答 + 入力エラー）。専用ボタン（BUST・GAME SHOT）は
+   * 同じ表示からの同じ答えだけを二重の処理として除き、誤答を見た後（表示し直した後）に押し直した答えは別の試行として数える。
+   * 数字の入力は、編集していない同じ送信を除く（setDraft で解く）。basis を渡さない呼び出しは、同じ種類の連続を除く（従来どおり）。
+   */
+  submit(visitId: string, stage: 'score' | 'remaining', input: CallerInput, basis?: number): void {
     const s = this.ready();
     const p = s?.pending;
     if (s === null || s.status !== 'active' || p == null || p.visitId !== visitId || p.stage !== stage) return;
-    const attempt = `${visitId}|${stage}|${input.kind === 'text' ? `text:${input.text.trim()}` : input.kind}`;
+    const button = basis === undefined ? input.kind : `${input.kind}@${basis}`; // basis が無ければ従来どおり同じ種類の連続を除く
+    const attempt = `${visitId}|${stage}|${input.kind === 'text' ? `text:${input.text.trim()}` : button}`;
     if (attempt === this.lastAttempt) return;
     this.lastAttempt = attempt;
     const value = input.kind === 'text' ? parseNumberAnswer(input.text, stage) : input;

@@ -660,10 +660,12 @@ function CallerPlayView({
     if (stage === 'confirming') announce('正解');
   }, [stage, visitId]);
 
+  // 表示した時点の回答の数（専用ボタンの押し直しを、同じ表示からの二重の処理と区別するため。controller.submit）
+  const basis = (pending?.wrong.length ?? 0) + (pending?.inputErrors ?? 0);
   const submit = (input: CallerInput) => {
     if (!answering || visitId === null || (stage !== 'score' && stage !== 'remaining')) return;
     flushClock();
-    controller.submit(visitId, stage, input);
+    controller.submit(visitId, stage, input, basis);
   };
   const pauseNow = () => {
     flushClock();

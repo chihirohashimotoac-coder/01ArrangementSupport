@@ -145,6 +145,19 @@ test.describe('CALLER の保存（実 IndexedDB）', () => {
     expect(r.afterClear).toEqual({ b050: false, new: false, x: false });
   });
 
+  test('Phase 4 例外措置 Major 4・5: 完了順の上限ちょうどの壊れた行があっても正常な履歴は完了順を保ち新しい方を消さず、要約に空き要素のある行は数えず消さない', async ({ page }) => {
+    test.setTimeout(180_000);
+    await harnessPage(page);
+    const r = await page.evaluate(() => window.callerStoreHarness.orderSaturation('caller-order-saturation'));
+    expect(r.back).toEqual({ ok: true, revision: 1 });
+    expect(r.early).toEqual(['a01', 'z00']); // 後に終えた a01 が新しい
+    expect(r.kept).toEqual({ z00: false, a01: true, b000: true, back: true, x: true, h: true });
+    expect(r.readable).toEqual({ count: 100, first: ['c-back', 'b097'], last: 'a01' });
+    expect(r.h).toEqual({ sessionId: 'h', summary: null });
+    expect(r.backShownAt).toBe(5); // 表示の日時は終了時刻のまま
+    expect(r.xUntouched).toBe(true); // 壊れた行は書き換えない
+  });
+
   test('監査 3/3 Major 1・Minor 3: 開いた後に中身が変わった進行中は、通常の保存・確定・終了・破棄で書き換えない。"corrupt" も普通の id', async ({ page }) => {
     await harnessPage(page);
     const r = await page.evaluate(() => window.callerStoreHarness.tamperedActive('caller-tampered-active'));

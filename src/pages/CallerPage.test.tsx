@@ -89,6 +89,44 @@ describe('CallerPage', () => {
     expect(screen.queryByTestId('caller-result-saving')).toBeNull();
   });
 
+  it('Phase 4 例外措置 Minor 1: BUST ボタンで誤答した後にもう一度 BUST を押すと、別の試行として誤答に数え、結果の明細も同じ回数', async () => {
+    vi.useFakeTimers();
+    const store = new MemoryCallerStore();
+    const controller = new CallerController(store);
+    render(<CallerPage controller={controller} />);
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    // 通常のビジットの得点の段階まで進める（BUST・GAME SHOT のビジットは正しく答えて飛ばす）
+    await act(async () => {
+      for (let guard = 0; guard < 50; guard += 1) {
+        if (controller.getState().session!.pending === null) controller.next();
+        await vi.advanceTimersByTimeAsync(0);
+        const id = controller.getState().session!.pending!.visitId;
+        while (controller.getState().session!.pending!.stage === 'revealing') controller.reveal(id, controller.getState().session!.pending!.revealed);
+        const v = controller.getState().session!.pending!.visit;
+        if (v.result === 'normal') break;
+        controller.submit(id, 'score', { kind: v.result === 'bust' ? 'bust' : 'game-shot' });
+        await controller.confirm(id);
+        controller.release(id);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+    });
+    const p = controller.getState().session!.pending!;
+    expect(p.stage).toBe('score');
+    fireEvent.click(screen.getByTestId('caller-bust'));
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-bust')); // 誤答の表示を見てから、もう一度押した
+    await settle();
+    expect(controller.getState().session!.pending!.wrong.map((w) => w.answer.kind)).toEqual(['bust', 'bust']);
+    await act(async () => {
+      controller.submit(p.visitId, 'score', { kind: 'text', text: String(p.visit.scored) });
+      controller.submit(p.visitId, 'remaining', { kind: 'text', text: String(p.visit.remainingAfter) });
+      await controller.confirm(p.visitId);
+    });
+    expect(store.visits.get(p.visitId)!.wrong).toHaveLength(2);
+  });
+
   it('開発時の StrictMode（Effect の再実行）でも、開始しただけでは中断しない', async () => {
     vi.useFakeTimers();
     const controller = new CallerController(new MemoryCallerStore());
