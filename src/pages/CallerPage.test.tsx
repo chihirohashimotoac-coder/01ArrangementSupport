@@ -23,6 +23,7 @@ describe('CallerPage', () => {
     const store = new MemoryCallerStore();
     const controller = new CallerController(store);
     render(<CallerPage controller={controller} />);
+    await settle(); // 保存先の進行中の確認を待つ
     fireEvent.click(screen.getByTestId('caller-start'));
     await settle();
     fireEvent.click(screen.getByTestId('caller-pause'));
@@ -52,6 +53,7 @@ describe('CallerPage', () => {
         <CallerPage controller={controller} />
       </StrictMode>,
     );
+    await settle(); // 保存先の進行中の確認を待つ
     fireEvent.click(screen.getByTestId('caller-start'));
     await settle();
     expect(controller.getState().session!.status).toBe('active');
@@ -69,6 +71,7 @@ describe('CallerPage', () => {
     };
     const controller = new CallerController(store);
     render(<CallerPage controller={controller} />);
+    await settle(); // 保存先の進行中の確認を待つ
     fireEvent.click(screen.getByTestId('caller-start'));
     await settle();
     const first = controller.getState().session!.sessionId;
@@ -99,6 +102,7 @@ describe('CallerPage', () => {
     const store = new MemoryCallerStore();
     const controller = new CallerController(store);
     const view = render(<CallerPage controller={controller} />);
+    await settle(); // 保存先の進行中の確認を待つ
     fireEvent.click(screen.getByTestId('caller-start'));
     for (let i = 0; i < 10 && controller.getState().session?.pending?.stage !== 'score'; i += 1) {
       await act(async () => {
@@ -119,6 +123,7 @@ describe('CallerPage', () => {
     const store = new MemoryCallerStore();
     const controller = new CallerController(store);
     render(<CallerPage controller={controller} />);
+    await settle(); // 保存先の進行中の確認を待つ
     fireEvent.click(screen.getByTestId('caller-start'));
     await settle();
     store.fail = 'quota';
@@ -148,6 +153,7 @@ describe('CallerPage', () => {
     const store = new MemoryCallerStore();
     const controller = new CallerController(store);
     render(<CallerPage controller={controller} />);
+    await settle(); // 保存先の進行中の確認を待つ
     fireEvent.click(screen.getByTestId('caller-start'));
     for (let i = 0; i < 10 && controller.getState().session?.pending?.stage !== 'score'; i += 1) {
       await act(async () => {

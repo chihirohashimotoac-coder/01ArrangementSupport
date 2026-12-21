@@ -67,6 +67,8 @@ export default function App() {
   const [practiceInitial, setPracticeInitial] = useState<number | null>(null);
   /** TRAINING / SIMULATION が進行中か（更新バナーで確認を出すため）。 */
   const [sessionActive, setSessionActive] = useState(false);
+  /** 進行中の内容に、保存を確認できていない部分がある（CALLER の保存の失敗・保存せずに続ける・保存の途中）。 */
+  const [sessionUnsaved, setSessionUnsaved] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   /** パンくずの末尾に添える、画面の中の状況（「残り 103」「3 / 10 問目」など）。 */
   const [context, setContext] = useState<string | null>(null);
@@ -215,7 +217,7 @@ export default function App() {
   return (
     <div className="app" data-theme={preferences.theme}>
       {/* 更新が待機しているときだけ出る。どの画面でも、いちばん上。 */}
-      <UpdateBanner sessionActive={sessionActive} />
+      <UpdateBanner sessionActive={sessionActive} sessionUnsaved={sessionUnsaved} />
 
       {/*
         ヘッダー = アプリ名 / モードの切り替え / メニュー。
@@ -301,7 +303,7 @@ export default function App() {
             <SimulationPage onContextChange={setContext} onSessionActiveChange={setSessionActive} />
           )}
           {tab === 'caller' && (
-            <CallerPage onContextChange={setContext} onSessionActiveChange={setSessionActive} />
+            <CallerPage onContextChange={setContext} onSessionActiveChange={setSessionActive} onSessionUnsavedChange={setSessionUnsaved} />
           )}
           {tab === 'settings' && <SettingsPage theme={preferences.theme} onThemeChange={setTheme} />}
           {tab === 'history' && <VersionHistoryPage onBack={backToHome} />}

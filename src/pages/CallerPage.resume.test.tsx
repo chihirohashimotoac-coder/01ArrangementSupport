@@ -1,0 +1,140 @@
+/**
+ * CALLER の画面: 保存先に残った進行中の再開・保存せずに続けた分の明示・読めない保存・別のタブとの競合・履歴。
+ * 保存先はメモリ実装（IndexedDB 実装は e2e/caller-store.spec.ts と e2e/caller.spec.ts の実ブラウザで確かめる）。
+ */
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CallerController } from '../engine/caller/controller';
+import { MemoryCallerStore } from '../storage/callerMemoryStore';
+import { CALLER_UNSAVED_KEY } from '../storage/callerUnsavedMarker';
+import { CallerPage } from './CallerPage';
+
+const settle = () =>
+  act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  localStorage.clear();
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+async function open(store: MemoryCallerStore): Promise<CallerController> {
+  const controller = new CallerController(store);
+  render(<CallerPage controller={controller} />);
+  await settle();
+  return controller;
+}
+
+/** 開始して最初のビジットの開示まで進め、中断して画面を閉じる（保存先に進行中が残る）。 */
+async function leaveMidGame(store: MemoryCallerStore): Promise<void> {
+  await open(store);
+  fireEvent.click(screen.getByTestId('caller-start'));
+  await settle();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  fireEvent.click(screen.getByTestId('caller-pause'));
+  await settle();
+  cleanup();
+}
+
+describe('CallerPage（再開・履歴）', () => {
+  it('保存先の進行中を「続きから再開」で中断の状態から再開し、最後に保存した時点のまま続ける', async () => {
+    const store = new MemoryCallerStore();
+    await leaveMidGame(store);
+    const saved = structuredClone(store.active!);
+
+    const controller = await open(store);
+    expect(screen.getByTestId('caller-saved')).toHaveTextContent('最後に保存した時点から再開します');
+    expect(screen.queryByTestId('caller-saved-lost')).toBeNull();
+    fireEvent.click(screen.getByTestId('caller-resume-saved'));
+    await settle();
+    expect(screen.getByTestId('caller-paused')).toBeInTheDocument();
+    expect(controller.getState().session!.pending).toEqual(saved.pending);
+    fireEvent.click(screen.getByTestId('caller-resume'));
+    await settle();
+    expect(controller.getState().session!.status).toBe('active');
+    expect(store.active!.revision).toBe(saved.revision + 1);
+  });
+
+  it('「保存せずに続ける」の後に開き直すと、その後の進行が失われていることと再開地点を明示する', async () => {
+    const store = new MemoryCallerStore();
+    await open(store);
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    store.fail = 'quota';
+    fireEvent.click(screen.getByTestId('caller-pause'));
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-continue-unsaved'));
+    await settle();
+    expect(screen.getByTestId('caller-unsaved')).toHaveTextContent('最後に保存できた時点まで戻ります');
+    expect(localStorage.getItem(CALLER_UNSAVED_KEY)).not.toBeNull();
+    cleanup();
+
+    await open(store);
+    expect(screen.getByTestId('caller-saved-lost')).toHaveTextContent('その後の進行は保存されていません');
+  });
+
+  it('読めない保存は消さずに再開できないと示し、確認の後にだけ削除する（それまで新しく始められない）', async () => {
+    const store = new MemoryCallerStore();
+    await leaveMidGame(store);
+    store.active = { ...store.active!, called: { ...store.active!.called, remaining: [1] } };
+
+    await open(store);
+    expect(screen.getByTestId('caller-saved-unreadable')).toHaveTextContent('保存データが壊れているため再開できません');
+    expect(screen.getByTestId('caller-start')).toBeDisabled();
+    expect(store.active).not.toBeNull();
+    fireEvent.click(screen.getByTestId('caller-saved-delete'));
+    fireEvent.click(screen.getByTestId('caller-delete-saved-dialog-cancel'));
+    expect(store.active).not.toBeNull();
+    fireEvent.click(screen.getByTestId('caller-saved-delete'));
+    fireEvent.click(screen.getByTestId('caller-delete-saved-dialog-confirm'));
+    await settle();
+    expect(store.active).toBeNull();
+    expect(screen.getByTestId('caller-start')).toBeEnabled();
+  });
+
+  it('新しく始めるときの破棄は読んだときの revision のまま。別のタブが更新していたら消さずに最新を読み直す', async () => {
+    const store = new MemoryCallerStore();
+    await leaveMidGame(store);
+    await open(store);
+    // 読んだ後に別のタブが同じ試合を更新した
+    store.active = { ...store.active!, revision: store.active!.revision + 1 };
+    const other = structuredClone(store.active);
+    fireEvent.click(screen.getByTestId('caller-start'));
+    fireEvent.click(screen.getByTestId('caller-discard-dialog-confirm'));
+    await settle();
+    expect(screen.getByTestId('caller-saved-note')).toHaveTextContent('破棄しませんでした');
+    expect(store.active).toEqual(other);
+    expect(screen.getByTestId('caller-settings')).toBeInTheDocument();
+  });
+
+  it('中止した練習は履歴に入り、詳細の表示と確認つきの削除ができる（進行中は一覧に出ない）', async () => {
+    const store = new MemoryCallerStore();
+    await open(store);
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-abort'));
+    fireEvent.click(screen.getByTestId('caller-abort-dialog-confirm'));
+    await settle();
+    expect(screen.getByTestId('caller-result-details')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('caller-result-settings'));
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-open-history'));
+    await settle();
+    expect(screen.getAllByTestId('caller-history-item')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('caller-history-item'));
+    await settle();
+    expect(screen.getByTestId('caller-history-detail')).toHaveTextContent('中止');
+    fireEvent.click(screen.getByTestId('caller-history-delete'));
+    fireEvent.click(screen.getByTestId('caller-history-confirm-confirm'));
+    await settle();
+    expect(screen.getByTestId('caller-history-empty')).toBeInTheDocument();
+    expect(store.history.size).toBe(0);
+  });
+});

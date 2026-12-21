@@ -324,3 +324,49 @@
 }
 .caller__stats dt { color: var(--text-dim); font-size: var(--text-2xs); font-weight: 700; }
 .caller__stats dd { margin: 0; font-size: var(--text-lg); font-weight: 800; font-variant-numeric: tabular-nums; }
+
+/* --- 再開・結果の詳細・履歴（Phase 3） ---------------------------------------- */
+.caller__intro { display: grid; gap: var(--space-2); justify-items: start; }
+.caller__suspended--alert { border-color: var(--danger); background: var(--surface); }
+.caller__suspended .caller__warning,
+.caller__suspended .caller__note { flex-basis: 100%; }
+.caller__result { max-height: min(80vh, 48rem); overflow-y: auto; }
+.caller--history { max-width: var(--reading-max); margin: 0 auto; }
+
+.caller-result { display: grid; gap: var(--space-3); min-width: 0; }
+.caller-result__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.caller-result__table caption {
+  margin-bottom: var(--space-1);
+  color: var(--text-dim);
+  font-size: var(--text-2xs);
+  font-weight: 700;
+  text-align: left;
+}
+.caller-result__table th,
+.caller-result__table td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+.caller-result__table thead th { color: var(--text-dim); font-size: var(--text-2xs); }
+.caller-result__table tbody th { font-weight: 650; }
+.caller-result__visits summary { cursor: pointer; font-weight: 700; min-height: var(--tap); display: flex; align-items: center; }
+.caller-result__scroll { overflow-x: auto; }
+.caller-result__scroll .caller-result__table { min-width: 36rem; }
+
+.caller-history__list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.caller .caller-history__item {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--space-3);
+  text-align: left;
+  font-weight: 600;
+}
+.caller-history__when { font-weight: 800; }

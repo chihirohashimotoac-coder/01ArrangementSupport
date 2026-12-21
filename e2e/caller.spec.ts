@@ -61,6 +61,7 @@ test.describe('CALLER', () => {
     expect(visits.some((v) => v.result === 'bust')).toBe(true);
     expect(visits.at(-1)!.result).toBe('checkout');
     let wrongGiven = 0;
+    const wrongVisits = new Set<number>();
     // 開示の途中・確定表示の間も、一度描いたマーカー（同じ id）の座標が変わらないことを DOM の変化ごとに確かめる（R08）。
     await page.evaluate(() => {
       const seen = new Map<string, string>();
@@ -103,6 +104,7 @@ test.describe('CALLER', () => {
         await page.getByTestId('caller-submit').click();
         await expect(page.getByTestId('caller-feedback')).toHaveText('不正解、もう一度');
         wrongGiven += 1;
+        wrongVisits.add(n);
       }
 
       if (v.result === 'bust') {
@@ -110,6 +112,7 @@ test.describe('CALLER', () => {
         await input(page).press('Enter');
         await expect(page.getByTestId('caller-feedback')).toHaveText('不正解、もう一度');
         wrongGiven += 1;
+        wrongVisits.add(n);
         await page.getByTestId('caller-bust').click();
       } else if (v.result === 'checkout') {
         await page.getByTestId('caller-game-shot').click();
@@ -137,7 +140,7 @@ test.describe('CALLER', () => {
 
     await expect(page.getByTestId('caller-result')).toBeVisible();
     await expect(page.getByTestId('caller-result-visits')).toHaveText(String(visits.length));
-    await expect(page.getByTestId('caller-result-wrong')).toHaveText(String(wrongGiven));
+    await expect(page.getByTestId('caller-result-wrong')).toHaveText(`${wrongGiven} / ${wrongVisits.size}`);
   });
 
   test('着弾マーカーは塗り・線を含めて半径 3.5 以内で、影・ハロー・アニメーションを持たない', async ({ page }) => {

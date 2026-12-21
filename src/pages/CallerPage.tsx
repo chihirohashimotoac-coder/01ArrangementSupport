@@ -6,14 +6,14 @@
  * - 投擲間隔・確定表示・回答時間のタイマーを動かす（中断中・非表示中は止める）
  * だけを担う。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { Dartboard, type BoardMarker } from '../components/Dartboard';
 import { RadioGroup } from '../components/ui/RadioGroup';
 import { Select } from '../components/ui/Select';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { announce } from '../components/liveAnnouncement';
 import { CALLER_PRESETS } from '../engine/caller/ability';
-import type { CallerSettings, SaveFailure, TempoSetting } from '../engine/caller/contract';
+import type { CallerSettings, LoadResult, TempoSetting, UnreadableReason } from '../engine/caller/contract';
 import { CallerController, type CallerInput } from '../engine/caller/controller';
 import { BEST_OF_OPTIONS, type BestOf } from '../engine/caller/match';
 import { ANSWER_RANGE, CONFIRM_MS, revealedDarts } from '../engine/caller/session';
@@ -27,19 +27,20 @@ import {
   type CallerPreferences,
   type SettingsIssue,
 } from '../engine/caller/settingsInput';
-import { MemoryCallerStore } from '../storage/callerMemoryStore';
+import { IndexedDbCallerStore } from '../storage/callerIndexedDbStore';
+import { clearCallerUnsaved, isCallerUnsaved, markCallerUnsaved } from '../storage/callerUnsavedMarker';
+import { CallerHistoryView, CallerResultDetails } from './CallerHistory';
+import { FAILURE_JA, playerName } from './callerText';
 import { loadCallerPreferences, saveCallerPreferences } from '../storage/callerSettings';
 import './CallerPage.css';
 
-/** 画面を移っても中断した試合を保てるよう、アプリの中で 1 つだけ持つ（タブを閉じると消える）。 */
-const defaultController = new CallerController(new MemoryCallerStore());
+/** 画面を移っても進行中の試合を保てるよう、アプリの中で 1 つだけ持つ（保存先は端末内の IndexedDB）。 */
+const defaultController = new CallerController(new IndexedDbCallerStore());
 
-const FAILURE_JA: Readonly<Record<SaveFailure, string>> = {
-  conflict: '別のタブなどで同じ練習が更新されたため、この画面からは続けられません。',
-  quota: '保存容量が足りないため、保存できませんでした。',
-  denied: '保存が許可されていないため、保存できませんでした。',
-  unavailable: '保存先を利用できないため、保存できませんでした。',
-  error: '保存に失敗しました。',
+const UNREADABLE_JA: Readonly<Record<UnreadableReason, string>> = {
+  'unknown-schema': '別の版のアプリで保存されたか、形式が分からないため再開できません。',
+  'model-mismatch': '投擲モデルが更新されたため、この練習は再開できません（結果を変えないよう、投擲を引き直すことはしません）。',
+  corrupt: '保存データが壊れているため再開できません。',
 };
 
 const CUSTOM = 'custom';
@@ -58,17 +59,18 @@ function newSessionId(): string {
   return Array.from(a, (n) => n.toString(16).padStart(8, '0')).join('');
 }
 
-const playerName = (players: number, index: number) => (players === 1 ? 'Player' : `Player ${index + 1}`);
 const tempoLabel = (ms: number) => `一定 ${ms / 1000} 秒`;
 
 export interface CallerPageProps {
   readonly onContextChange?: (label: string | null) => void;
   readonly onSessionActiveChange?: (active: boolean) => void;
+  /** 進行中の内容に、保存を確認できていない部分がある（更新バナーの確認で伝える）。 */
+  readonly onSessionUnsavedChange?: (unsaved: boolean) => void;
   /** テスト用（既定はアプリで 1 つの進行役）。 */
   readonly controller?: CallerController;
 }
 
-export function CallerPage({ onContextChange, onSessionActiveChange, controller = defaultController }: CallerPageProps) {
+export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUnsavedChange, controller = defaultController }: CallerPageProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
   const session = state.session;
   const over = session !== null && (session.status === 'complete' || session.status === 'aborted');
@@ -80,12 +82,63 @@ export function CallerPage({ onContextChange, onSessionActiveChange, controller 
   const active = session !== null && !over;
   useEffect(() => onSessionActiveChange?.(active), [active, onSessionActiveChange]);
   useEffect(() => () => onSessionActiveChange?.(false), [onSessionActiveChange]);
+  // 保存せずに続けている・保存の失敗中・保存の途中は、再読み込みで最後に保存できた時点まで戻る
+  const unsaved = active && (state.unsaved || state.failure !== null || state.busy);
+  useEffect(() => onSessionUnsavedChange?.(unsaved), [unsaved, onSessionUnsavedChange]);
+  useEffect(() => () => onSessionUnsavedChange?.(false), [onSessionUnsavedChange]);
+  const [view, setView] = useState<'main' | 'history'>('main');
+
+  // 保存先に残っている進行中の練習（この画面に試合が無いときだけ読む。検証済み・読めないものは消さない）
+  const [saved, setSaved] = useState<LoadResult | null>(null);
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+  const [reloadSaved, setReloadSaved] = useState(0);
+  const [confirmDeleteSaved, setConfirmDeleteSaved] = useState(false);
+  useEffect(() => {
+    if (session !== null) return;
+    let live = true;
+    void controller.store.loadActive().then((loaded) => {
+      if (!live) return;
+      if (loaded.kind === 'none') clearCallerUnsaved();
+      setSaved(loaded);
+    });
+    return () => {
+      live = false;
+    };
+  }, [controller, session, reloadSaved]);
+  const refreshSaved = () => {
+    setSaved(null);
+    setReloadSaved((n) => n + 1);
+  };
+  const resumeSaved = () => {
+    if (saved?.kind !== 'ok') return;
+    setSavedNote(null);
+    setSaved(null);
+    if (!controller.restore(saved.session, saved.visits)) setReloadSaved((n) => n + 1);
+  };
+  const deleteUnreadable = async () => {
+    setConfirmDeleteSaved(false);
+    if (saved?.kind !== 'unreadable') return;
+    const r = await controller.store.discardUnreadable(saved.sessionId, saved.revision);
+    setSavedNote(r.ok ? null : r.reason === 'conflict' ? '別のタブなどで更新されたため、削除しませんでした。最新の状態を確認してください。' : `削除できませんでした。${FAILURE_JA[r.reason]}`);
+    refreshSaved();
+  };
   const contextLabel = session !== null && !showSettings ? `Leg ${session.called.leg}` : null;
   useEffect(() => onContextChange?.(contextLabel), [contextLabel, onContextChange]);
   useEffect(() => () => onContextChange?.(null), [onContextChange]);
 
   const startWith = useCallback(
     async (settings: CallerSettings) => {
+      // 保存先に残っている進行中は、読んだときの revision のまま破棄できたときだけ新しく始める（別のタブの更新は消さない）。
+      if (session === null && saved?.kind === 'ok') {
+        const r = await controller.store.discardActive(saved.session.sessionId, saved.session.revision);
+        setSaved(null);
+        setReloadSaved((n) => n + 1);
+        if (!r.ok) {
+          setSavedNote(r.reason === 'conflict' ? '別のタブなどで更新されたため、破棄しませんでした。最新の状態を確認してください。' : `破棄できませんでした。${FAILURE_JA[r.reason]}`);
+          return;
+        }
+      }
+      setSavedNote(null);
       // 破棄の保存に失敗したら、元の試合のまま失敗の表示に任せる（開始しない）。
       if (session !== null && !over) {
         if (!(await controller.discard())) return;
@@ -93,23 +146,51 @@ export function CallerPage({ onContextChange, onSessionActiveChange, controller 
       setShowSettings(false);
       await controller.start(settings, randomUint32(), newSessionId());
     },
-    [controller, session, over],
+    [controller, session, over, saved],
   );
 
+  const onSettingsScreen = session === null || (showSettings && state.failure === null);
+  if (onSettingsScreen && view === 'history') return <CallerHistoryView store={controller.store} onBack={() => setView('main')} />;
+
   // 保存の失敗（設定画面からの破棄の失敗を含む）は練習画面の失敗表示で選ばせる。
-  if (session === null || (showSettings && state.failure === null)) {
+  if (onSettingsScreen) {
+    const savedOk = session === null && saved?.kind === 'ok' ? saved : null;
     return (
       <>
         <CallerSettingsView
           suspended={active}
-          busy={state.busy}
+          busy={state.busy || (session === null && saved === null)}
+          blocked={session === null && saved?.kind === 'unreadable'}
+          banner={
+            session === null ? (
+              <SavedSessionCard
+                saved={saved}
+                note={savedNote}
+                onResume={resumeSaved}
+                onDelete={() => setConfirmDeleteSaved(true)}
+                onReload={refreshSaved}
+              />
+            ) : null
+          }
+          onHistory={() => setView('history')}
           onResume={() => setShowSettings(false)}
           onStart={(settings) => {
             pendingStart.current = settings;
-            if (active) setConfirmDiscard(true);
+            if (active || savedOk !== null) setConfirmDiscard(true);
             else void startWith(settings);
           }}
         />
+        <ConfirmDialog
+          open={confirmDeleteSaved}
+          title="再開できない練習の保存を削除しますか"
+          confirmLabel="削除する"
+          tone="danger"
+          testId="caller-delete-saved-dialog"
+          onCancel={() => setConfirmDeleteSaved(false)}
+          onConfirm={() => void deleteUnreadable()}
+        >
+          削除した保存は元に戻せません。
+        </ConfirmDialog>
         <ConfirmDialog
           open={confirmDiscard}
           title="中断中の練習を破棄しますか"
@@ -133,6 +214,11 @@ export function CallerPage({ onContextChange, onSessionActiveChange, controller 
       controller={controller}
       onSettings={() => setShowSettings(true)}
       onRestart={(settings) => void startWith(settings)}
+      onContinueUnsaved={() => {
+        // 保存先に残る古い snapshot を、次に開いたときに「最新ではない」と伝えるための印
+        if (controller.lastSavedRevision() >= 0) markCallerUnsaved(session.sessionId, controller.lastSavedRevision());
+        controller.continueUnsaved();
+      }}
     />
   );
 }
@@ -202,15 +288,98 @@ function AbilityField({
   );
 }
 
+/** 保存先に残っている進行中の練習（再開・読めない保存の削除・読込みの失敗）。 */
+function SavedSessionCard({
+  saved,
+  note,
+  onResume,
+  onDelete,
+  onReload,
+}: {
+  readonly saved: LoadResult | null;
+  readonly note: string | null;
+  readonly onResume: () => void;
+  readonly onDelete: () => void;
+  readonly onReload: () => void;
+}) {
+  const noteView = note !== null && (
+    <p className="caller__warning" role="alert" data-testid="caller-saved-note">
+      {note}
+    </p>
+  );
+  if (saved === null) {
+    return (
+      <p className="caller__note" role="status" data-testid="caller-saved-loading">
+        保存された練習を確認しています…
+      </p>
+    );
+  }
+  if (saved.kind === 'none') return noteView || null;
+  if (saved.kind === 'error') {
+    return (
+      <div className="caller__suspended" data-testid="caller-saved-error">
+        <p>保存された練習を確認できません。{FAILURE_JA[saved.reason]}</p>
+        <button type="button" data-testid="caller-saved-reload" onClick={onReload}>
+          もう一度確認
+        </button>
+        {noteView}
+      </div>
+    );
+  }
+  if (saved.kind === 'unreadable') {
+    return (
+      <div className="caller__suspended caller__suspended--alert" data-testid="caller-saved-unreadable">
+        <p>
+          保存された練習があります。{UNREADABLE_JA[saved.reason]}保存は残してあります。新しく始めるには、この保存を削除してください。
+        </p>
+        <button type="button" data-testid="caller-saved-delete" onClick={onDelete}>
+          この保存を削除
+        </button>
+        {noteView}
+      </div>
+    );
+  }
+  const s = saved.session;
+  const lost = isCallerUnsaved(s.sessionId, s.revision);
+  const savedAt = new Date(s.updatedAt).toLocaleString('ja-JP', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className="caller__suspended" data-testid="caller-saved">
+      <p>
+        中断中の練習があります（{s.settings.players === 1 ? '1人' : `2人・Best of ${s.settings.bestOf}`}・Leg {s.called.leg}・回答済み{' '}
+        {s.completedVisits} ビジット）。最後に保存した時点から再開します。
+      </p>
+      {lost && (
+        <p className="caller__warning" data-testid="caller-saved-lost">
+          この練習は途中から「保存せずに続ける」で進めていたため、その後の進行は保存されていません。再開できるのは、最後に保存できた時点（回答済み {s.completedVisits} ビジット）からです。
+        </p>
+      )}
+      <button type="button" className="caller__primary" data-testid="caller-resume-saved" onClick={onResume}>
+        続きから再開
+      </button>
+      <span className="caller__note" data-testid="caller-saved-at">
+        最終保存 {savedAt}
+      </span>
+      {noteView}
+    </div>
+  );
+}
+
 function CallerSettingsView({
   suspended,
   busy,
+  blocked,
+  banner,
+  onHistory,
   onResume,
   onStart,
 }: {
   readonly suspended: boolean;
-  /** 破棄などの保存の途中（開始・再開を受け付けない）。 */
+  /** 破棄などの保存の途中・保存先の確認中（開始・再開を受け付けない）。 */
   readonly busy: boolean;
+  /** 読めない進行中が保存先に残っている（削除するまで新しく始められない）。 */
+  readonly blocked: boolean;
+  readonly banner: ReactNode;
+  readonly onHistory: () => void;
   readonly onResume: () => void;
   readonly onStart: (settings: CallerSettings) => void;
 }) {
@@ -227,7 +396,7 @@ function CallerSettingsView({
 
   const start = (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || blocked) return;
     const result = buildSettings(prefs);
     if ('issues' in result) {
       setIssues(result.issues);
@@ -244,7 +413,12 @@ function CallerSettingsView({
       <header className="caller__intro">
         <h1>CALLER</h1>
         <p>自動で投げられるダーツを 1 本ずつ見て、獲得点と残り（または BUST / GAME SHOT）をコールします。</p>
+        <button type="button" className="caller__link" data-testid="caller-open-history" onClick={onHistory}>
+          履歴
+        </button>
       </header>
+
+      {banner}
 
       {suspended && (
         <div className="caller__suspended" data-testid="caller-suspended">
@@ -359,10 +533,10 @@ function CallerSettingsView({
       )}
 
       <p className="caller__note">
-        501・ダブルアウト・ブル 25 / 50。2人対戦の先攻は開始時に抽選し、以降の Leg は交代します。進行中の練習はこの画面を閉じる・再読み込みすると失われます。
+        501・ダブルアウト・ブル 25 / 50。2人対戦の先攻は開始時に抽選し、以降の Leg は交代します。進行中の練習はこの端末に保存し、再読み込みしても続きから再開できます（回答中の時間は最後の約 1 秒が失われることがあります）。
       </p>
 
-      <button type="submit" className="caller__primary caller__start" disabled={busy} data-testid="caller-start">
+      <button type="submit" className="caller__primary caller__start" disabled={busy || blocked} data-testid="caller-start">
         {suspended ? '新しく始める' : '開始'}
       </button>
     </form>
@@ -375,10 +549,12 @@ function CallerPlayView({
   controller,
   onSettings,
   onRestart,
+  onContinueUnsaved,
 }: {
   readonly controller: CallerController;
   readonly onSettings: () => void;
   readonly onRestart: (settings: CallerSettings) => void;
+  readonly onContinueUnsaved: () => void;
 }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
   const session = state.session!;
@@ -629,7 +805,7 @@ function CallerPlayView({
 
         {state.unsaved && (
           <p className="caller__warning" data-testid="caller-unsaved">
-            保存せずに続けています。この試合は保存されません。
+            保存せずに続けています。ここから先の進行は保存されません。画面を閉じる・再読み込みすると、最後に保存できた時点まで戻ります。
           </p>
         )}
 
@@ -726,7 +902,7 @@ function CallerPlayView({
                 ) : (
                   <>
                     {state.failure !== 'conflict' && (
-                      <button type="button" data-testid="caller-continue-unsaved" onClick={() => controller.continueUnsaved()}>
+                      <button type="button" data-testid="caller-continue-unsaved" onClick={onContinueUnsaved}>
                         保存せずに続ける
                       </button>
                     )}
@@ -837,11 +1013,9 @@ function CallerResult({
   readonly onSettings: () => void;
   readonly onRestart: (settings: CallerSettings) => void;
 }) {
-  const { session, records, busy } = useSyncExternalStore(controller.subscribe, controller.getState);
+  const { session, records, busy, unsaved } = useSyncExternalStore(controller.subscribe, controller.getState);
   const s = session!;
   const players = s.settings.players;
-  const wrong = records.reduce((n, r) => n + r.wrong.length, 0);
-  const firstTry = records.filter((r) => r.wrong.length === 0).length;
   const aborted = s.status === 'aborted';
   return (
     <div className="caller__overlay caller__result" data-testid="caller-result" role="dialog" aria-modal="false" aria-label="練習の結果">
@@ -849,20 +1023,12 @@ function CallerResult({
         {aborted ? '練習を中止しました' : players === 2 ? `${playerName(players, s.match.matchWinner ?? 0)} の勝ち` : 'GAME SHOT'}
       </p>
       {players === 2 && <p>Leg {s.called.legWins.join(' − ')}</p>}
-      <dl className="caller__stats">
-        <div>
-          <dt>回答したビジット</dt>
-          <dd data-testid="caller-result-visits">{records.length}</dd>
-        </div>
-        <div>
-          <dt>一度で正解</dt>
-          <dd data-testid="caller-result-first-try">{records.length === 0 ? '—' : `${firstTry}（${Math.round((firstTry / records.length) * 100)}%）`}</dd>
-        </div>
-        <div>
-          <dt>誤答</dt>
-          <dd data-testid="caller-result-wrong">{wrong}</dd>
-        </div>
-      </dl>
+      {unsaved && (
+        <p className="caller__warning" data-testid="caller-result-unsaved">
+          保存せずに続けた練習のため、この結果は履歴に残りません。
+        </p>
+      )}
+      <CallerResultDetails settings={s.settings} records={records} />
       {busy && (
         <p role="status" data-testid="caller-result-saving">
           結果を保存しています…

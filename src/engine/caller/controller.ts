@@ -112,7 +112,8 @@ export class CallerController {
   /** 直前に受け付けた回答（visitId・段階・内容）。同じものの連続送信を無視する。 */
   private lastAttempt: string | null = null;
 
-  private readonly store: CallerStore;
+  /** 保存先（再開の読込み・履歴の画面も同じものを使う）。 */
+  readonly store: CallerStore;
   private readonly now: () => number;
 
   constructor(store: CallerStore, now: () => number = Date.now) {
@@ -194,6 +195,28 @@ export class CallerController {
     this.failed = [];
     this.retrying = false;
     this.set({ ...INITIAL });
+  }
+
+  /**
+   * 保存先から読んだ試合（loadActive の ok。検証済み）を再開する。保存は書かず、最後に保存に成功した時点
+   * （session.revision）から続ける。回答中・開示中・長い Leg の確認中だった試合は中断の状態で持ち、明示的な再開を待つ。
+   * 終わったのに終了の保存が済んでいなかった試合は、ここで終了を保存する。
+   */
+  restore(session: CallerSession, visits: readonly CallerVisitRecord[]): boolean {
+    if (this.session !== null || this.state.busy || this.state.failure !== null) return false;
+    this.epoch += 1;
+    this.savedRevision = session.revision;
+    this.lastAttempt = null;
+    this.checkpointAt = session.pending?.elapsedMs ?? 0;
+    const pausable = session.status === 'active' || session.status === 'long-leg-check';
+    this.set({ ...INITIAL, session: pausable ? pause(session) : session, records: [...visits], revealReady: session.pending !== null });
+    if (this.isOver()) void this.finish();
+    return true;
+  }
+
+  /** 最後に保存に成功した revision（一度も保存できていなければ -1）。 */
+  lastSavedRevision(): number {
+    return this.savedRevision;
   }
 
   /** 新しい試合を始める（進行中・結果表示中の試合があれば先に discard / close すること）。 */
