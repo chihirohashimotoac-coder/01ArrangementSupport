@@ -244,10 +244,18 @@ test.describe('CALLER', () => {
   });
 });
 
+/** 縦向きの各幅に加え、スマートフォンの横向き 2 種と、幅 390px の端末で 200% に拡大した相当（195px）。 */
+const VIEWPORTS = [
+  ...[320, 360, 390, 768, 1024, 1440].map((width) => ({ width, height: width < 768 ? 740 : 900, name: `画面幅 ${width}px` })),
+  { width: 667, height: 375, name: '横向き 667×375' },
+  { width: 844, height: 390, name: '横向き 844×390' },
+  { width: 195, height: 422, name: '200% 拡大相当 195px' },
+];
+
 for (const theme of ['dark', 'light'] as const) {
-  for (const width of [320, 360, 390, 768, 1024, 1440]) {
-    test(`CALLER の画面幅 ${width}px（${theme}）: 横スクロール・重なり・隠れがない`, async ({ page }) => {
-      await page.setViewportSize({ width, height: width < 768 ? 740 : 900 });
+  for (const { width, height, name } of VIEWPORTS) {
+    test(`CALLER の${name}（${theme}）: 横スクロール・重なり・隠れがない`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
       await page.addInitScript((t) => localStorage.setItem('oas.preferences.v1', JSON.stringify({ version: 1, preferredDoubles: [], setupMainTarget: 'T20', theme: t })), theme);
       await fixRandom(page);
       await openCaller(page);

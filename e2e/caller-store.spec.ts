@@ -195,4 +195,44 @@ test.describe('CALLER の保存（実 IndexedDB）', () => {
     expect(m.listed).toBe(100);
     expect(m.snapshotBytes).toBeLessThan(64 * 1024);
   });
+
+  test('Phase 4: 長い履歴（377 ビジット × 101 件）がある状態で中止すると、整理の間は保存中を示して操作を止め、終わると直近 100 件が残る', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop-chromium', '同じ保存先の計測なので desktop だけで行う');
+    test.setTimeout(300_000);
+    await harnessPage(page);
+    const seeded = await page.evaluate(() => window.callerStoreHarness.seedLongHistories(101, 377));
+    expect(seeded.visits).toBe(377);
+
+    await page.goto('/#/caller');
+    await page.getByTestId('caller-preset-0').selectOption('elite');
+    await page.getByTestId('caller-tempo').selectOption('500');
+    await page.getByTestId('caller-start').click();
+    await expect(page.getByTestId('caller-input')).toBeEnabled({ timeout: 15_000 });
+    // メインスレッドを 50 ms 以上ふさいだ処理（long task）を、中止の確定から保存の完了まで集める
+    await page.evaluate(() => {
+      const tasks: number[] = [];
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) tasks.push(e.duration);
+      }).observe({ type: 'longtask', buffered: false });
+      (window as unknown as { longTasks: () => number[] }).longTasks = () => tasks;
+    });
+    await page.getByTestId('caller-abort').click();
+    const t0 = Date.now();
+    await page.getByTestId('caller-abort-dialog-confirm').click();
+    await expect(page.getByTestId('caller-result-saving')).toBeVisible();
+    await expect(page.getByTestId('caller-restart')).toBeDisabled();
+    await expect(page.getByTestId('caller-result-settings')).toBeDisabled();
+    await expect(page.getByTestId('caller-result-saving')).toHaveCount(0, { timeout: 60_000 });
+    const savingMs = Date.now() - t0;
+    await expect(page.getByTestId('caller-restart')).toBeEnabled();
+    await expect(page.getByTestId('caller-result-unsaved')).toHaveCount(0);
+    const tasks = await page.evaluate(() => (window as unknown as { longTasks: () => number[] }).longTasks());
+    const m = { ...seeded, savingMs, longTasks: tasks.length, longestTaskMs: Math.max(0, ...tasks), longTaskTotalMs: tasks.reduce((a, b) => a + b, 0) };
+    await info.attach('caller-long-history-prune.json', { body: JSON.stringify(m, null, 2), contentType: 'application/json' });
+    console.log(`[caller-long-history-prune] ${JSON.stringify(m)}`);
+
+    await page.getByTestId('caller-result-settings').click();
+    await page.getByTestId('caller-open-history').click();
+    await expect(page.getByTestId('caller-history-item')).toHaveCount(100, { timeout: 30_000 });
+  });
 });

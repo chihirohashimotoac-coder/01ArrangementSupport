@@ -388,6 +388,60 @@ const harness = {
         usageBytes: estimate?.usage ?? null,
       };
     }),
+
+  /**
+   * Phase 4: アプリの保存先（CALLER_DB_NAME）へ、長い試合の終わった履歴を count 件入れる（消さずに足す）。
+   * 1 件はいちばん低い実力の 2 人・Bo9 を visits 件まで実際に確定して作り、残りはその行と明細を別の id で複製する。
+   */
+  seedLongHistories: async (count: number, visits: number) => {
+    const store = new IndexedDbCallerStore(CALLER_DB_NAME);
+    const low = CALLER_PRESETS[0];
+    const ability = { first9: low.first9, average: low.average };
+    const settings = { ...CONTRACT_SETTINGS, players: 2 as const, bestOf: 9 as const, abilities: [ability, ability], presetIds: [low.id, low.id] };
+    let s = beginVisit(createSession(settings, 11, 'seed', 0));
+    let made = 0;
+    try {
+      await store.saveSnapshot(s, -1);
+      let revision = 0;
+      while (made < visits && s.status !== 'complete') {
+        if (s.status === 'leg-break') s = nextLeg(s);
+        if (s.status === 'long-leg-check') s = continueLongLeg(s);
+        const c = confirmNext(s.pending ? s : beginVisit(s));
+        const r = await store.commitVisit(c.session, c.record, revision);
+        if (!r.ok) throw new Error(`commit ${made}: ${r.reason}`);
+        revision = r.revision;
+        made += 1;
+        s = c.session;
+      }
+      const f = await store.finishSession(s.status === 'complete' ? s : abort(s, 1), revision);
+      if (!f.ok) throw new Error(`finish: ${f.reason}`);
+    } finally {
+      await store.close();
+    }
+    const row = await raw<Record<string, unknown>>(CALLER_DB_NAME, 'sessions', 'readonly', (st) => st.get('seed'));
+    const vs = await raw<Record<string, unknown>[]>(CALLER_DB_NAME, 'visits', 'readonly', (st) => st.index('sessionId').getAll('seed'));
+    const conn = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open(CALLER_DB_NAME);
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    try {
+      for (let i = 1; i < count; i += 1) {
+        const id = `seed${i}`;
+        const swap = (o: unknown) => JSON.parse(JSON.stringify(o).split('"seed"').join(`"${id}"`).split('"seed:').join(`"${id}:`)) as Record<string, unknown>;
+        await new Promise<void>((resolve, reject) => {
+          const tx = conn.transaction(['sessions', 'visits'], 'readwrite');
+          tx.objectStore('sessions').put({ ...swap(row), finishedAt: 100 + i });
+          for (const v of vs) tx.objectStore('visits').put(swap(v));
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error);
+        });
+      }
+    } finally {
+      conn.close();
+    }
+    return { visits: made, histories: count, visitRows: made * count };
+  },
 };
 
 declare global {

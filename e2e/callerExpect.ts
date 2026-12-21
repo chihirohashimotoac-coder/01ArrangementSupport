@@ -12,13 +12,13 @@ import { answer, beginVisit, confirmVisit, continueLongLeg, createSession, nextL
 export const SEED_BYTE = 0x41;
 export const SEED = 0x41414141;
 
-export async function fixRandom(page: Page) {
+export async function fixRandom(page: Page, seedByte = SEED_BYTE) {
   await page.addInitScript((byte) => {
     crypto.getRandomValues = <T extends ArrayBufferView | null>(array: T): T => {
       if (array !== null) new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(byte);
       return array;
     };
-  }, SEED_BYTE);
+  }, seedByte);
 }
 
 export function presetSettings(id: string, over: Partial<CallerSettings> = {}): CallerSettings {
