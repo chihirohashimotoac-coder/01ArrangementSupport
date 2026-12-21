@@ -115,6 +115,8 @@ export class CallerController {
   private finishing = false;
   /** 終わっていない書込みの数（saving の元）。 */
   private writes = 0;
+  /** 最後に積んだ終了の保存（再試行の列から起きた終了の保存を、再試行の結果に含めるため）。 */
+  private finishWrite: Promise<boolean> = Promise.resolve(true);
   /** 再試行の通し番号。列の末尾で busy を解くのは、その再試行の番号が今も最新のときだけ。 */
   private retryRound = 0;
   /** 直前に受け付けた回答（visitId・段階・内容）。同じものの連続送信を無視する。 */
@@ -378,7 +380,7 @@ export class CallerController {
     const settled = () => (this.session?.status === 'paused' && pausable ? pause(confirmed) : confirmed);
     this.set({ busy: true });
     return this.persist(
-      (rev) => this.store.commitVisit(settled(), record, rev),
+      (rev) => this.store.commitVisit({ ...settled(), updatedAt: this.now() }, record, rev),
       () => {
         const next = settled();
         this.set({
@@ -402,13 +404,13 @@ export class CallerController {
   private finish(): Promise<boolean> {
     this.finishing = true;
     this.set({ busy: true });
-    return this.persist(
+    return (this.finishWrite = this.persist(
       (rev) => this.store.finishSession(this.session!, rev),
       () => {
         this.finishing = false;
         this.set({ busy: false, finished: true });
       },
-    );
+    ));
   }
 
   nextLeg(): void {
@@ -441,13 +443,14 @@ export class CallerController {
     void this.snapshot(() => this.set({ busy: false }));
   }
 
-  /** 回答欄の未送信の入力（今のビジット・段階のときだけ。保存は次の snapshot に任せる）。 */
+  /** 回答欄の未送信の入力（今のビジット・段階のときだけ）。その場で保存を積む（書込みが終わるまで saving）。 */
   setDraft(visitId: string, stage: 'score' | 'remaining', text: string): void {
     const s = this.session;
     const p = s?.pending;
     if (s == null || p == null || p.visitId !== visitId || p.stage !== stage || text.length > CALLER_DRAFT_MAX) return;
     if (p.draft?.stage === stage && p.draft.text === text) return;
     this.set({ session: { ...s, pending: { ...p, draft: { stage, text } } } });
+    void this.snapshot();
   }
 
   /** 中止（GS・完走として数えない）。履歴へ中止として登録する。 */
@@ -485,7 +488,8 @@ export class CallerController {
       last = this.persist(f.write, onOk, f.cancel);
     });
     // 列の途中の確定から終了の保存が積まれたら、それが終わるまでを再試行とする
-    return last.then(async (ok) => ok && (await this.chain) === true);
+    // （破棄で手放した後の、無効になった書込みは結果に含めない）
+    return last.then(async (ok) => ok && (!this.finishing || (await this.finishWrite)));
   }
 
   /** 保存せずに続ける（conflict と破棄の失敗では選べない。以後は保存しない）。 */

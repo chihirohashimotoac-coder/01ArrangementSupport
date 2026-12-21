@@ -113,3 +113,23 @@ Blocker 1・Major 5・Minor 2。すべて再現テストを先に書き、修正
 
 挙動の変更に合わせた既存テストの更新: 再開の保存が通るまで時計が進まないことを、`controller.test.ts`（時間のチェックポイント）と
 `controller.lifecycle.test.ts`（再開後のチェックポイントの期限）に明記した（期待値を緩めたのではなく、保存の後に進むことを確かめる形にした）。
+
+### 監査 2 / 3 — FAIL（対象 `20af83e`、差分 `92c51f5..20af83e`）
+
+Blocker 2・Major 4・Minor 2。監査 1 と同じく、再現テストを先に書いて修正前のコードで失敗することを確かめてから最小修正した。
+
+| 指摘 | 修正 | 再現テスト |
+| --- | --- | --- |
+| Blocker 1 履歴の行のキーと中の試合の sessionId が食い違うと、詳細の「削除」が中の id を指し、別の履歴を消す | `restoreHistory` に行のキー（sessionId）を渡して一致を必須にし、食い違えば「壊れている」。詳細は読み込んだ行のキーを持ち、削除はそのキーだけを指す | `restore.test.ts`、`CallerPage.resume.test.tsx`「Blocker 1」 |
+| Blocker 2 進行中の印（meta）の sessionId が文字列でないと、全削除・整理がそれを「進行中なし」と読んで進行中の行を消す | meta は `activeId` でまとめて読む。空でない文字列以外は「壊れた印」とし、全削除・整理・削除は Conflict で止める。読込みは unreadable（sessionId 空・revision null）で返し、その組の破棄は印だけを消す | 実 Chromium `caller-store.spec.ts`「進行中の印や行が壊れていても…」 |
+| Major 1 設定画面で読み込んだ試合を破棄している途中に、再開カードが残り、再開と破棄が競る | 破棄・新しい試合の開始は、保存先へ書く前に再開カードを閉じる | `CallerPage.resume.test.tsx`「Major 1」 |
+| Major 2 最終ビジットの確定から終了の保存が終わるまで、更新の確認が「進行中なし」と扱う。未送信の入力は次の snapshot まで保存されない | 試合が終わって終了の保存が済むまでを進行中・未保存として伝える。入力欄の変更はその場で snapshot を積み、書込みが終わるまで `saving` | `CallerPage.resume.test.tsx`「Major 2」、`controller.phase3audit.test.ts`「Major 2b」 |
+| Major 3 「保存せずに続ける」の印を読んで書き戻すため、2 つのタブが同時に付けると片方が消える | 印は (sessionId, revision) ごとに別のキーへ書く（読んで書き戻さない）。古いものから 20 件を超えた分だけ整理する | `callerUnsavedMarker.test.ts`（読込み中に別の印を差し込む） |
+| Major 4 中が `finished` の進行中の行は unreadable なのに、破棄が「進行中の行」を要求して消せない | 破棄は保存先の id と revision の一致だけを要求する。中が `finished` なら行（履歴として残りうる）は消さず、進行中の印だけを外す | 実 Chromium `caller-store.spec.ts`（同上の後半） |
+| Minor 1 破棄の再試行が成功しても、その後に無効になった（手放した）書込みの結果で `false` を返す | 再試行の結果は、列の確定と、そこから積まれた終了の保存だけで決める（無効になった後続の書込みは含めない） | `controller.phase3audit.test.ts`「Minor 1」 |
+| Minor 2 確定の書込みが列で待たされても、snapshot の `updatedAt` が積んだ時刻のまま | 確定の書込みも書く時点の時刻を `updatedAt` にする | `controller.phase3audit.test.ts`「Minor 2」 |
+
+テスト用ハーネスの修正: `raw()` が IndexedDB の同期例外（キーなしの put など）で止まり続けないよう、例外を reject に変えた（ハーネスだけの変更）。
+
+検証（`20af83e` からの修正後、コミット前）: 単体 72 ファイル / 1452 件すべて成功、typecheck・lint 成功、build 成功、
+CALLER の E2E（`caller-store` / `caller-resume` / `caller`）68 / 68 成功。

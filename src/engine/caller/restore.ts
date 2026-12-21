@@ -225,12 +225,15 @@ function isVisitShape(v: unknown, players: number): boolean {
   );
 }
 
-/** 終わった試合（履歴）の検証。再生はせず、画面と集計が読む項目の形だけを確かめる。 */
-export function restoreHistory(raw: unknown, rawVisits: readonly unknown[]): RestoreResult {
+/**
+ * 終わった試合（履歴）の検証。再生はせず、画面と集計が読む項目の形だけを確かめる。
+ * sessionId は保存先で引いたキー。中の試合の sessionId と食い違う記録は壊れている（別の記録を指してしまう）。
+ */
+export function restoreHistory(raw: unknown, rawVisits: readonly unknown[], sessionId: string): RestoreResult {
   try {
     if (!isObj(raw)) return { ok: false, reason: 'corrupt' };
     if (raw.schemaVersion !== CALLER_SESSION_SCHEMA_VERSION) return { ok: false, reason: 'unknown-schema' };
-    if (typeof raw.sessionId !== 'string' || !isSettings(raw.settings) || (raw.status !== 'complete' && raw.status !== 'aborted') || !isTime(raw.updatedAt)) {
+    if (raw.sessionId !== sessionId || !isSettings(raw.settings) || (raw.status !== 'complete' && raw.status !== 'aborted') || !isTime(raw.updatedAt)) {
       return { ok: false, reason: 'corrupt' };
     }
     const settings = raw.settings as unknown as CallerSession['settings'];

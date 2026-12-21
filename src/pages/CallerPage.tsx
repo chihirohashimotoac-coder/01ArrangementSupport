@@ -80,10 +80,12 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
   const pendingStart = useRef<CallerSettings | null>(null);
 
   const active = session !== null && !over;
-  useEffect(() => onSessionActiveChange?.(active), [active, onSessionActiveChange]);
+  // 終わったのに終了の保存が済んでいない試合も、更新（再読み込み）で失われうる
+  const ending = over && !state.finished;
+  useEffect(() => onSessionActiveChange?.(active || ending), [active, ending, onSessionActiveChange]);
   useEffect(() => () => onSessionActiveChange?.(false), [onSessionActiveChange]);
-  // 保存せずに続けている・保存の失敗中・保存の途中（書込みが終わっていない）は、再読み込みで最後に保存できた時点まで戻る
-  const unsaved = active && (state.unsaved || state.failure !== null || state.busy || state.saving);
+  // 保存せずに続けている・保存の失敗中・保存の途中（書込みが終わっていない）・終了の保存前は、再読み込みで最後に保存できた時点まで戻る
+  const unsaved = ending || (active && (state.unsaved || state.failure !== null || state.busy || state.saving));
   useEffect(() => onSessionUnsavedChange?.(unsaved), [unsaved, onSessionUnsavedChange]);
   useEffect(() => () => onSessionUnsavedChange?.(false), [onSessionUnsavedChange]);
   const [view, setView] = useState<'main' | 'history'>('main');
@@ -118,7 +120,9 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
   const deleteUnreadable = async () => {
     setConfirmDeleteSaved(false);
     if (saved?.kind !== 'unreadable') return;
-    const r = await controller.store.discardUnreadable(saved.sessionId, saved.revision);
+    const target = saved;
+    setSaved(null); // 削除の結果が出るまで、再開・開始・もう一度の削除を受け付けない
+    const r = await controller.store.discardUnreadable(target.sessionId, target.revision);
     setSavedNote(r.ok ? null : r.reason === 'conflict' ? '別のタブなどで更新されたため、削除しませんでした。最新の状態を確認してください。' : `削除できませんでした。${FAILURE_JA[r.reason]}`);
     refreshSaved();
   };
@@ -130,8 +134,9 @@ export function CallerPage({ onContextChange, onSessionActiveChange, onSessionUn
     async (settings: CallerSettings) => {
       // 保存先に残っている進行中は、読んだときの revision のまま破棄できたときだけ新しく始める（別のタブの更新は消さない）。
       if (session === null && saved?.kind === 'ok') {
-        const r = await controller.store.discardActive(saved.session.sessionId, saved.session.revision);
-        setSaved(null);
+        const target = saved.session;
+        setSaved(null); // 破棄の結果が出るまで、同じ保存の再開・削除・もう一度の開始を受け付けない
+        const r = await controller.store.discardActive(target.sessionId, target.revision);
         setReloadSaved((n) => n + 1);
         if (!r.ok) {
           setSavedNote(r.reason === 'conflict' ? '別のタブなどで更新されたため、破棄しませんでした。最新の状態を確認してください。' : `破棄できませんでした。${FAILURE_JA[r.reason]}`);

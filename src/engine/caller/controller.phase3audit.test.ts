@@ -130,4 +130,66 @@ describe('Phase 3 監査 1/3', () => {
     await flush();
     expect(store.active!.updatedAt).toBe(70_000);
   });
+
+  it('監査 2/3 Major 2: 回答欄の入力は、その場で保存を積む（保存が終わるまで saving）', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.next();
+    await flush();
+    const id = c.getState().session!.pending!.visitId;
+    while (c.getState().session!.pending!.stage === 'revealing') c.reveal(id, c.getState().session!.pending!.revealed);
+    await flush();
+    c.setDraft(id, 'score', '6');
+    expect(c.getState().saving).toBe(true);
+    await flush();
+    expect(c.getState().saving).toBe(false);
+    expect(store.active!.pending!.draft).toEqual({ stage: 'score', text: '6' });
+  });
+
+  it('監査 2/3 Minor 1: 破棄の再試行が成功したら、破棄で無効になった後続の書込みに引きずられず true を返す', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    store.fail = 'quota';
+    expect(await c.discard()).toBe(false);
+    const original = store.discardActive.bind(store);
+    let release: () => void = () => {};
+    store.discardActive = async (...args) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      return original(...args);
+    };
+    const retrying = c.retry();
+    await flush();
+    c.pause(); // 破棄の保存を待つ間にタブを隠した
+    release();
+    expect(await retrying).toBe(true);
+    expect(c.getState().session).toBeNull();
+    expect(store.active).toBeNull();
+  });
+
+  it('監査 2/3 Minor 2: 確定で書く snapshot も、書いた時刻を最終保存として残す', async () => {
+    const store = new MemoryCallerStore();
+    let now = 0;
+    const c = new CallerController(store, () => now);
+    await c.start(SETTINGS, 7, 's1');
+    c.next();
+    await flush();
+    const id = c.getState().session!.pending!.visitId;
+    while (c.getState().session!.pending!.stage === 'revealing') c.reveal(id, c.getState().session!.pending!.revealed);
+    await flush();
+    const v = c.getState().session!.pending!.visit;
+    const held = holdNextSnapshot(store);
+    if (v.result === 'bust') c.submit(id, 'score', { kind: 'bust' });
+    else if (v.result === 'checkout') c.submit(id, 'score', { kind: 'game-shot' });
+    else {
+      c.submit(id, 'score', { kind: 'text', text: String(v.scored) });
+      c.submit(id, 'remaining', { kind: 'text', text: String(v.remainingAfter) });
+    }
+    const confirming = c.confirm(id);
+    now = 120_000;
+    await held.open();
+    await confirming;
+    expect(store.active!.updatedAt).toBe(120_000);
+  });
 });

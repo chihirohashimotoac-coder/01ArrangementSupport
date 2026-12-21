@@ -140,7 +140,7 @@ export class MemoryCallerStore implements CallerStore {
     if (failure) return { kind: 'error', reason: failure.reason };
     const f = this.history.get(sessionId);
     if (f === undefined) return { kind: 'none' };
-    const restored = restoreHistory(f.session, this.visitsOf(sessionId));
+    const restored = restoreHistory(f.session, this.visitsOf(sessionId), sessionId);
     return restored.ok ? { kind: 'ok', session: restored.session, visits: restored.visits } : { kind: 'unreadable', reason: restored.reason };
   }
 

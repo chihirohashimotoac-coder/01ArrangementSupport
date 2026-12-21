@@ -6,7 +6,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CallerController } from '../engine/caller/controller';
 import { MemoryCallerStore } from '../storage/callerMemoryStore';
-import { CALLER_UNSAVED_KEY } from '../storage/callerUnsavedMarker';
+import { CONTRACT_SETTINGS as SETTINGS_FOR_TEST } from '../storage/callerStoreContractCases';
+import { CALLER_UNSAVED_KEY_PREFIX } from '../storage/callerUnsavedMarker';
 import { CallerPage } from './CallerPage';
 
 const settle = () =>
@@ -94,7 +95,7 @@ describe('CallerPage（再開・履歴）', () => {
     fireEvent.click(screen.getByTestId('caller-continue-unsaved'));
     await settle();
     expect(screen.getByTestId('caller-unsaved')).toHaveTextContent('最後に保存できた時点まで戻ります');
-    expect(localStorage.getItem(CALLER_UNSAVED_KEY)).not.toBeNull();
+    expect(Object.keys(localStorage).some((k) => k.startsWith(CALLER_UNSAVED_KEY_PREFIX))).toBe(true);
     cleanup();
 
     await open(store);
@@ -116,6 +117,77 @@ describe('CallerPage（再開・履歴）', () => {
     await settle();
     setItem.mockRestore();
     expect(screen.getByTestId('caller-unsaved')).toHaveTextContent('印を残せなかった');
+  });
+
+  it('監査 2/3 Major 1: 新しく始めるための破棄を待つ間は、同じ保存の再開を受け付けない', async () => {
+    const store = new MemoryCallerStore();
+    await leaveMidGame(store);
+    await open(store);
+    const original = store.discardActive.bind(store);
+    let release: () => void = () => {};
+    store.discardActive = async (...args) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      return original(...args);
+    };
+    fireEvent.click(screen.getByTestId('caller-start'));
+    fireEvent.click(screen.getByTestId('caller-discard-dialog-confirm'));
+    await settle();
+    expect(screen.queryByTestId('caller-resume-saved')).toBeNull();
+    release();
+    await settle();
+    expect(screen.getByTestId('caller-play')).toBeInTheDocument();
+  });
+
+  it('監査 2/3 Major 2: 終了の保存が済むまでは、更新の確認で未保存として伝える', async () => {
+    const store = new MemoryCallerStore();
+    const active = vi.fn();
+    const unsaved = vi.fn();
+    const controller = new CallerController(store);
+    render(<CallerPage controller={controller} onSessionActiveChange={active} onSessionUnsavedChange={unsaved} />);
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    const original = store.finishSession.bind(store);
+    let release: () => void = () => {};
+    store.finishSession = async (...args) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      return original(...args);
+    };
+    fireEvent.click(screen.getByTestId('caller-abort'));
+    fireEvent.click(screen.getByTestId('caller-abort-dialog-confirm'));
+    await settle();
+    expect(active).toHaveBeenLastCalledWith(true);
+    expect(unsaved).toHaveBeenLastCalledWith(true);
+    release();
+    await settle();
+    expect(active).toHaveBeenLastCalledWith(false);
+    expect(unsaved).toHaveBeenLastCalledWith(false);
+  });
+
+  it('監査 2/3 Blocker 1: 行のキーと中身の sessionId が食い違う履歴は表示せず、削除は一覧で選んだ記録だけを消す', async () => {
+    const store = new MemoryCallerStore();
+    let now = 1000;
+    const controller = new CallerController(store, () => now);
+    for (const id of ['A', 'B']) {
+      await controller.start(SETTINGS_FOR_TEST, 7, id);
+      await controller.abort();
+      await controller.close();
+      now += 1000;
+    }
+    const a = store.history.get('A')!;
+    store.history.set('A', { ...a, session: { ...a.session, sessionId: 'B' } });
+    render(<CallerPage controller={controller} />);
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-open-history'));
+    await settle();
+    fireEvent.click(screen.getAllByTestId('caller-history-item')[1]); // 古い方（A）
+    await settle();
+    expect(screen.getByTestId('caller-history-detail-message')).toHaveTextContent('壊れている');
+    fireEvent.click(screen.getByTestId('caller-history-delete'));
+    fireEvent.click(screen.getByTestId('caller-history-confirm-confirm'));
+    await settle();
+    expect(store.history.has('A')).toBe(false);
+    expect(store.history.has('B')).toBe(true);
   });
 
   it('読めない保存は消さずに再開できないと示し、確認の後にだけ削除する（それまで新しく始められない）', async () => {

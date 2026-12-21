@@ -90,6 +90,20 @@ test.describe('CALLER の保存（実 IndexedDB）', () => {
     expect(r.after).toEqual({ kind: 'ok', revision: 0, visits: 0 });
   });
 
+  test('進行中の印や行が壊れていても、履歴の全削除で消さず、確認した削除では印だけを外す', async ({ page }) => {
+    await harnessPage(page);
+    const r = await page.evaluate(() => window.callerStoreHarness.corruptActive('caller-corrupt-active'));
+    expect(r.badMeta).toEqual({ kind: 'unreadable', reason: 'corrupt', sessionId: '', revision: null });
+    expect(r.clearWithBadMeta).toEqual({ ok: false, reason: 'conflict' });
+    expect(r.keptAfterClear).toBe(true);
+    expect(r.discardBadMeta).toEqual({ ok: true });
+    expect(r.afterBadMeta).toEqual({ kind: 'none' });
+    expect(r.finishedRow).toEqual({ kind: 'unreadable', reason: 'corrupt', sessionId: 'b', revision: 0 });
+    expect(r.discardFinishedRow).toEqual({ ok: true });
+    expect(r.keptB).toBe(true);
+    expect(r.after).toEqual({ kind: 'none' });
+  });
+
   test('2 つの接続から同じ revision で書くと 1 つだけ通り、古い revision の破棄・終了は相手を変えない', async ({ page }) => {
     await harnessPage(page);
     const r = await page.evaluate(() => window.callerStoreHarness.twoConnections('caller-two-connections'));

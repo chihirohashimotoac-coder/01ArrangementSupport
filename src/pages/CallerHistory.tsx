@@ -210,7 +210,7 @@ function resultLine(s: CallerHistorySummary): string {
 
 type Detail =
   | { readonly kind: 'loading'; readonly sessionId: string }
-  | { readonly kind: 'ok'; readonly session: CallerSession; readonly visits: readonly CallerVisitRecord[] }
+  | { readonly kind: 'ok'; readonly sessionId: string; readonly session: CallerSession; readonly visits: readonly CallerVisitRecord[] }
   | { readonly kind: 'message'; readonly sessionId: string; readonly text: string };
 
 /** 履歴（直近 100 件の完了・中止）。進行中の練習はここに出さず、削除の対象にもしない。 */
@@ -242,7 +242,8 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
     async (sessionId: string) => {
       setDetail({ kind: 'loading', sessionId });
       const r = await store.loadHistory(sessionId);
-      if (r.kind === 'ok') setDetail(r);
+      // 削除などの対象は、一覧で選んだ記録（保存先のキー）のまま持つ
+      if (r.kind === 'ok') setDetail({ ...r, sessionId });
       else if (r.kind === 'none') setDetail({ kind: 'message', sessionId, text: 'この記録は見つかりません（削除済みの可能性があります）。' });
       else if (r.kind === 'unreadable') setDetail({ kind: 'message', sessionId, text: 'この記録は壊れているか、形式が不明なため表示できません。削除はできます。' });
       else setDetail({ kind: 'message', sessionId, text: `この記録を読み込めません。${FAILURE_JA[r.reason]}` });
@@ -264,7 +265,7 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
     setReload((n) => n + 1);
   };
 
-  const detailId = detail === null ? null : detail.kind === 'ok' ? detail.session.sessionId : detail.sessionId;
+  const detailId = detail === null ? null : detail.sessionId;
 
   return (
     <section className="caller caller--history" data-testid="caller-history" aria-label="CALLER の履歴">

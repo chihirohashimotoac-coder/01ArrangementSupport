@@ -91,11 +91,12 @@ describe('restoreHistory（履歴の検証）', () => {
   it('モデルが更新されても終わった試合は読め、形の壊れた明細は corrupt', () => {
     const { session, visits } = played(2);
     const finished = { ...clone(session), status: 'aborted', modelVersion: 'old-model' };
-    expect(restoreHistory(finished, clone(visits)).ok).toBe(true);
+    expect(restoreHistory(finished, clone(visits), finished.sessionId).ok).toBe(true);
+    expect(restoreHistory(finished, clone(visits), 'other')).toEqual({ ok: false, reason: 'corrupt' }); // キーと中身の id の食い違い
     const broken = clone(visits) as unknown as Loose[];
     broken[0].visit.darts = 'x';
-    expect(restoreHistory(finished, broken)).toEqual({ ok: false, reason: 'corrupt' });
-    expect(restoreHistory({ ...finished, schemaVersion: 9 }, [])).toEqual({ ok: false, reason: 'unknown-schema' });
-    expect(restoreHistory({ ...finished, status: 'active' }, [])).toEqual({ ok: false, reason: 'corrupt' });
+    expect(restoreHistory(finished, broken, finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
+    expect(restoreHistory({ ...finished, schemaVersion: 9 }, [], finished.sessionId)).toEqual({ ok: false, reason: 'unknown-schema' });
+    expect(restoreHistory({ ...finished, status: 'active' }, [], finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
   });
 });

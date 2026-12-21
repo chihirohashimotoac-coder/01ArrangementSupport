@@ -164,14 +164,24 @@ export class IndexedDbCallerStore implements CallerStore {
     return { ok: true, value };
   }
 
+  /**
+   * 進行中の印（meta）。無ければ null。sessionId が空でない文字列でない印は壊れている（'corrupt'）:
+   * どの行が進行中か安全に決められないので、書込み・履歴の削除と整理は止め、確認した削除では印だけを外す。
+   */
+  private async activeId(tx: IDBTransaction): Promise<string | null | 'corrupt'> {
+    const meta = (await req(tx.objectStore(META).get(ACTIVE))) as { sessionId?: unknown } | undefined;
+    if (meta === undefined) return null;
+    return typeof meta.sessionId === 'string' && meta.sessionId.length > 0 ? meta.sessionId : 'corrupt';
+  }
+
   /** 書込みの検査: 新規作成（-1）は進行中も同じ sessionId の記録も無いとき、更新は進行中の sessionId と revision が一致するとき。 */
   private async check(tx: IDBTransaction, sessionId: string, expected: number): Promise<void> {
-    const meta = (await req(tx.objectStore(META).get(ACTIVE))) as { sessionId: string } | undefined;
+    const active = await this.activeId(tx);
     const row = (await req(tx.objectStore(SESSIONS).get(sessionId))) as SessionRow | undefined;
     const ok =
-      meta === undefined
+      active === null
         ? expected === -1 && row === undefined
-        : meta.sessionId === sessionId && row?.state === 'active' && revisionOf(row) === expected;
+        : active === sessionId && row?.state === 'active' && revisionOf(row) === expected;
     if (!ok) throw new Conflict();
   }
 
@@ -190,9 +200,10 @@ export class IndexedDbCallerStore implements CallerStore {
 
   /** 履歴として消してよい試合の id（完了順）。索引に載っていても、終わっていない行・進行中の行は含めない。 */
   private async finishedIds(tx: IDBTransaction): Promise<string[]> {
-    const meta = (await req(tx.objectStore(META).get(ACTIVE))) as { sessionId?: unknown } | undefined;
+    const active = await this.activeId(tx);
+    if (active === 'corrupt') throw new Conflict();
     const rows = (await req(tx.objectStore(SESSIONS).index('finishedAt').getAll())) as SessionRow[];
-    return rows.filter((row) => row.state === 'finished' && row.sessionId !== meta?.sessionId).map((row) => row.sessionId);
+    return rows.filter((row) => row.state === 'finished' && row.sessionId !== active).map((row) => row.sessionId);
   }
 
   private static saved(outcome: Outcome<number>): SaveResult {
@@ -205,9 +216,9 @@ export class IndexedDbCallerStore implements CallerStore {
 
   async loadActive(): Promise<LoadResult> {
     const outcome = await this.run([SESSIONS, VISITS, META], 'readonly', async (tx): Promise<LoadResult> => {
-      const meta = (await req(tx.objectStore(META).get(ACTIVE))) as { sessionId?: unknown } | undefined;
-      if (meta === undefined) return { kind: 'none' };
-      const sessionId = String(meta.sessionId);
+      const sessionId = await this.activeId(tx);
+      if (sessionId === null) return { kind: 'none' };
+      if (sessionId === 'corrupt') return { kind: 'unreadable', reason: 'corrupt', sessionId: '', revision: null };
       const row = (await req(tx.objectStore(SESSIONS).get(sessionId))) as SessionRow | undefined;
       const visits = await req(tx.objectStore(VISITS).index('sessionId').getAll(sessionId));
       const checked = row?.state === 'active' ? restoreSession(row.session, visits) : ({ ok: false, reason: 'corrupt' } as const);
@@ -248,10 +259,10 @@ export class IndexedDbCallerStore implements CallerStore {
     return IndexedDbCallerStore.saved(
       await this.run([SESSIONS, VISITS, META], 'readwrite', async (tx) => {
         const sessions = tx.objectStore(SESSIONS);
-        const meta = (await req(tx.objectStore(META).get(ACTIVE))) as { sessionId: string } | undefined;
+        const active = await this.activeId(tx);
         const existing = (await req(sessions.get(session.sessionId))) as SessionRow | undefined;
         // 登録済みなら再試行は成功として何もしない（その後に始まった別の試合の進行中には触れない）。
-        if (existing?.state === 'finished' && meta?.sessionId !== session.sessionId) return expectedRevision + 1;
+        if (existing?.state === 'finished' && active !== session.sessionId) return expectedRevision + 1;
         await this.check(tx, session.sessionId, expectedRevision);
         const revision = expectedRevision + 1;
         const final: CallerSession = { ...session, revision };
@@ -277,8 +288,7 @@ export class IndexedDbCallerStore implements CallerStore {
   async discardActive(sessionId: string, expectedRevision: number): Promise<SaveResult> {
     return IndexedDbCallerStore.saved(
       await this.run([SESSIONS, VISITS, META], 'readwrite', async (tx) => {
-        const meta = (await req(tx.objectStore(META).get(ACTIVE))) as { sessionId: string } | undefined;
-        if (meta?.sessionId !== sessionId) throw new Conflict();
+        if ((await this.activeId(tx)) !== sessionId) throw new Conflict();
         await this.check(tx, sessionId, expectedRevision);
         await this.deleteSession(tx, sessionId);
         await req(tx.objectStore(META).delete(ACTIVE));
@@ -290,10 +300,17 @@ export class IndexedDbCallerStore implements CallerStore {
   async discardUnreadable(sessionId: string, revision: number | null): Promise<DeleteResult> {
     return IndexedDbCallerStore.deleted(
       await this.run([SESSIONS, VISITS, META], 'readwrite', async (tx) => {
-        const meta = (await req(tx.objectStore(META).get(ACTIVE))) as { sessionId?: unknown } | undefined;
+        const active = await this.activeId(tx);
+        // 印が壊れている: 読んだときと同じ（id '' と revision null）なら印だけを外す（どの行も消さない）
+        if (active === 'corrupt') {
+          if (sessionId !== '' || revision !== null) throw new Conflict();
+          await req(tx.objectStore(META).delete(ACTIVE));
+          return;
+        }
         const row = (await req(tx.objectStore(SESSIONS).get(sessionId))) as SessionRow | undefined;
-        if (meta === undefined || String(meta.sessionId) !== sessionId || revisionOf(row) !== revision || row?.state === 'finished') throw new Conflict();
-        await this.deleteSession(tx, sessionId);
+        if (active !== sessionId || revisionOf(row) !== revision) throw new Conflict();
+        // 終わった行を指している印は、印だけを外す（その行は履歴として残す）
+        if (row?.state !== 'finished') await this.deleteSession(tx, sessionId);
         await req(tx.objectStore(META).delete(ACTIVE));
       }),
     );
@@ -315,7 +332,7 @@ export class IndexedDbCallerStore implements CallerStore {
       const row = (await req(tx.objectStore(SESSIONS).get(sessionId))) as SessionRow | undefined;
       if (row?.state !== 'finished') return { kind: 'none' };
       const visits = await req(tx.objectStore(VISITS).index('sessionId').getAll(sessionId));
-      const restored = restoreHistory(row.session, visits);
+      const restored = restoreHistory(row.session, visits, sessionId);
       return restored.ok ? { kind: 'ok', session: restored.session, visits: restored.visits } : { kind: 'unreadable', reason: restored.reason };
     });
     return outcome.ok ? outcome.value : { kind: 'error', reason: outcome.reason };
@@ -324,8 +341,8 @@ export class IndexedDbCallerStore implements CallerStore {
   async deleteHistory(sessionId: string): Promise<DeleteResult> {
     return IndexedDbCallerStore.deleted(
       await this.run([SESSIONS, VISITS, META], 'readwrite', async (tx) => {
-        const meta = (await req(tx.objectStore(META).get(ACTIVE))) as { sessionId?: unknown } | undefined;
-        if (meta !== undefined && String(meta.sessionId) === sessionId) throw new Conflict();
+        const active = await this.activeId(tx);
+        if (active === 'corrupt' || active === sessionId) throw new Conflict();
         const row = (await req(tx.objectStore(SESSIONS).get(sessionId))) as SessionRow | undefined;
         if (row?.state === 'finished') await this.deleteSession(tx, sessionId);
       }),

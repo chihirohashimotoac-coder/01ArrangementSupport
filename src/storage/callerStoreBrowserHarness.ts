@@ -26,7 +26,14 @@ function raw<T>(db: string, store: string, mode: IDBTransactionMode, fn: (s: IDB
     open.onsuccess = () => {
       const conn = open.result;
       const tx = conn.transaction(store, mode);
-      const request = fn(tx.objectStore(store));
+      let request: IDBRequest;
+      try {
+        request = fn(tx.objectStore(store));
+      } catch (error) {
+        conn.close();
+        reject(error);
+        return;
+      }
       tx.oncomplete = () => {
         conn.close();
         resolve(request.result as T);
@@ -140,6 +147,34 @@ const harness = {
       const kept = (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get('a'))) !== undefined;
       const history = await store.listHistory();
       return { deleteOne, cleared, kept, history: history.kind === 'ok' ? history.entries.length : history, after: await summaryOf(store) };
+    }),
+
+  /**
+   * 監査 2/3 Blocker 2・Major 4: 進行中の印や行が壊れていても、履歴の操作で進行中を消さず、確認した削除で解除できる。
+   * (1) 印の sessionId が文字列でない → 読めない進行中。履歴の全削除は止める。削除は印だけを外す（行は残す）。
+   * (2) 印は正しいが行の state が finished → 読めない進行中。削除は印だけを外し、終わった行は残す。
+   */
+  corruptActive: (db: string) =>
+    withStore(db, async (store) => {
+      const a = game('a');
+      await store.saveSnapshot(a, -1);
+      const row = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('a'));
+      await raw(db, 'sessions', 'readwrite', (s) => s.put({ ...row, state: 'finished', finishedAt: 1 }));
+      await raw(db, 'meta', 'readwrite', (s) => s.put({ key: 'active', sessionId: ['a'] }));
+      const badMeta = await store.loadActive();
+      const clearWithBadMeta = await store.clearHistory();
+      const keptAfterClear = (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get('a'))) !== undefined;
+      const discardBadMeta = badMeta.kind === 'unreadable' ? await store.discardUnreadable(badMeta.sessionId, badMeta.revision) : null;
+      const afterBadMeta = await store.loadActive();
+
+      const b = game('b');
+      await store.saveSnapshot(b, -1);
+      const rowB = await raw<Record<string, unknown>>(db, 'sessions', 'readonly', (s) => s.get('b'));
+      await raw(db, 'sessions', 'readwrite', (s) => s.put({ ...rowB, state: 'finished' }));
+      const finishedRow = await store.loadActive();
+      const discardFinishedRow = await store.discardUnreadable('b', 0);
+      const keptB = (await raw<unknown>(db, 'sessions', 'readonly', (s) => s.get('b'))) !== undefined;
+      return { badMeta, clearWithBadMeta, keptAfterClear, discardBadMeta, afterBadMeta, finishedRow, discardFinishedRow, keptB, after: await store.loadActive() };
     }),
 
   /** A4・A5: 2 つの接続（別のタブと同じ）から同じ revision で書くと、後の方は conflict。同時に書いても 1 つだけ通る。 */
