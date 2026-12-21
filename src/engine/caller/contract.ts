@@ -13,17 +13,23 @@
  *   OUT / BOUNCE OUT は盤面外の別枠（`slot`）に置く。
  *
  * ## 保存（原子性）
- * - `revision` は保存のたびに 1 増える。保存は「保存先の revision が expectedRevision と一致するとき
- *   だけ」成功する（複数タブで古い revision を上書きしない）。
+ * - `revision` は保存のたびに 1 増える。保存は「保存先の進行中の sessionId と revision が、書こうとする試合の
+ *   sessionId と expectedRevision の両方に一致するときだけ」成功し、それ以外は conflict（相手を変えない）。
+ *   新規作成（expectedRevision = -1）は進行中が無いときだけ成功する。sessionId を見ないと、破棄された試合の
+ *   遅れた保存や別タブの保存が、同じ revision から始まった別の試合を上書きする（複数タブ・複数の進行役で共有するため）。
+ * - 破棄（discardActive）も sessionId と revision が一致するときだけ成功する。失敗（conflict を含む）は破棄済みと扱わない。
  * - 新しいビジットの開示は、そのビジットを含む snapshot の保存成功を確認してから始める。
  * - ビジット確定は「visit 明細の追加 + snapshot 更新」を 1 トランザクションで行う。
  * - 試合の終了は「履歴への登録 + 進行中の解除」を 1 トランザクションで行い、再試行しても二重登録しない
- *   （履歴のキーは sessionId）。
+ *   （履歴のキーは sessionId）。登録済みの sessionId の再試行は成功を返し、その後に始まった別の試合の進行中には触れない。
+ * - 呼び出し側（controller.ts）は、書込みを積んだ時点の試合に束縛し、手放した試合の保存は書かず、その結果も新しい試合へ反映しない。
  *
  * ## 時間
  * - 回答時間は単調時刻（performance.now 相当）の差分を `elapsedMs` に積算する。壁時計は使わない。
- * - 回答中は 1 秒以内の周期でチェックポイントを保存し、段階の切替・誤答などのイベント時にも保存する。
- *   強制終了では未保存の最大約 1 秒が失われうる（確定済みの誤答・超過フラグは失われない）。
+ * - 回答中は、最後に回答時間を保存要求した時点から回答時間で 1 秒の期限でチェックポイントの保存を要求する
+ *   （画面の時計の更新間隔に依存させず、期限ちょうどに時計を進める）。段階の切替・誤答などのイベント時にも保存する。
+ *   これは「保存の要求」の期限で、保存の完了は保存の列と保存先の速さに依存し、1 秒以内を保証しない。
+ *   強制終了では未保存の最大約 1 秒（と保存中の分）が失われうる（確定済みの誤答・超過フラグは失われない）。
  */
 import type { CallerAbility } from './ability';
 import type { BestOf, CallerMatchState, CallerVisit } from './match';
@@ -135,7 +141,8 @@ export type LoadResult =
 
 /**
  * 保存アダプタ。Phase 2 はテスト用の実装、Phase 3 は IndexedDB の実装を使う。
- * すべての書込みは expectedRevision を検査し、成功時は新しい revision を返す。
+ * すべての書込みは sessionId と expectedRevision を検査し、成功時は新しい revision を返す。
+ * 契約テストは src/storage/callerStoreContract.ts（実装ごとに describeCallerStoreContract を流す）。
  */
 export interface CallerStore {
   loadActive(): Promise<LoadResult>;
@@ -145,6 +152,6 @@ export interface CallerStore {
   commitVisit(session: CallerSession, record: CallerVisitRecord, expectedRevision: number): Promise<SaveResult>;
   /** 履歴への登録と進行中の解除を 1 トランザクションで行う（sessionId で冪等）。 */
   finishSession(session: CallerSession, expectedRevision: number): Promise<SaveResult>;
-  /** 進行中を破棄する（確認後の新規開始・中止）。 */
+  /** 進行中を破棄する（確認後の新規開始・中止・保存せずに続けた試合の手放し）。sessionId と revision が一致するときだけ。 */
   discardActive(sessionId: string, expectedRevision: number): Promise<SaveResult>;
 }

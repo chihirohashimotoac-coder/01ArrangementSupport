@@ -8,6 +8,14 @@
  * - 回答・開示・確定は visitId と段階（開示は投の番号）を照合し、古いイベントや連打を無視する。
  *   同じ回答の連続送信（多重タップ）は 1 回として扱う。
  * - 確定の保存に成功したら、結果と更新済みスコアを hold として 0.6 秒見せてから次へ進む（release）。
+ *
+ * 保存のライフサイクル（Phase 2 の例外措置で一本化。Phase 3 の IndexedDB 実装も同じ前提で呼ばれる）:
+ * - 書込みは積んだ時点の試合（epoch）に束縛する。試合を手放した（破棄・中止・新しい試合の開始）後は、
+ *   その試合の保存を書かず、結果も新しい試合へ反映しない。
+ * - 試合を手放すときに保存先へ残る進行中（保存せずに続けた試合の古い snapshot を含む）は、破棄の成功を
+ *   確かめてから手放す。破棄の失敗は成功と扱わず、元の試合と保存情報を残して「再試行 / やめる」を選ばせる。
+ * - 再試行は、やり直す列が全部終わるまで busy を保つ（途中の保存の完了では解かない）。途中で失敗したら
+ *   まだ書いていない保存を残して失敗の表示に戻る。
  */
 import type {
   CallerSession,
@@ -93,7 +101,12 @@ export class CallerController {
   /** 失敗した保存と、失敗中に積まれた保存（順番どおり。再試行ではこの順でやり直す）。 */
   private failed: Failed[] = [];
   private seq = 0;
+  /** 最後に回答時間を保存要求したときの elapsedMs（次のチェックポイントの期限はここから CHECKPOINT_MS）。 */
   private checkpointAt = 0;
+  /** 今の試合の世代。試合を手放す・始めるたびに進め、古い世代の保存は書かない。 */
+  private epoch = 0;
+  /** 再試行の列をやり直している（全部終わるまで busy を解かない）。 */
+  private retrying = false;
   /** 直前に受け付けた回答（visitId・段階・内容）。同じものの連続送信を無視する。 */
   private lastAttempt: string | null = null;
 
@@ -113,7 +126,8 @@ export class CallerController {
   getState = (): ControllerState => this.state;
 
   private set(patch: Partial<ControllerState>): void {
-    this.state = { ...this.state, ...patch };
+    // 再試行の列の途中の保存の完了（開始・確定の onOk）では busy を解かない。
+    this.state = { ...this.state, ...patch, ...(this.retrying ? { busy: true } : {}) };
     for (const listener of this.listeners) listener();
   }
 
@@ -121,10 +135,14 @@ export class CallerController {
     return this.state.session;
   }
 
-  /** 保存を列に積む。成功（または保存なしで続行中）なら onOk を呼ぶ。 */
+  /** 保存を列に積む（積んだ時点の試合に束縛）。成功（または保存なしで続行中）なら onOk を呼ぶ。 */
   private persist(write: Write, onOk: () => void = () => {}, cancel?: () => void): Promise<boolean> {
+    const epoch = this.epoch;
     const run = async (): Promise<boolean> => {
-      if (this.state.unsaved) {
+      // 手放した試合の保存は書かず、結果も今の試合へ反映しない。
+      if (epoch !== this.epoch) return false;
+      // 保存せずに続けている間は書かない。破棄（cancel あり）だけは保存先に残る古い snapshot を消すので書く。
+      if (this.state.unsaved && cancel === undefined) {
         onOk();
         return true;
       }
@@ -140,11 +158,14 @@ export class CallerController {
       } catch {
         result = { ok: false, reason: 'error' };
       }
+      if (epoch !== this.epoch) return false;
       if (result.ok) {
         this.savedRevision = result.revision;
         onOk();
         return true;
       }
+      // 再試行の途中の失敗でも、後ろに積まれた保存は失敗中として列に残る（run が failed へ積む）。
+      this.retrying = false;
       this.failed = [{ write, onOk, cancel }];
       this.set({ failure: result.reason, busy: false, failedDiscard: cancel !== undefined });
       return false;
@@ -154,8 +175,9 @@ export class CallerController {
     return promise;
   }
 
-  /** 今の状態を snapshot として保存する（書く内容は実行時点の最新）。 */
+  /** 今の状態を snapshot として保存する（書く内容は実行時点の最新。回答時間のチェックポイントも兼ねる）。 */
   private snapshot(onOk?: () => void): Promise<boolean> {
+    this.checkpointAt = this.session?.pending?.elapsedMs ?? 0;
     return this.persist((rev) => this.store.saveSnapshot(this.session!, rev), onOk);
   }
 
@@ -164,33 +186,45 @@ export class CallerController {
     return s !== null && this.state.failure === null && !this.state.busy ? s : null;
   }
 
-  /** 新しい試合を始める（進行中があれば先に discard すること）。 */
-  start(settings: CallerSettings, seed: number, sessionId: string): Promise<boolean> {
-    // 終了の保存の途中は始めない（古い試合の保存が新しい試合の revision を上書きしないように）。
-    if (this.state.busy) return Promise.resolve(false);
-    if (this.session !== null && !this.isOver()) throw new Error('進行中の試合があります');
-    this.savedRevision = -1;
+  /** 試合を手放して初期状態に戻る（世代を進め、この試合の積み残しの保存を無効にする）。 */
+  private reset(): void {
+    this.epoch += 1;
     this.failed = [];
-    this.checkpointAt = 0;
+    this.retrying = false;
+    this.set({ ...INITIAL });
+  }
+
+  /** 新しい試合を始める（進行中・結果表示中の試合があれば先に discard / close すること）。 */
+  start(settings: CallerSettings, seed: number, sessionId: string): Promise<boolean> {
+    // 保存の途中と、保存の失敗（破棄の失敗を含む）が未解決の間は始めない。
+    if (this.state.busy || this.state.failure !== null) return Promise.resolve(false);
+    if (this.session !== null && !this.isOver()) throw new Error('進行中の試合があります');
+    this.epoch += 1;
+    this.savedRevision = -1;
     this.set({ ...INITIAL, session: createSession(settings, seed, sessionId, this.now()), busy: true });
     return this.snapshot(() => this.set({ busy: false }));
   }
 
-  /** 進行中の試合を破棄する（確認は画面側で取る。保存の途中は受け付けない）。 */
+  /**
+   * 試合を手放す（進行中の破棄。確認は画面側で取る。保存の途中・失敗の未解決の間は受け付けない）。
+   * 保存先に残る進行中（保存せずに続けた試合の古い snapshot を含む）は、破棄の成功を確かめてから手放す。
+   */
   discard(): Promise<boolean> {
     const s = this.session;
     if (s === null) return Promise.resolve(true);
     if (this.state.busy || this.state.failure !== null) return Promise.resolve(false);
-    if (this.state.unsaved || this.isOver()) {
-      this.dropStale(s.sessionId);
-      this.set({ ...INITIAL });
+    // 終わった試合の終了の保存がまだ（再試行の列の後ろに積まれた等）なら手放さない（結果を捨てないように）。
+    if (this.isOver() && !this.state.unsaved && !this.state.finished) return Promise.resolve(false);
+    // 終了の保存が済んだ試合と、一度も保存できていない試合は、保存先に何も残っていない。
+    if ((this.isOver() && !this.state.unsaved) || this.savedRevision < 0) {
+      this.reset();
       return Promise.resolve(true);
     }
     this.set({ busy: true });
     return this.persist(
       (rev) => this.store.discardActive(s.sessionId, rev),
-      () => this.set({ ...INITIAL }),
-      () => {}, // やめたら中断中の試合のまま（保存先も revision もそのまま）
+      () => this.reset(),
+      () => {}, // やめたら元の試合のまま（保存先も revision もそのまま）
     );
   }
 
@@ -221,7 +255,6 @@ export class CallerController {
       return;
     }
     const visitId = started.pending!.visitId;
-    this.checkpointAt = 0;
     this.set({ session: started, revealReady: false, feedback: null });
     void this.snapshot(() => {
       if (this.session?.pending?.visitId === visitId) this.set({ revealReady: true });
@@ -276,9 +309,18 @@ export class CallerController {
     this.set({ session: advanced });
     const elapsed = advanced.pending!.elapsedMs;
     if (elapsed - this.checkpointAt >= CHECKPOINT_MS || advanced.pending!.overLimit !== s.pending!.overLimit) {
-      this.checkpointAt = elapsed;
       void this.snapshot();
     }
+  }
+
+  /**
+   * 次のチェックポイントの期限までの回答時間（ms）。回答時間が進まないときは null。
+   * 画面の時計はこの時間で次の tick を予約し、更新間隔の端数で期限を過ぎないようにする。
+   */
+  checkpointDueIn(): number | null {
+    const s = this.ready();
+    if (s === null || s.status !== 'active' || s.pending === null) return null;
+    return Math.max(0, CHECKPOINT_MS - (s.pending.elapsedMs - this.checkpointAt));
   }
 
   /** 正解の後、明細の追加と snapshot の更新を保存してからスコアボードを進め、結果を hold で見せる。 */
@@ -367,12 +409,15 @@ export class CallerController {
     if (queue.length === 0 || this.state.failure === null) return Promise.resolve(false);
     this.failed = [];
     // やり直しが全部終わるまで進行を止める（確定をもう一度積んで同じビジットを二重に確定しないように）。
+    // 途中の保存の完了（開始・確定の onOk の busy: false）では解かない（set が retrying の間は busy を保つ）。
+    this.retrying = true;
     this.set({ failure: null, busy: true, failedDiscard: false });
     let last: Promise<boolean> = Promise.resolve(true);
     queue.forEach((f, i) => {
       const onOk =
         i === queue.length - 1
           ? () => {
+              this.retrying = false;
               this.set({ busy: false });
               f.onOk();
             }
@@ -412,31 +457,23 @@ export class CallerController {
     const previous = { failed: this.failed, failure: this.state.failure };
     this.failed = [];
     if (!owned) {
-      this.set({ ...INITIAL });
+      this.reset();
       return Promise.resolve(true);
     }
     this.set({ failure: null, busy: true });
     return this.persist(
       (rev) => this.store.discardActive(s.sessionId, rev),
-      () => this.set({ ...INITIAL }),
+      () => this.reset(),
       () => {
-        // やめたら元の保存の失敗（再試行・保存せずに続ける・中止）に戻す。
-        this.failed = previous.failed;
+        // やめたら元の保存の失敗（再試行・保存せずに続ける・中止）に戻す。破棄を待つ間に積まれた保存も後ろに残す。
+        this.failed = [...previous.failed, ...this.failed];
         this.set({ failure: previous.failure });
       },
     );
   }
 
-  /** 結果・中止の画面から設定へ戻る（終了の保存の途中は戻れない）。 */
-  close(): boolean {
-    if (!this.isOver() || this.state.busy) return false;
-    this.dropStale(this.session!.sessionId);
-    this.set({ ...INITIAL });
-    return true;
-  }
-
-  /** 保存なしで続けた試合は保存先に古い snapshot が残るので、手放すときに消しておく（失敗しても進行には影響させない）。 */
-  private dropStale(sessionId: string): void {
-    if (this.state.unsaved) void this.store.discardActive(sessionId, this.savedRevision).catch(() => undefined);
+  /** 結果・中止の画面から設定へ戻る・新しく始める前に試合を手放す（終了の保存の途中・失敗の未解決の間は戻れない）。 */
+  close(): Promise<boolean> {
+    return this.isOver() ? this.discard() : Promise.resolve(false);
   }
 }

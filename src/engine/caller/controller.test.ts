@@ -252,7 +252,7 @@ describe('CALLER の進行役', () => {
     expect(store.active).toBeNull();
     expect(store.history.has('s1')).toBe(true);
 
-    expect(c.close()).toBe(true);
+    expect(await c.close()).toBe(true);
     await c.start(SETTINGS, 8, 's2');
     await c.abort();
     expect(c.getState().session!.status).toBe('aborted');
@@ -343,11 +343,11 @@ describe('CALLER の進行役', () => {
     expect(c.isOver()).toBe(true);
     expect(c.getState().finished).toBe(false);
     expect(await c.start(SETTINGS, 8, 's2')).toBe(false);
-    expect(c.close()).toBe(false);
+    expect(await c.close()).toBe(false);
     expect(c.getState().session!.sessionId).toBe('s1');
     gate!();
     expect(await finishing).toBe(true);
-    expect(c.close()).toBe(true);
+    expect(await c.close()).toBe(true);
     expect(await c.start(SETTINGS, 8, 's2')).toBe(true);
     expect(store.active!.sessionId).toBe('s2');
   });
@@ -482,7 +482,7 @@ describe('CALLER の進行役', () => {
     expect(c.getState().busy).toBe(false);
     expect(store.active).toBeNull();
     expect(store.history.get('s1')!.status).toBe('aborted');
-    expect(c.close()).toBe(true);
+    expect(await c.close()).toBe(true);
     expect(await c.start(SETTINGS, 8, 's2')).toBe(true);
   });
 
@@ -497,7 +497,7 @@ describe('CALLER の進行役', () => {
     c.continueUnsaved();
     expect(c.getState().finished).toBe(true);
     expect(c.getState().busy).toBe(false);
-    expect(c.close()).toBe(true);
+    expect(await c.close()).toBe(true);
     await flush();
     expect(store.active).toBeNull(); // 保存なしで手放した古い snapshot は消しておく
   });

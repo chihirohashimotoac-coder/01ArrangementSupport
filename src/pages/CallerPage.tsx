@@ -43,6 +43,8 @@ const FAILURE_JA: Readonly<Record<SaveFailure, string>> = {
 };
 
 const CUSTOM = 'custom';
+/** 回答時間の表示を更新する間隔（チェックポイントの期限が先ならそちらに合わせる）。 */
+const CLOCK_MS = 250;
 
 function randomUint32(): number {
   const a = new Uint32Array(1);
@@ -84,10 +86,10 @@ export function CallerPage({ onContextChange, onSessionActiveChange, controller 
 
   const startWith = useCallback(
     async (settings: CallerSettings) => {
-      // 破棄の保存に失敗したら、進行中のまま失敗の表示に任せる（開始しない）。
+      // 破棄の保存に失敗したら、元の試合のまま失敗の表示に任せる（開始しない）。
       if (session !== null && !over) {
         if (!(await controller.discard())) return;
-      } else if (session !== null && !controller.close()) return; // 終了の保存の途中
+      } else if (session !== null && !(await controller.close())) return; // 終了の保存の途中・古い snapshot の破棄の失敗
       setShowSettings(false);
       await controller.start(settings, randomUint32(), newSessionId());
     },
@@ -421,6 +423,7 @@ function CallerPlayView({
   }, [controller, holding, hold]);
 
   // 回答時間（単調時刻の差分を積算。回答中だけ）。
+  // 次の更新は CLOCK_MS とチェックポイントの期限の早いほうに予約する（更新間隔の端数で期限を過ぎないように）。
   const lastTick = useRef<number | null>(null);
   const flushClock = useCallback(() => {
     if (lastTick.current === null) return;
@@ -431,13 +434,22 @@ function CallerPlayView({
   useEffect(() => {
     if (!answering) return;
     lastTick.current = performance.now();
-    const timer = window.setInterval(flushClock, 250);
+    let timer = 0;
+    const schedule = () => {
+      const due = controller.checkpointDueIn();
+      timer = window.setTimeout(step, due === null ? CLOCK_MS : Math.max(1, Math.min(CLOCK_MS, due)));
+    };
+    const step = () => {
+      flushClock();
+      schedule();
+    };
+    schedule();
     return () => {
       flushClock();
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       lastTick.current = null;
     };
-  }, [answering, visitId, flushClock]);
+  }, [controller, answering, visitId, flushClock]);
   // 非表示になる・画面を離れるときは、直前までの回答時間を精算してから中断する（明示的に再開するまで時間も開示も止める）。
   // 非表示のまま開いた（破棄の保存を待つ間にタブを隠した等）ときも、開いた時点で中断する。
   const mounted = useRef(false);
@@ -681,7 +693,7 @@ function CallerPlayView({
       )}
 
       {(session.status === 'complete' || session.status === 'aborted') && !halted && hold === null && (
-        <CallerResult controller={controller} onSettings={() => controller.close()} onRestart={onRestart} />
+        <CallerResult controller={controller} onSettings={() => void controller.close()} onRestart={onRestart} />
       )}
 
       {halted && (

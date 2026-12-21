@@ -114,4 +114,86 @@ describe('CallerPage', () => {
     expect(store.active!.status).toBe('paused');
     expect(store.active!.pending!.elapsedMs).toBe(200);
   });
+  it('保存せずに続けて中止した試合から「同じ設定で新しく始める」とき、古い snapshot の破棄に失敗したら新しく始めず失敗を表示する', async () => {
+    vi.useFakeTimers();
+    const store = new MemoryCallerStore();
+    const controller = new CallerController(store);
+    render(<CallerPage controller={controller} />);
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    store.fail = 'quota';
+    fireEvent.click(screen.getByTestId('caller-pause'));
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-continue-unsaved'));
+    fireEvent.click(screen.getByTestId('caller-abort'));
+    fireEvent.click(screen.getByTestId('caller-abort-dialog-confirm'));
+    await settle();
+    const first = controller.getState().session!.sessionId;
+    store.fail = 'denied';
+    fireEvent.click(screen.getByTestId('caller-restart'));
+    await settle();
+    expect(controller.getState().session!.sessionId).toBe(first);
+    expect(screen.getByTestId('caller-failure-reason')).toBeInTheDocument();
+    expect(screen.getByTestId('caller-cancel-discard')).toBeInTheDocument();
+    expect(store.active!.sessionId).toBe(first);
+    fireEvent.click(screen.getByTestId('caller-retry'));
+    await settle();
+    expect(store.active).toBeNull();
+  });
+
+  it('回答時間のチェックポイントは、時計の更新が不均等（249/250/250 ms）でも最後のチェックポイントから 1 秒で保存を要求する', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    let skew = 0;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => Date.now() + skew);
+    const store = new MemoryCallerStore();
+    const controller = new CallerController(store);
+    render(<CallerPage controller={controller} />);
+    fireEvent.click(screen.getByTestId('caller-start'));
+    for (let i = 0; i < 10 && controller.getState().session?.pending?.stage !== 'score'; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1200);
+      });
+    }
+    expect(controller.getState().session!.pending!.stage).toBe('score');
+    expect(store.active!.pending!.elapsedMs).toBe(0);
+    skew = -1; // 以後の時計の更新は 249, 250, 250, 250 ms と不均等に届く
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1001);
+    });
+    const saved = store.active!.pending!.elapsedMs;
+    expect(saved).toBeGreaterThanOrEqual(1000);
+    expect(saved).toBeLessThanOrEqual(1001);
+    expect(vi.getTimerCount()).toBe(1); // 時計の予約は常に 1 本（二重に登録しない）
+    // 中断すると時計を止め、中断の保存が最後のチェックポイントになる。再開後はそこから 1 秒の期限。
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    fireEvent.click(screen.getByTestId('caller-pause'));
+    await settle();
+    const paused = store.active!.pending!.elapsedMs;
+    expect(store.active!.status).toBe('paused');
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(controller.getState().session!.pending!.elapsedMs).toBe(paused);
+    fireEvent.click(screen.getByTestId('caller-resume'));
+    await settle();
+    expect(vi.getTimerCount()).toBe(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(store.active!.pending!.elapsedMs).toBeGreaterThanOrEqual(paused + 1000);
+    expect(store.active!.pending!.elapsedMs).toBeLessThanOrEqual(paused + 1001);
+    // タブを隠すと精算して中断し、時計の予約は残らない。
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await settle();
+    expect(store.active!.status).toBe('paused');
+    expect(vi.getTimerCount()).toBe(0);
+    hidden.mockRestore();
+    now.mockRestore();
+  });
 });
