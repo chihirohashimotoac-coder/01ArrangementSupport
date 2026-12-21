@@ -189,27 +189,30 @@ test.describe('CALLER 全体統合（実プレイ）', () => {
     });
     await new Promise<void>((resolve) => host.listen(0, '127.0.0.1', resolve));
     const port = (host.address() as AddressInfo).port;
-    await fixRandom(page);
-    await page.goto(`http://localhost:${port}/`);
-    const historyBefore = await page.evaluate(() => history.length);
-    const app = page.frameLocator('#app');
-    await app.getByTestId('caller-preset-0').selectOption('elite');
-    await app.getByTestId('caller-tempo').selectOption('500');
-    await app.getByTestId('caller-start').click();
-    const one = expectedVisits(presetSettings('elite'))[0];
-    await expect(app.getByTestId('caller-input')).toBeEnabled({ timeout: 15_000 });
-    await app.getByTestId('caller-input').fill(String(one.scored));
-    await app.getByTestId('caller-input').press('Enter');
-    await app.getByTestId('caller-input').fill(String(one.remainingAfter));
-    await app.getByTestId('caller-input').press('Enter');
-    await expect(app.getByTestId('caller-left-0')).toHaveText(String(one.remainingAfter));
-    expect(await page.evaluate(() => history.length)).toBe(historyBefore);
+    try {
+      await fixRandom(page);
+      await page.goto(`http://localhost:${port}/`);
+      const historyBefore = await page.evaluate(() => history.length);
+      const app = page.frameLocator('#app');
+      await app.getByTestId('caller-preset-0').selectOption('elite');
+      await app.getByTestId('caller-tempo').selectOption('500');
+      await app.getByTestId('caller-start').click();
+      const one = expectedVisits(presetSettings('elite'))[0];
+      await expect(app.getByTestId('caller-input')).toBeEnabled({ timeout: 15_000 });
+      await app.getByTestId('caller-input').fill(String(one.scored));
+      await app.getByTestId('caller-input').press('Enter');
+      await app.getByTestId('caller-input').fill(String(one.remainingAfter));
+      await app.getByTestId('caller-input').press('Enter');
+      await expect(app.getByTestId('caller-left-0')).toHaveText(String(one.remainingAfter));
+      expect(await page.evaluate(() => history.length)).toBe(historyBefore);
 
-    await page.reload();
-    await expect(app.getByTestId('caller-saved')).toContainText('回答済み 1 ビジット');
-    await app.getByTestId('caller-resume-saved').click();
-    await app.getByTestId('caller-resume').click();
-    await expect(app.getByTestId('caller-left-0')).toHaveText(String(one.remainingAfter));
-    host.close();
+      await page.reload();
+      await expect(app.getByTestId('caller-saved')).toContainText('回答済み 1 ビジット');
+      await app.getByTestId('caller-resume-saved').click();
+      await app.getByTestId('caller-resume').click();
+      await expect(app.getByTestId('caller-left-0')).toHaveText(String(one.remainingAfter));
+    } finally {
+      host.close();
+    }
   });
 });

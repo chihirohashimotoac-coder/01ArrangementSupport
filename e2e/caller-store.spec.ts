@@ -202,6 +202,7 @@ test.describe('CALLER の保存（実 IndexedDB）', () => {
     await harnessPage(page);
     const seeded = await page.evaluate(() => window.callerStoreHarness.seedLongHistories(101, 377));
     expect(seeded.visits).toBe(377);
+    expect(seeded.cloneReadable).toBe('ok');
 
     await page.goto('/#/caller');
     await page.getByTestId('caller-preset-0').selectOption('elite');

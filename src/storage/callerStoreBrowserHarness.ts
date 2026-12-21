@@ -428,7 +428,9 @@ const harness = {
     try {
       for (let i = 1; i < count; i += 1) {
         const id = `seed${i}`;
-        const swap = (o: unknown) => JSON.parse(JSON.stringify(o).split('"seed"').join(`"${id}"`).split('"seed:').join(`"${id}:`)) as Record<string, unknown>;
+        // 値だけを付け替える（キー名、たとえば試合の乱数の種 `seed` には触れない）
+        const swap = (o: unknown) =>
+          JSON.parse(JSON.stringify(o), (_key, v: unknown) => (v === 'seed' ? id : typeof v === 'string' && v.startsWith('seed:') ? id + v.slice(4) : v)) as Record<string, unknown>;
         await new Promise<void>((resolve, reject) => {
           const tx = conn.transaction(['sessions', 'visits'], 'readwrite');
           tx.objectStore('sessions').put({ ...swap(row), finishedAt: 100 + i });
@@ -440,7 +442,15 @@ const harness = {
     } finally {
       conn.close();
     }
-    return { visits: made, histories: count, visitRows: made * count };
+    // 複製が元と同じく読める履歴であること
+    const check = new IndexedDbCallerStore(CALLER_DB_NAME);
+    let cloneReadable: string;
+    try {
+      cloneReadable = (await check.loadHistory('seed1')).kind;
+    } finally {
+      await check.close();
+    }
+    return { visits: made, histories: count, visitRows: made * count, cloneReadable };
   },
 };
 
