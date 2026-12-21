@@ -90,7 +90,16 @@
 
 ## 4. 品質ゲート
 
-（Ponytail・verify・E2E・CI・Codex の結果を記録する）
+対象 HEAD `77d8c39`（Phase 4 の変更はテスト・テスト用ハーネス・この記録だけ。製品コードの変更なし）。
+
+| ゲート | 結果 |
+| --- | --- |
+| Ponytail レビュー（`a9218d5..HEAD`） | 指摘 2 件をどちらも修正: (1) 長い履歴の複製で、id の置換が保存値のキー `seed` まで書き換えていた → 値だけを置き換え、複製が読める履歴であることを確かめる。(2) iframe テストの親ページのサーバーが失敗時に閉じない → `try / finally` |
+| `npm run verify` | 合格（72 files / 1,463 tests、build 成功） |
+| CALLER の E2E（store・resume・caller・integration） | 93 合格・1 スキップ（長い履歴の計測は desktop のみ） |
+| 全 E2E | 386 合格・1 スキップ・1 失敗。失敗は `e2e/ux-audit.spec.ts:65` の setup（TRAINING、360×780。CALLER 外）。**main（`ed00593`）を別に build しても同じ値**（回答欄の下端 785.9px > 780px）になる既存の問題で、このブランチの変更によるものではない。この環境では setup が毎回失敗し、GitHub CI では合格する（字形などの環境差とみられる） |
+| GitHub CI（`77d8c39`） | 成功（lint / typecheck / test / build / e2e。Pages の Build・Deploy は PR のため skipped） |
+| Codex 監査（gpt-6.2-sol・high・読取専用） | 1 / 3 実施中 |
 
 ## 5. rollback
 
