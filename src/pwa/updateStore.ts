@@ -21,6 +21,18 @@ type Applier = () => void | Promise<void>;
 
 let state: UpdateState = 'idle';
 let applier: Applier | null = null;
+/**
+ * 読み込み直したときに失うもの。0: 進行中なし。1: 進行中（一時保存してあり再開できる）。2: 保存できていない部分がある。
+ * 「更新」を選んだ時点に確認したものより大きくなっていたら、読み込み直す前に確認し直す。
+ */
+export type UpdateRisk = 0 | 1 | 2;
+/** このタブで「更新」を選んだときに確認した、失うもの（選んでいなければ null）。 */
+let acknowledged: UpdateRisk | null = null;
+/** 新しい版がこのタブを制御し始めた（読み込み直す手段）。まだなら null。 */
+let activated: (() => void) | null = null;
+let reloading = false;
+/** いまの失うもの（画面側が登録する。読み込み直す直前に呼ぶ）。 */
+let currentRisk: () => UpdateRisk = () => 0;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -63,19 +75,54 @@ export function setUpdateApplier(next: Applier | null): void {
   applier = next;
 }
 
+/** いまの失うものを返す関数を登録する（App が登録する）。 */
+export function setUpdateRisk(next: () => UpdateRisk): void {
+  currentRisk = next;
+}
+
 /**
- * 待機中の更新を適用する。
+ * このタブで「更新」が選ばれた。risk はそのとき確認した（画面に示した）失うもの。
  *
- * 適用後のリロードは `virtual:pwa-register` が `controlling` を見て行うため、
- * ここでは待たない。手段が無い場合（登録に失敗した場合など）は何もしない。
+ * 読み込み直すのは、新しい版が制御を始めたとき（updateActivated）で、ここでは待たない。
+ * 既に新しい版の制御下に入っていれば（別のタブで適用された）、すぐ読み込み直す判断へ進む。
+ * 手段が無い場合（登録に失敗した場合など）は何もしない。
  */
-export function applyPendingUpdate(): void {
-  void applier?.();
+export function applyPendingUpdate(risk: UpdateRisk = currentRisk()): void {
+  acknowledged = risk;
+  if (activated !== null) reloadIfAcknowledged();
+  else void applier?.();
+}
+
+/**
+ * 新しい版がこのタブを制御し始めた（Service Worker の登録側から呼ぶ）。
+ * このタブで「更新」を選び、その後に失うものが増えていないときだけ読み込み直す。
+ * 別のタブで適用された更新、または選んだ後に保存できていない進行などが生じたときは、勝手に読み込み直さず、
+ * お知らせを出し直して改めて「更新」の確認を経る。
+ */
+export function updateActivated(reload: () => void): void {
+  activated = reload;
+  reloadIfAcknowledged();
+}
+
+function reloadIfAcknowledged(): void {
+  if (reloading || activated === null) return;
+  if (acknowledged !== null && currentRisk() <= acknowledged) {
+    reloading = true; // 読み込み直しは一度だけ（制御開始の通知が重なっても繰り返さない）
+    activated();
+    return;
+  }
+  acknowledged = null;
+  state = 'available';
+  emit();
 }
 
 /** テスト用。モジュール状態を初期化する。 */
 export function resetUpdateStore(): void {
   state = 'idle';
   applier = null;
+  acknowledged = null;
+  activated = null;
+  reloading = false;
+  currentRisk = () => 0;
   listeners.clear();
 }

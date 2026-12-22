@@ -67,6 +67,17 @@ export function CrosshairIcon(props: IconProps) {
   );
 }
 
+/** CALLER — 得点を読み上げる（スコアの吹き出し） */
+export function CallerIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4 5h16v11H9l-5 4z" />
+      <line x1="8" y1="9.5" x2="16" y2="9.5" />
+      <line x1="8" y1="12.5" x2="13" y2="12.5" />
+    </BaseIcon>
+  );
+}
+
 /** ホーム */
 export function HomeIcon(props: IconProps) {
   return (
@@ -172,7 +183,7 @@ export function ModeIcon({
   size = 20,
   className,
 }: {
-  readonly mode: 'checkout' | 'setup' | 'training' | 'simulation';
+  readonly mode: 'checkout' | 'setup' | 'training' | 'simulation' | 'caller';
   readonly size?: number;
   readonly className?: string;
 }) {
@@ -185,5 +196,7 @@ export function ModeIcon({
       return <ActivityIcon size={size} className={className} />;
     case 'simulation':
       return <CrosshairIcon size={size} className={className} />;
+    case 'caller':
+      return <CallerIcon size={size} className={className} />;
   }
 }

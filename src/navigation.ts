@@ -11,6 +11,7 @@ export type Tab =
   | 'setup'
   | 'training'
   | 'simulation'
+  | 'caller'
   | 'settings'
   | 'history'
   | 'references'
@@ -22,6 +23,7 @@ const ALL_TABS: readonly Tab[] = [
   'setup',
   'training',
   'simulation',
+  'caller',
   'settings',
   'history',
   'references',

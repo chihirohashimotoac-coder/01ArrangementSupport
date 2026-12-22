@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { HomePage, type HomeDestination } from './pages/HomePage';
 import { GlossaryPage } from './pages/GlossaryPage';
 import { PracticePage } from './pages/PracticePage';
 import { TrainingPage } from './pages/TrainingPage';
 import { SimulationPage } from './pages/SimulationPage';
+import { CallerPage } from './pages/CallerPage';
+import { callerController, callerSessionFlags } from './pages/callerSession';
 import { SettingsPage } from './pages/SettingsPage';
 import { VersionHistoryPage } from './pages/VersionHistoryPage';
 import { ReferencesPage } from './pages/ReferencesPage';
 import { UpdateBanner } from './components/UpdateBanner';
+import { setUpdateRisk } from './pwa/updateStore';
 import { LiveAnnouncer } from './components/LiveAnnouncer';
 import { AppMenu, MenuToggle, type MenuDestination } from './components/AppMenu';
 import { Breadcrumbs, type BreadcrumbItem } from './components/ui/Breadcrumbs';
@@ -21,13 +24,14 @@ import { hashOf, tabFromHash, type Tab } from './navigation';
 import './App.css';
 
 
-type ModeTab = 'checkout' | 'setup' | 'training' | 'simulation';
+type ModeTab = 'checkout' | 'setup' | 'training' | 'simulation' | 'caller';
 
 const TABS: ReadonlyArray<{ id: ModeTab; label: string; scope: string; sub: string }> = [
   { id: 'checkout', label: 'CHECKOUT', scope: '2–170', sub: 'この3投で上がる' },
   { id: 'setup', label: 'SETUP', scope: '171–350', sub: '次の3投に向けて整える' },
   { id: 'training', label: 'TRAINING', scope: '2–350', sub: '反復練習で判断を磨く' },
   { id: 'simulation', label: 'SIMULATION', scope: '301 / 501 / 701', sub: '1ゲーム通して自力でプレイする' },
+  { id: 'caller', label: 'CALLER', scope: '501', sub: '自動の投擲を見て得点と残りを答える' },
 ];
 
 /** パンくずリストに出す画面名。 */
@@ -37,6 +41,7 @@ const TAB_LABEL: Record<Tab, string> = {
   setup: 'SETUP',
   training: 'TRAINING',
   simulation: 'SIMULATION',
+  caller: 'CALLER',
   settings: '設定',
   history: 'バージョン履歴',
   references: '参考資料・出典',
@@ -64,6 +69,25 @@ export default function App() {
   const [practiceInitial, setPracticeInitial] = useState<number | null>(null);
   /** TRAINING / SIMULATION が進行中か（更新バナーで確認を出すため）。 */
   const [sessionActive, setSessionActive] = useState(false);
+  /**
+   * CALLER の進行は画面を移っても残る（アプリで 1 つの進行役）ので、更新の確認はいまの画面にかかわらずその保存状態に従う。
+   * 'unsaved' は保存を確認できていない部分がある（保存の失敗・保存せずに続ける・保存の途中・終了の保存前）。
+   */
+  const caller = useSyncExternalStore(callerController.subscribe, () => {
+    const flags = callerSessionFlags(callerController.getState());
+    return flags.unsaved ? 'unsaved' : flags.active ? 'active' : 'none';
+  });
+  // 新しい版へ切り替わる時点の失うもの（読み込み直す直前に、いまの保存状態で確認し直すため。updateStore）
+  const sessionActiveRef = useRef(sessionActive);
+  useEffect(() => {
+    sessionActiveRef.current = sessionActive;
+  }, [sessionActive]);
+  useEffect(() => {
+    setUpdateRisk(() => {
+      const flags = callerSessionFlags(callerController.getState());
+      return flags.unsaved ? 2 : flags.active || sessionActiveRef.current ? 1 : 0;
+    });
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   /** パンくずの末尾に添える、画面の中の状況（「残り 103」「3 / 10 問目」など）。 */
   const [context, setContext] = useState<string | null>(null);
@@ -212,7 +236,7 @@ export default function App() {
   return (
     <div className="app" data-theme={preferences.theme}>
       {/* 更新が待機しているときだけ出る。どの画面でも、いちばん上。 */}
-      <UpdateBanner sessionActive={sessionActive} />
+      <UpdateBanner sessionActive={sessionActive || caller !== 'none'} sessionUnsaved={caller === 'unsaved'} />
 
       {/*
         ヘッダー = アプリ名 / モードの切り替え / メニュー。
@@ -296,6 +320,9 @@ export default function App() {
           )}
           {tab === 'simulation' && (
             <SimulationPage onContextChange={setContext} onSessionActiveChange={setSessionActive} />
+          )}
+          {tab === 'caller' && (
+            <CallerPage onContextChange={setContext} />
           )}
           {tab === 'settings' && <SettingsPage theme={preferences.theme} onThemeChange={setTheme} />}
           {tab === 'history' && <VersionHistoryPage onBack={backToHome} />}

@@ -202,6 +202,34 @@
   stroke-width: 1;
 }
 
+/* CALLER の着弾。線幅は属性（1.2）のまま変えない（実効半径の上限 3.5 を超えないため）。 */
+.dartboard__marker-caller {
+  fill: #ffd24a;
+  stroke: #1a1200;
+}
+
+.dartboard__marker-number {
+  fill: #1a1200;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+/* CALLER: 刺さった瞬間に、丸の外へ輪を広げて知らせる（動きを減らす設定では見えない）。 */
+.dartboard__ripple {
+  fill: none;
+  stroke: #ffd24a;
+  stroke-width: 4;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: caller-ripple 0.4s ease-out forwards;
+}
+@keyframes caller-ripple {
+  0% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: scale(3.2); }
+}
+
 /* 同じラウンドの前の投擲は、控えめに残す。 */
 .dartboard__marker--past {
   opacity: 0.5;

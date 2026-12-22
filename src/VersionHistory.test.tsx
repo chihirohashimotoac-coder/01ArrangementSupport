@@ -51,17 +51,32 @@ describe('バージョン履歴', () => {
     expect(items.length).toBeGreaterThan(1);
   });
 
-  it('最新の履歴は v1.9.0（UI/UX 全面刷新）', async () => {
+  it('最新の履歴は v1.10.0（CALLER モードの追加）', async () => {
     const user = userEvent.setup();
     render(<App />);
     await openVersionHistory(user);
 
     const latest = screen.getAllByTestId('version-history-item')[0];
-    expect(latest).toHaveTextContent('v1.9.0');
+    expect(latest).toHaveTextContent('v1.10.0');
     expect(latest).toHaveTextContent('現在');
-    expect(latest.textContent ?? '').toMatch(/UI\/UX 全面刷新/);
-    expect(latest.textContent ?? '').toMatch(/推奨・採点・計算/);
+    expect(latest.textContent ?? '').toMatch(/CALLER/);
+    // 推定モデルであることと、保存できた地点からの再開を、言い切りすぎずに伝える。
+    expect(latest.textContent ?? '').toMatch(/推定モデル/);
+    expect(latest.textContent ?? '').toMatch(/正常に保存できた地点から再開/);
     expect(latest.textContent ?? '').toMatch(/変更していません/);
+  });
+
+  it('v1.9.0（UI/UX 全面刷新）の履歴は残り、現在版ではなくなっている', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openVersionHistory(user);
+
+    const item = screen
+      .getAllByTestId('version-history-item')
+      .find((element) => element.textContent?.includes('v1.9.0'));
+    expect(item).toBeDefined();
+    expect(item!.querySelector('.version-history__badge')).toBeNull();
+    expect(item!.textContent ?? '').toMatch(/UI\/UX 全面刷新/);
   });
 
   it('v1.8.0（League Order との連携）の履歴は残り、現在版ではなくなっている', async () => {

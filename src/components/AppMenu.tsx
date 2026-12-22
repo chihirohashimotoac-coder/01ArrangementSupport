@@ -17,13 +17,14 @@ export type MenuDestination =
   | 'setup'
   | 'training'
   | 'simulation'
+  | 'caller'
   | 'settings'
   | 'history'
   | 'references'
   | 'glossary';
 
 export interface MenuMode {
-  readonly id: 'checkout' | 'setup' | 'training' | 'simulation';
+  readonly id: 'checkout' | 'setup' | 'training' | 'simulation' | 'caller';
   readonly label: string;
   readonly scope: string;
   readonly sub: string;

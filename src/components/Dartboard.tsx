@@ -29,15 +29,18 @@ export interface WedgeSelection {
  * 盤面へ重ねる印（SIMULATION の狙い・着弾表示）。
  *
  * 座標は SVG（表示）座標系。`aim` は狙い点の十字、`hit` は着弾のダーツ。
+ * `caller` は CALLER の着弾（塗り・線を含む実効半径 3.5 以内の小円。ハロー・影なし）。
  * 盤面の選択動作には一切影響しない（`pointer-events: none`）。
  */
 export interface BoardMarker {
   readonly id: string;
   readonly x: number;
   readonly y: number;
-  readonly kind: 'aim' | 'hit' | 'past';
+  readonly kind: 'aim' | 'hit' | 'past' | 'caller';
   /** 読み上げ用の説明。 */
   readonly label?: string;
+  /** 'caller' の丸の中に出す、投げた順の番号。 */
+  readonly number?: number;
 }
 
 export interface DartboardProps {
@@ -154,6 +157,7 @@ function DartboardComponent({
   const wedgeMode = wedgeSelection !== undefined;
   const interactive = !disabled && !wedgeMode && typeof onSelect === 'function';
   const wedgeInteractive = !disabled && wedgeMode;
+  const latestCaller = markers?.filter((marker) => marker.kind === 'caller').at(-1);
 
   const moveFocus = (event: KeyboardEvent<SVGPathElement>, currentId: string) => {
     const next = nextSegmentId(currentId, event.key, lastIndex.current);
@@ -427,6 +431,10 @@ function DartboardComponent({
 
         {markers !== undefined && markers.length > 0 && (
           <g className="dartboard__markers">
+            {/* 最新の CALLER の着弾から輪を広げる。key が変わるたびに 1 回だけ動く（丸の下の層）。 */}
+            {latestCaller !== undefined && (
+              <circle key={latestCaller.id} className="dartboard__ripple" data-testid="board-ripple" cx={latestCaller.x} cy={latestCaller.y} r={9} />
+            )}
             {markers.map((marker) => (
               <g
                 key={marker.id}
@@ -436,7 +444,10 @@ function DartboardComponent({
                 transform={`translate(${marker.x} ${marker.y})`}
               >
                 {marker.label !== undefined && <title>{marker.label}</title>}
-                {marker.kind === 'aim' ? (
+                {marker.kind === 'caller' ? (
+                  /* 番号（下の層）を読める大きさ。丸どうし・金網と重なってもよい（オーナー指示 2026-12-22）。中心が表示座標。 */
+                  <circle className="dartboard__marker-caller" r={9} strokeWidth={1.4} />
+                ) : marker.kind === 'aim' ? (
                   <>
                     <circle className="dartboard__marker-ring" r={11} />
                     <line x1={-16} y1={0} x2={16} y2={0} />
@@ -450,6 +461,22 @@ function DartboardComponent({
                 )}
               </g>
             ))}
+            {/* 番号は全部の丸より手前に描く（丸が重なっても数字は隠れない）。 */}
+            {markers.map((marker) =>
+              marker.number === undefined ? null : (
+                <text
+                  key={`${marker.id}-number`}
+                  className="dartboard__marker-number"
+                  data-testid="board-number"
+                  x={marker.x}
+                  y={marker.y}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                >
+                  {marker.number}
+                </text>
+              ),
+            )}
           </g>
         )}
       </svg>

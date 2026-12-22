@@ -94,7 +94,7 @@
   position: relative;
   grid-area: nav;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 3px;
   padding: 4px;
   min-width: 0;
@@ -108,7 +108,7 @@
   top: 4px;
   bottom: 4px;
   left: 4px;
-  width: calc((100% - 8px - 3 * 3px) / 4);
+  width: calc((100% - 8px - 4 * 3px) / 5);
   border-radius: var(--radius-s);
   background: var(--accent-grad);
   box-shadow: var(--shadow-sm), var(--shadow-accent);
@@ -193,12 +193,21 @@
   }
 }
 
+/* 5 モード（CALLER 追加）でも、スマホ幅でモード名を「…」で省略しない（字幅だけを詰める）。 */
+@media (max-width: 30rem) {
+  .app__nav button {
+    font-size: 0.6875rem;
+    font-stretch: 72%;
+    letter-spacing: 0;
+  }
+}
+
 /* 320px 前後でも、モード名を「…」で省略せず 1 行で収める（195px 相当では折り返す）。 */
 @media (max-width: 22rem) {
   .app__nav button {
     padding: 0 0.1rem;
     font-size: 0.6875rem;
-    font-stretch: 72%;
+    font-stretch: 62%;
     letter-spacing: 0.01em;
     white-space: normal;
     overflow-wrap: anywhere;

@@ -25,12 +25,13 @@ export type HomeDestination =
   | 'setup'
   | 'training'
   | 'simulation'
+  | 'caller'
   | 'history'
   | 'references'
   | 'glossary';
 
 export interface HomeMode {
-  readonly id: 'checkout' | 'setup' | 'training' | 'simulation';
+  readonly id: 'checkout' | 'setup' | 'training' | 'simulation' | 'caller';
   readonly label: string;
   readonly scope: string;
   readonly sub: string;

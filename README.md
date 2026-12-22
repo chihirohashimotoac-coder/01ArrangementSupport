@@ -15,7 +15,7 @@
 
 ---
 
-## 4 つのモード
+## 5 つのモード
 
 | モード | 対象 | やること |
 | --- | --- | --- |
@@ -23,6 +23,7 @@
 | **SETUP** | 残り 171〜350 | 次ラウンドに良いテンパイを残す組み立てを提案。ノーテン（Bogey）を避ける。 |
 | **TRAINING** | — | CHECKOUT / SETUP / RECOVERY / MIXED の反復練習と、成績の記録。 |
 | **SIMULATION** | 301 / 501 / 701 / 任意 | 1 投ずつ自分で狙って上がりきる。着弾は設定した能力から盤面の座標として決まる。ゲーム中は答えを出さず、終了後に GAME REVIEW で振り返る。 |
+| **CALLER** | 501 | 自動で投げる選手の着弾を見て、獲得点を答えるコーラー練習。1 人練習と 2 人対戦。投擲は推定モデルで、実在の選手の再現ではない。 |
 
 ### 特徴
 
@@ -65,7 +66,7 @@ src/
   components/ 表示部品
   pages/      画面
   hooks/      React との接続
-  storage/    localStorage（設定・学習履歴）
+  storage/    localStorage（設定・学習履歴）と IndexedDB（CALLER の練習と履歴）
 scripts/      Excel 取り込み・検算、アイコン生成、SPA フォールバック
 data/source/  一次資料（添付 Excel）
 docs/         仕様書
