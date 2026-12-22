@@ -218,15 +218,16 @@
 .dartboard__ripple {
   fill: none;
   stroke: #ffd24a;
-  stroke-width: 3;
+  stroke-width: 4;
   vector-effect: non-scaling-stroke;
   transform-box: fill-box;
   transform-origin: center;
   animation: caller-ripple 0.4s ease-out forwards;
 }
 @keyframes caller-ripple {
-  from { opacity: 1; transform: scale(1); }
-  to { opacity: 0; transform: scale(3.2); }
+  0% { opacity: 1; transform: scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: scale(3.2); }
 }
 
 /* 同じラウンドの前の投擲は、控えめに残す。 */

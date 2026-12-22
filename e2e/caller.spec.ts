@@ -54,10 +54,11 @@ test.describe('CALLER', () => {
   });
 
   test('固定 seed の 1 Leg を最後までコールする（誤答・入力エラー・BUST・GAME SHOT・情報の非開示）', async ({ page }) => {
-    await fixRandom(page);
+    // 全バイト 0x63 の seed は、この試合に BUST が入る
+    await fixRandom(page, 0x63);
     await openCaller(page);
     await startElite(page);
-    const visits = expectedVisits(presetSettings('elite'));
+    const visits = expectedVisits(presetSettings('elite'), 0x63636363);
     expect(visits.some((v) => v.result === 'bust')).toBe(true);
     expect(visits.at(-1)!.result).toBe('checkout');
     let wrongGiven = 0;

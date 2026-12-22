@@ -10,9 +10,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { CALLER_PRESETS } from '../src/engine/caller/ability';
 import { expectedVisits, fixRandom, presetSettings } from './callerExpect';
 
-/** 全バイト 0x55 の乱数（seed 0x55555555）。下の fixture の前提をテストの冒頭で確かめる。 */
-const SEED_BYTE = 0x55;
-const SEED = 0x55555555;
+/** 全バイト 0x8d の乱数（seed 0x8d8d8d8d）。下の fixture の前提をテストの冒頭で確かめる。 */
+const SEED_BYTE = 0x8d;
+const SEED = 0x8d8d8d8d;
 const ability = (id: string) => {
   const p = CALLER_PRESETS.find((x) => x.id === id)!;
   return { first9: p.first9, average: p.average };
@@ -209,17 +209,17 @@ test.describe('CALLER 全体統合（実プレイ）', () => {
   });
 
   test('2 人・同じ実力（直接入力）の長い Leg: 100 ビジットの確認・中断・再読み込みから再開して上がりまでコールする', async ({ page }, info) => {
-    // 実時間で 144 ビジット（約 6 分）かかるため、desktop だけで流す（画面の配置は他のテストで両方を確かめている）
+    // 実時間で 105 ビジット（数分）かかるため、desktop だけで流す（画面の配置は他のテストで両方を確かめている）
     test.skip(info.project.name !== 'desktop-chromium', '長時間の通しは desktop のみ');
     test.setTimeout(900_000);
-    // 入門相当（First9 20 / 3DA 18）を直接入力した同じ実力の 2 人・Bo1。seed 0x02020202 で 1 Leg が 144 ビジット続く
+    // 入門相当（First9 20 / 3DA 18）を直接入力した同じ実力の 2 人・Bo1。seed 0x2e2e2e2e で 1 Leg が 105 ビジット続く
     const settings = presetSettings('intro', { players: 2, presetIds: [null, null] });
-    const long = expectedVisits(settings, 0x02020202, 600);
+    const long = expectedVisits(settings, 0x2e2e2e2e, 600);
     expect(long.length).toBeGreaterThan(100);
     expect(long.at(-1)!.result).toBe('checkout');
     expect(new Set(long.map((v) => v.leg)).size).toBe(1);
 
-    await fixRandom(page, 0x02);
+    await fixRandom(page, 0x2e);
     await page.goto('/#/caller');
     await expect(page.getByTestId('caller-start')).toBeEnabled();
     await page.getByTestId('caller-players-2').check();
