@@ -66,7 +66,7 @@ src/
   components/ 表示部品
   pages/      画面
   hooks/      React との接続
-  storage/    localStorage（設定・学習履歴）
+  storage/    localStorage（設定・学習履歴）と IndexedDB（CALLER の練習と履歴）
 scripts/      Excel 取り込み・検算、アイコン生成、SPA フォールバック
 data/source/  一次資料（添付 Excel）
 docs/         仕様書
