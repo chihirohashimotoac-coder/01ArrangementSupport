@@ -1,5 +1,5 @@
 /**
- * CALLER（コーラー練習）。自動の投擲を 1 投ずつ観察し、獲得点 → 残り（または BUST / GAME SHOT）を答える。
+ * CALLER（コーラー練習）。自動の投擲を 1 投ずつ観察し、獲得点（または BUST / GAME SHOT）を答える。
  *
  * 進行・採点・保存は engine/caller（controller → session → match）が持つ。この画面は
  * - 開示済みの投と確認済みのスコアだけを描く（未開示の着弾・正解・真の残りを DOM / ARIA に出さない）
@@ -17,7 +17,7 @@ import { CALLER_DRAFT_MAX, type CallerSettings, type LoadResult, type TempoSetti
 import { CallerController, resultSaveState, type CallerInput } from '../engine/caller/controller';
 import { callerController } from './callerSession';
 import { BEST_OF_OPTIONS, type BestOf } from '../engine/caller/match';
-import { ANSWER_RANGE, CONFIRM_MS, revealedDarts } from '../engine/caller/session';
+import { MAX_SCORE_ANSWER, CONFIRM_MS, revealedDarts } from '../engine/caller/session';
 import {
   FIXED_TEMPOS,
   TIME_LIMIT_MAX,
@@ -412,7 +412,7 @@ function CallerSettingsView({
     <form className="caller caller--settings" data-testid="caller-settings" onSubmit={start} noValidate>
       <header className="caller__intro">
         <h1>CALLER</h1>
-        <p>自動で投げられるダーツを 1 本ずつ見て、獲得点と残り（または BUST / GAME SHOT）をコールします。</p>
+        <p>自動で投げられるダーツを 1 本ずつ見て、獲得点（または BUST / GAME SHOT）をコールします。</p>
         <button type="button" className="caller__link" data-testid="caller-open-history" onClick={onHistory}>
           履歴
         </button>
@@ -566,7 +566,7 @@ function CallerPlayView({
   const visitId = pending?.visitId ?? null;
   const halted = state.failure !== null || state.displayError !== null;
   const running = session.status === 'active' && !halted;
-  const answering = running && !state.busy && (stage === 'score' || stage === 'remaining');
+  const answering = running && !state.busy && stage === 'score';
   const hold = state.hold;
   /** hold 中に見せる、確定したビジットの明細。 */
   const held = hold !== null ? state.records[state.records.length - 1] : undefined;
@@ -658,7 +658,6 @@ function CallerPlayView({
   }, [state.feedback]);
   useEffect(() => {
     if (stage === 'confirming') announce('正解');
-    if (stage === 'remaining') announce('獲得点は正解。次は残り点を入力してください');
   }, [stage, visitId]);
 
   // 開始時とビジットごとに、残り点と盤面が見える位置へ戻す（設定画面のスクロール位置を持ち越さない）。
@@ -670,9 +669,9 @@ function CallerPlayView({
   // 表示した時点の回答の数（専用ボタンの押し直しを、同じ表示からの二重の処理と区別するため。controller.submit）
   const basis = (pending?.wrong.length ?? 0) + (pending?.inputErrors ?? 0);
   const submit = (input: CallerInput) => {
-    if (!answering || visitId === null || (stage !== 'score' && stage !== 'remaining')) return;
+    if (!answering || visitId === null) return;
     flushClock();
-    controller.submit(visitId, stage, input, basis);
+    controller.submit(visitId, 'score', input, basis);
   };
   const pauseNow = () => {
     flushClock();
@@ -713,7 +712,7 @@ function CallerPlayView({
       : timing?.overLimit
         ? '残り 0 秒・時間超過'
         : `残り ${Math.max(0, Math.ceil((limit * 1000 - elapsed) / 1000))} 秒`;
-  const showClock = stage === 'score' || stage === 'remaining' || stage === 'confirming' || held !== undefined;
+  const showClock = stage === 'score' || stage === 'confirming' || held !== undefined;
 
   return (
     <section ref={top} className="caller caller--play" data-count={players} data-testid="caller-play" aria-label="CALLER の練習">
@@ -792,15 +791,9 @@ function CallerPlayView({
             {state.feedback?.kind === 'wrong'
               ? '不正解、もう一度'
               : state.feedback?.kind === 'input-error'
-                ? `${stage === 'remaining' ? `0〜${ANSWER_RANGE.remaining}` : `0〜${ANSWER_RANGE.score}`} の整数で入力してください`
+                ? `0〜${MAX_SCORE_ANSWER} の整数で入力してください`
                 : ''}
           </p>
-          {/* 獲得点のあとも同じビジットの続き。印が残るのを「次へ進んでいない」と迷わせない。 */}
-          {stage === 'remaining' && state.feedback === null && (
-            <p className="caller__next" data-testid="caller-next">
-              {pending?.scoreFixed} 点は正解 → 次は残り点
-            </p>
-          )}
           {showClock && (
             <p className="caller__clock" data-testid="caller-clock" data-over={timing?.overLimit ? 'true' : undefined}>
               {clock}
@@ -819,13 +812,11 @@ function CallerPlayView({
           </p>
         ) : (
           <AnswerForm
-            key={`${visitId}:${stage}`}
-            stage={stage === 'remaining' ? 'remaining' : 'score'}
+            key={visitId}
             enabled={answering}
-            scoreFixed={pending?.scoreFixed ?? null}
             feedbackSeq={state.feedback?.seq ?? 0}
-            initialText={pending?.draft?.stage === stage ? pending.draft.text : ''}
-            onDraft={(text) => visitId !== null && (stage === 'score' || stage === 'remaining') && controller.setDraft(visitId, stage, text)}
+            initialText={pending?.draft?.stage === 'score' ? pending.draft.text : ''}
+            onDraft={(text) => visitId !== null && stage === 'score' && controller.setDraft(visitId, 'score', text)}
             onSubmit={submit}
           />
         )}
@@ -961,19 +952,15 @@ function CallerPlayView({
   );
 }
 
-/** 回答欄（ビジット・段階ごとに作り直す。始めの値は保存した未送信の入力、無ければ空）。 */
+/** 回答欄（ビジットごとに作り直す。始めの値は保存した未送信の入力、無ければ空）。 */
 function AnswerForm({
-  stage,
   enabled,
-  scoreFixed,
   feedbackSeq,
   initialText,
   onDraft,
   onSubmit,
 }: {
-  readonly stage: 'score' | 'remaining';
   readonly enabled: boolean;
-  readonly scoreFixed: number | null;
   readonly feedbackSeq: number;
   readonly initialText: string;
   readonly onDraft: (text: string) => void;
@@ -1008,11 +995,11 @@ function AnswerForm({
         onSubmit({ kind: 'text', text });
       }}
     >
-      {/* 右の列: 入力欄・BUST・GAME SHOT（残り点の段階は確定した獲得点）・確定 */}
+      {/* 右の列: 入力欄・BUST・GAME SHOT・確定 */}
       <div className="caller__side">
         <label className="caller__number">
           <span className="visually-hidden">
-            {stage === 'remaining' ? `残り（0〜${ANSWER_RANGE.remaining}）` : `獲得点（0〜${ANSWER_RANGE.score}）`}
+            獲得点（0〜{MAX_SCORE_ANSWER}）
           </span>
           <input
             ref={inputRef}
@@ -1021,27 +1008,21 @@ function AnswerForm({
             inputMode="none"
             autoComplete="off"
             maxLength={CALLER_DRAFT_MAX}
-            placeholder={stage === 'remaining' ? '残り点' : '獲得点'}
+            placeholder="獲得点"
             value={text}
             disabled={!enabled}
             data-testid="caller-input"
             onChange={(event) => write(event.target.value)}
           />
         </label>
-        {stage === 'remaining' ? (
-          <p className="caller__fixed" data-testid="caller-score-fixed">
-            獲得点 {scoreFixed} ✓
-          </p>
-        ) : (
-          <div className="caller__special">
-            <button type="button" disabled={!enabled} data-testid="caller-bust" onClick={() => onSubmit({ kind: 'bust' })}>
-              BUST
-            </button>
-            <button type="button" disabled={!enabled} data-testid="caller-game-shot" onClick={() => onSubmit({ kind: 'game-shot' })}>
-              GAME SHOT
-            </button>
-          </div>
-        )}
+        <div className="caller__special">
+          <button type="button" disabled={!enabled} data-testid="caller-bust" onClick={() => onSubmit({ kind: 'bust' })}>
+            BUST
+          </button>
+          <button type="button" disabled={!enabled} data-testid="caller-game-shot" onClick={() => onSubmit({ kind: 'game-shot' })}>
+            GAME SHOT
+          </button>
+        </div>
         <button type="submit" className="caller__primary" disabled={!enabled} data-testid="caller-submit">
           確定
         </button>

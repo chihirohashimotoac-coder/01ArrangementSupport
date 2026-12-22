@@ -72,10 +72,7 @@ describe('CallerPage', () => {
         const v = controller.getState().session!.pending!.visit;
         if (v.result === 'bust') controller.submit(id, 'score', { kind: 'bust' });
         else if (v.result === 'checkout') controller.submit(id, 'score', { kind: 'game-shot' });
-        else {
-          controller.submit(id, 'score', { kind: 'text', text: String(v.scored) });
-          controller.submit(id, 'remaining', { kind: 'text', text: String(v.remainingAfter) });
-        }
+        else controller.submit(id, 'score', { kind: 'text', text: String(v.scored) });
         await controller.confirm(id);
         if (controller.getState().session!.status !== 'complete') controller.release(id);
         await vi.advanceTimersByTimeAsync(0);
@@ -121,7 +118,6 @@ describe('CallerPage', () => {
     expect(controller.getState().session!.pending!.wrong.map((w) => w.answer.kind)).toEqual(['bust', 'bust']);
     await act(async () => {
       controller.submit(p.visitId, 'score', { kind: 'text', text: String(p.visit.scored) });
-      controller.submit(p.visitId, 'remaining', { kind: 'text', text: String(p.visit.remainingAfter) });
       await controller.confirm(p.visitId);
     });
     expect(store.visits.get(p.visitId)!.wrong).toHaveLength(2);

@@ -106,7 +106,6 @@ export function CallerResultDetails({ settings, records }: { readonly settings: 
           {(
             [
               ['獲得点', r.stages.score],
-              ['残り', r.stages.remaining],
               ['BUST / GAME SHOT', r.stages.special],
             ] as const
           ).map(([label, s]) => (

@@ -67,7 +67,7 @@ describe('buildCallerResult（手計算との照合）', () => {
     expect(r.visits).toBe(5);
     expect([r.firstTry, r.firstTryRate]).toEqual([1, 0.2]);
     expect([r.wrong, r.wrongVisits, r.inputErrors]).toEqual([5, 4, 1]);
-    expect(r.stages).toEqual({ score: { attempts: 3, wrong: 1 }, remaining: { attempts: 2, wrong: 0 }, special: { attempts: 7, wrong: 4 } });
+    expect(r.stages).toEqual({ score: { attempts: 3, wrong: 1 }, special: { attempts: 7, wrong: 4 } });
     expect([r.zeroBustConfusions, r.bustGameShotConfusions]).toEqual([2, 2]);
     // 時間: [3000, 12000, 5000, 1000, 7000] → 平均 28000 / 5 = 5600、中央値 5000、超過 1 / 5
     expect(r.time).toEqual({ meanMs: 5600, medianMs: 5000, overLimit: 1, overLimitRate: 0.2 });

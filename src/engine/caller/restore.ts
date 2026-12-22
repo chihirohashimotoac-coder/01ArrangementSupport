@@ -189,7 +189,9 @@ function restoreChecked(raw: unknown, rawVisits: readonly unknown[]): RestoreRes
     if (status === 'leg-break' && match.status !== 'leg-complete') return { ok: false, reason: 'corrupt' };
     if ((status === 'active' || status === 'paused' || status === 'long-leg-check') && match.status !== 'in-leg') return { ok: false, reason: 'corrupt' };
   }
-  return { ok: true, session: { ...session, match: saved }, visits: visits as CallerVisitRecord[] };
+  // 残り点の入力待ちで保存した練習は、獲得点が正解済みなので確定へ進める（残り点はもう答えさせない）。
+  const pending = (session.pending?.stage as string) === 'remaining' ? { ...session.pending!, stage: 'confirming' as const } : session.pending;
+  return { ok: true, session: { ...session, pending, match: saved }, visits: visits as CallerVisitRecord[] };
 }
 
 function scoreboardFor(match: CallerMatchState, legWins?: readonly number[]): CalledScoreboard {

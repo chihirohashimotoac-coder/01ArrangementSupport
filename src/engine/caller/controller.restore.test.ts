@@ -24,14 +24,11 @@ const SETTINGS: CallerSettings = {
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function rightAnswers(c: CallerController): Array<[stage: 'score' | 'remaining', input: CallerInput]> {
+function rightAnswers(c: CallerController): Array<[stage: 'score', input: CallerInput]> {
   const v = c.getState().session!.pending!.visit;
   if (v.result === 'bust') return [['score', { kind: 'bust' }]];
   if (v.result === 'checkout') return [['score', { kind: 'game-shot' }]];
-  return [
-    ['score', { kind: 'text', text: String(v.scored) }],
-    ['remaining', { kind: 'text', text: String(v.remainingAfter) }],
-  ];
+  return [['score', { kind: 'text', text: String(v.scored) }]];
 }
 
 async function revealAll(c: CallerController) {

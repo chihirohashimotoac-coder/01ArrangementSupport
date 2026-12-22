@@ -51,7 +51,6 @@ export function expectedVisits(settings: CallerSettings, seed = SEED, limit = 50
     else if (v.result === 'checkout') s = answer(s, { kind: 'game-shot' }).session;
     else {
       s = answer(s, { kind: 'number', value: v.scored }).session;
-      s = answer(s, { kind: 'number', value: v.remainingAfter }).session;
     }
     s = confirmVisit(s, 0).session;
   }

@@ -108,7 +108,6 @@ describe('Phase 3 監査 1/3', () => {
     while (c.getState().session!.pending!.stage === 'revealing') c.reveal(id, c.getState().session!.pending!.revealed);
     await flush();
     c.setDraft(id, 'score', '4');
-    c.setDraft(id, 'remaining', '9'); // 今の段階でなければ無視
     c.setDraft('other:1', 'score', '9'); // 別のビジットなら無視
     c.pause();
     await flush();
@@ -182,10 +181,7 @@ describe('Phase 3 監査 1/3', () => {
     const held = holdNextSnapshot(store);
     if (v.result === 'bust') c.submit(id, 'score', { kind: 'bust' });
     else if (v.result === 'checkout') c.submit(id, 'score', { kind: 'game-shot' });
-    else {
-      c.submit(id, 'score', { kind: 'text', text: String(v.scored) });
-      c.submit(id, 'remaining', { kind: 'text', text: String(v.remainingAfter) });
-    }
+    else c.submit(id, 'score', { kind: 'text', text: String(v.scored) });
     const confirming = c.confirm(id);
     now = 120_000;
     await held.open();
@@ -251,10 +247,7 @@ describe('Phase 3 監査 1/3', () => {
       const held = last ? holdNextSnapshot(store) : null;
       if (v.result === 'bust') c.submit(id, 'score', { kind: 'bust' });
       else if (v.result === 'checkout') c.submit(id, 'score', { kind: 'game-shot' });
-      else {
-        c.submit(id, 'score', { kind: 'text', text: String(v.scored) });
-        c.submit(id, 'remaining', { kind: 'text', text: String(v.remainingAfter) });
-      }
+      else c.submit(id, 'score', { kind: 'text', text: String(v.scored) });
       now = last ? 1000 : now + 10;
       const confirming = c.confirm(id);
       if (held !== null) {

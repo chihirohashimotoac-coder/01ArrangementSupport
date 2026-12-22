@@ -118,12 +118,6 @@ test.describe('CALLER', () => {
         await page.getByTestId('caller-game-shot').click();
       } else {
         await input(page).fill(String(v.scored));
-        await input(page).press('Enter');
-        await expect(page.getByTestId('caller-score-fixed')).toHaveText(`獲得点 ${v.scored} ✓`);
-        // 同じビジットの 2 段目であることを、はっきり示す。
-        await expect(page.getByTestId('caller-next')).toHaveText(`${v.scored} 点は正解 → 次は残り点`);
-        await expect(page.getByTestId('caller-bust')).toHaveCount(0);
-        await input(page).fill(String(v.remainingAfter));
         await page.getByTestId('caller-submit').click();
       }
       // 確定表示（0.6 秒）の間に、結果と更新済みのスコアを見せる。
@@ -189,7 +183,8 @@ test.describe('CALLER', () => {
     await expect(input(page)).toBeEnabled();
     await input(page).fill(String(v.scored));
     await input(page).press('Enter');
-    await expect(page.getByTestId('caller-score-fixed')).toBeVisible();
+    // 回答はこれだけ。残り点は聞かず、超過の表示を保ったまま確定する。
+    await expect(page.getByTestId('caller-correct')).toBeVisible();
     await expect(page.getByTestId('caller-clock')).toHaveText('残り 0 秒・時間超過');
   });
 
@@ -309,11 +304,8 @@ for (const players of [1, 2] as const) test(`CALLER のスマホ（${players}人
     await page.getByTestId('caller-key-9').click();
     await page.getByTestId('caller-key-back').click();
     for (const ch of String(v.scored)) await page.getByTestId(`caller-key-${ch}`).click();
-    await page.keyboard.press('Enter');
-    await expect(page.getByTestId('caller-score-fixed')).toBeVisible();
-    await expect(page.getByTestId('caller-keypad')).toBeInViewport({ ratio: 1 });
     const before = await page.evaluate(() => Math.round(window.scrollY));
-    await type(v.remainingAfter);
+    await page.keyboard.press('Enter');
     // 「正解」の表示の間も、画面は上下に動かない。
     await expect(page.getByTestId('caller-correct')).toBeVisible();
     expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(before);

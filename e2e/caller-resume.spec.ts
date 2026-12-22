@@ -27,9 +27,6 @@ async function answerCorrectly(page: Page, v: CallerVisit) {
   else {
     await input(page).fill(String(v.scored));
     await input(page).press('Enter');
-    await expect(page.getByTestId('caller-score-fixed')).toBeVisible();
-    await input(page).fill(String(v.remainingAfter));
-    await input(page).press('Enter');
   }
   await expect(page.getByTestId('caller-left-0')).toHaveText(String(v.remainingAfter));
 }

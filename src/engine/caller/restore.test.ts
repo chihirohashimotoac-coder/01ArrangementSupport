@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CallerSession, CallerVisitRecord } from './contract';
 import { restoreHistory, restoreSession } from './restore';
-import { addAnswerTime, answer, beginVisit, createSession, nextLeg, pause, revealNext } from './session';
+import { addAnswerTime, answer, beginVisit, confirmVisit, createSession, nextLeg, pause, revealNext } from './session';
 import { CONTRACT_SETTINGS, confirmNext } from '../../storage/callerStoreContractCases';
 import { CALLER_PRESETS } from './ability';
 
@@ -53,6 +53,20 @@ describe('restoreSession（再開の検証）', () => {
     expect(restoreSession(saved(nextLeg(s)), clone(visits)).ok).toBe(true);
     expect(restoreSession(saved(pause(beginVisit(nextLeg(s)))), clone(visits)).ok).toBe(true);
     expect(restoreSession(saved({ ...nextLeg(s), status: 'leg-break' }), clone(visits)).ok).toBe(false);
+  });
+
+  it('残り点の入力待ちで保存した練習（旧 2 段回答）は、獲得点を正解済みとして確定へ進める', () => {
+    const { session, visits } = played(1);
+    expect(session.pending!.visit.result).toBe('normal');
+    const saved = clone(session) as unknown as Loose;
+    saved.pending.stage = 'remaining';
+    saved.pending.scoreFixed = session.pending!.visit.scored;
+    saved.pending.wrong = [{ stage: 'remaining', answer: { kind: 'number', value: 1 }, atMs: 0 }];
+    const r = restoreSession(saved, clone(visits));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.session.pending!.stage).toBe('confirming');
+    expect(confirmVisit(r.session, 9).session.completedVisits).toBe(session.completedVisits + 1);
   });
 
   it('改変・欠落・食い違いは corrupt、版の違いは unknown-schema / model-mismatch（例外を投げない）', () => {

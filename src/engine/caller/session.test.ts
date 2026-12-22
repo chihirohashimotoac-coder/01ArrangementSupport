@@ -42,7 +42,7 @@ const revealAll = (s: CallerSession) => {
   return x;
 };
 const correctAnswers = (v: CallerVisit): AnswerValue[] =>
-  v.result === 'bust' ? [{ kind: 'bust' }] : v.result === 'checkout' ? [{ kind: 'game-shot' }] : [{ kind: 'number', value: v.scored }, { kind: 'number', value: v.remainingAfter }];
+  v.result === 'bust' ? [{ kind: 'bust' }] : v.result === 'checkout' ? [{ kind: 'game-shot' }] : [{ kind: 'number', value: v.scored }];
 
 /** 正しく回答して確定する。 */
 function callCorrectly(s: CallerSession): CallerSession {
@@ -68,7 +68,7 @@ function advanceTo(s0: CallerSession, want: (v: CallerVisit) => boolean): Caller
 describe('CALLER 状態機械: 採点（R03）', () => {
   const start = createSession(settings(), 20261220, 'sid', 0);
 
-  it('通常ビジット: 得点 → 残点の順。誤答は同じ段階で記録し、BUST / GAME SHOT のボタンも誤答', () => {
+  it('通常ビジット: 回答は獲得点だけ。誤答は記録して同じまま、正解で確定へ進み、残りは確定で更新する', () => {
     const s = revealAll(advanceTo(start, (v) => v.result === 'normal' && v.scored === 60));
     const v = s.pending!.visit;
     expect(s.pending!.stage).toBe('score');
@@ -80,18 +80,12 @@ describe('CALLER 状態機械: 採点（R03）', () => {
     expect(r.session.pending!.wrong.map((w) => w.answer.kind)).toEqual(['number', 'bust', 'game-shot']);
     r = answer(r.session, { kind: 'number', value: 60 });
     expect(r.outcome).toBe('correct');
-    expect(r.session.pending!.stage).toBe('remaining');
-    expect(r.session.pending!.scoreFixed).toBe(60);
-    // 残点の段階で誤答しても固定した得点は変わらず、正解まで留まる
-    r = answer(r.session, { kind: 'number', value: v.start });
-    expect(r.outcome).toBe('wrong');
-    expect(r.session.pending!.scoreFixed).toBe(60);
-    r = answer(r.session, { kind: 'number', value: v.start - 60 });
     expect(r.session.pending!.stage).toBe('confirming');
+    expect(r.session.pending!.scoreFixed).toBe(60);
     const done = confirmVisit(r.session, 5);
     expect(done.session.called.remaining[v.player]).toBe(v.start - 60);
     expect(done.session.called.lastScored[v.player]).toBe(60);
-    expect(done.record.wrong).toHaveLength(4);
+    expect(done.record.wrong).toHaveLength(3);
     expect(done.session.pending).toBeNull();
     expect(done.session.completedVisits).toBe(s.completedVisits + 1);
   });
@@ -101,10 +95,10 @@ describe('CALLER 状態機械: 採点（R03）', () => {
     expect(answer(s, { kind: 'bust' }).outcome).toBe('wrong');
     const r = answer(s, { kind: 'number', value: 0 });
     expect(r.outcome).toBe('correct');
-    expect(r.session.pending!.stage).toBe('remaining');
+    expect(r.session.pending!.stage).toBe('confirming');
   });
 
-  it('BUST: 数値（0 を含む）・GAME SHOT は誤答、BUST だけが正解で残点の段階を省く。コール済みの残りは開始 LEFT のまま', () => {
+  it('BUST: 数値（0 を含む）・GAME SHOT は誤答、BUST だけが正解。コール済みの残りは開始 LEFT のまま', () => {
     const s = revealAll(advanceTo(start, (v) => v.result === 'bust'));
     const v = s.pending!.visit;
     expect(answer(s, { kind: 'number', value: 0 }).outcome).toBe('wrong');
@@ -130,11 +124,9 @@ describe('CALLER 状態機械: 採点（R03）', () => {
   });
 
   it('入力の解釈: 空欄・空白・非数・小数・負数・範囲外は入力エラー（誤答に数えない）', () => {
-    for (const t of ['', ' ', 'abc', '1.5', '-1', '181', '1e2', '６０']) expect(parseNumberAnswer(t, 'score')).toEqual({ kind: 'input-error' });
-    expect(parseNumberAnswer('502', 'remaining')).toEqual({ kind: 'input-error' });
-    expect(parseNumberAnswer('0', 'score')).toEqual({ kind: 'number', value: 0 });
-    expect(parseNumberAnswer(' 180 ', 'score')).toEqual({ kind: 'number', value: 180 });
-    expect(parseNumberAnswer('501', 'remaining')).toEqual({ kind: 'number', value: 501 });
+    for (const t of ['', ' ', 'abc', '1.5', '-1', '181', '1e2', '６０']) expect(parseNumberAnswer(t)).toEqual({ kind: 'input-error' });
+    expect(parseNumberAnswer('0')).toEqual({ kind: 'number', value: 0 });
+    expect(parseNumberAnswer(' 180 ')).toEqual({ kind: 'number', value: 180 });
     const s = revealAll(beginVisit(start));
     const e = recordInputError(s);
     expect(e.pending!.inputErrors).toBe(1);
@@ -154,17 +146,17 @@ describe('CALLER 状態機械: 採点（R03）', () => {
 describe('CALLER 状態機械: 回答時間（R09 の積算）', () => {
   const limited = createSession(settings({ timeLimitSeconds: 10 }), 7, 'sid', 0);
 
-  it('期限ちょうどは超過でなく、1 ms でも超えたら 1 回だけ超過。誤答・段階の切替でリセットしない', () => {
+  it('期限ちょうどは超過でなく、1 ms でも超えたら 1 回だけ超過。誤答・正解でリセットしない', () => {
     let s = revealAll(advanceTo(limited, (v) => v.result === 'normal'));
     s = addAnswerTime(s, 6000);
     s = answer(s, { kind: 'number', value: 999 }).session; // 入力範囲は UI で検査する。ここでは誤答として記録
     s = addAnswerTime(s, 4000);
     expect(s.pending!.elapsedMs).toBe(10000);
     expect(s.pending!.overLimit).toBe(false);
-    s = answer(s, { kind: 'number', value: s.pending!.visit.scored }).session;
     s = addAnswerTime(s, 1);
     expect(s.pending!.overLimit).toBe(true);
     s = addAnswerTime(s, 5000);
+    s = answer(s, { kind: 'number', value: s.pending!.visit.scored }).session;
     expect(s.pending!.overLimit).toBe(true);
     expect(s.pending!.elapsedMs).toBe(15001);
     expect(s.pending!.wrong[0].atMs).toBe(6000);

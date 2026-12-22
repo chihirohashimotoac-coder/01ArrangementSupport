@@ -66,9 +66,6 @@ async function answerRight(page: Page, v: (typeof visits)[number]) {
   else {
     await input(page).fill(String(v.scored));
     await input(page).press('Enter');
-    await expect(page.getByTestId('caller-score-fixed')).toBeVisible();
-    await input(page).fill(String(v.remainingAfter));
-    await input(page).press('Enter');
   }
 }
 
@@ -283,8 +280,6 @@ test.describe('CALLER 全体統合（実プレイ）', () => {
       const one = expectedVisits(presetSettings('elite'))[0];
       await expect(app.getByTestId('caller-input')).toBeEnabled({ timeout: 15_000 });
       await app.getByTestId('caller-input').fill(String(one.scored));
-      await app.getByTestId('caller-input').press('Enter');
-      await app.getByTestId('caller-input').fill(String(one.remainingAfter));
       await app.getByTestId('caller-input').press('Enter');
       await expect(app.getByTestId('caller-left-0')).toHaveText(String(one.remainingAfter));
       expect(await page.evaluate(() => history.length)).toBe(historyBefore);

@@ -22,14 +22,11 @@ const SETTINGS: CallerSettings = {
 /** 保存の列が空になるまで待つ。 */
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function rightAnswers(c: CallerController): Array<[stage: 'score' | 'remaining', input: CallerInput]> {
+function rightAnswers(c: CallerController): Array<[stage: 'score', input: CallerInput]> {
   const v = c.getState().session!.pending!.visit;
   if (v.result === 'bust') return [['score', { kind: 'bust' }]];
   if (v.result === 'checkout') return [['score', { kind: 'game-shot' }]];
-  return [
-    ['score', { kind: 'text', text: String(v.scored) }],
-    ['remaining', { kind: 'text', text: String(v.remainingAfter) }],
-  ];
+  return [['score', { kind: 'text', text: String(v.scored) }]];
 }
 
 async function revealAll(c: CallerController) {
@@ -156,7 +153,6 @@ describe('CALLER の進行役', () => {
     await revealAll(c);
     const id = c.getState().session!.pending!.visitId;
     c.submit('s1:999', 'score', { kind: 'text', text: '0' });
-    c.submit(id, 'remaining', { kind: 'text', text: '0' });
     expect(c.getState().session!.pending!.wrong).toHaveLength(0);
     const answers = rightAnswers(c);
     for (const [stage, input] of answers) {

@@ -344,7 +344,7 @@ export class CallerController {
    * 同じ表示からの同じ答えだけを二重の処理として除き、誤答を見た後（表示し直した後）に押し直した答えは別の試行として数える。
    * 数字の入力は、編集していない同じ送信を除く（setDraft で解く）。basis を渡さない呼び出しは、同じ種類の連続を除く（従来どおり）。
    */
-  submit(visitId: string, stage: 'score' | 'remaining', input: CallerInput, basis?: number): void {
+  submit(visitId: string, stage: 'score', input: CallerInput, basis?: number): void {
     const s = this.ready();
     const p = s?.pending;
     if (s === null || s.status !== 'active' || p == null || p.visitId !== visitId || p.stage !== stage) return;
@@ -352,7 +352,7 @@ export class CallerController {
     const attempt = `${visitId}|${stage}|${input.kind === 'text' ? `text:${input.text.trim()}` : button}`;
     if (attempt === this.lastAttempt) return;
     this.lastAttempt = attempt;
-    const value = input.kind === 'text' ? parseNumberAnswer(input.text, stage) : input;
+    const value = input.kind === 'text' ? parseNumberAnswer(input.text) : input;
     if (value.kind === 'input-error') {
       this.set({ session: recordInputError(s), feedback: { kind: 'input-error', seq: ++this.seq } });
     } else {
@@ -473,7 +473,7 @@ export class CallerController {
   }
 
   /** 回答欄の未送信の入力（今のビジット・段階のときだけ）。その場で保存を積む（書込みが終わるまで saving）。 */
-  setDraft(visitId: string, stage: 'score' | 'remaining', text: string): void {
+  setDraft(visitId: string, stage: 'score', text: string): void {
     const s = this.session;
     const p = s?.pending;
     if (s == null || p == null || p.visitId !== visitId || p.stage !== stage || text.length > CALLER_DRAFT_MAX) return;

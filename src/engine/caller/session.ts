@@ -17,8 +17,8 @@ import {
   type PendingVisit,
 } from './contract';
 
-/** 獲得点・残点の入力範囲（範囲外・空欄・非数・小数は入力エラーで、誤答に数えない）。 */
-export const ANSWER_RANGE = { score: 180, remaining: START_SCORE } as const;
+/** 獲得点の入力の上限（範囲外・空欄・非数・小数は入力エラーで、誤答に数えない）。 */
+export const MAX_SCORE_ANSWER = 180;
 /** 正解後に確定表示する時間。 */
 export const CONFIRM_MS = 600;
 /** Leg のビジット数（2 人戦は両者の合計）がこの倍数に達したら「続ける／中断／中止」を尋ねる（自動では終わらせない）。 */
@@ -83,24 +83,24 @@ export function revealNext(session: CallerSession): CallerSession {
 export type ParsedAnswer = AnswerValue | { readonly kind: 'input-error' };
 
 /** 数値欄の文字列を解釈する（0 以上の整数で範囲内のみ）。 */
-export function parseNumberAnswer(text: string, stage: 'score' | 'remaining'): ParsedAnswer {
+export function parseNumberAnswer(text: string): ParsedAnswer {
   const t = text.trim();
   if (!/^\d+$/.test(t)) return { kind: 'input-error' };
   const value = Number(t);
-  return value <= ANSWER_RANGE[stage] ? { kind: 'number', value } : { kind: 'input-error' };
+  return value <= MAX_SCORE_ANSWER ? { kind: 'number', value } : { kind: 'input-error' };
 }
 
 /** 入力エラー（空欄・範囲外・非数・小数）を数える。誤答・状態は変えない。 */
 export function recordInputError(session: CallerSession): CallerSession {
   const p = session.pending;
-  assertState(p !== null && (p.stage === 'score' || p.stage === 'remaining'), 'recordInputError');
+  assertState(p !== null && p.stage === 'score', 'recordInputError');
   return { ...session, pending: { ...p!, inputErrors: p!.inputErrors + 1 } };
 }
 
 /** 回答時間を進める（回答中だけ。超過は elapsed > limit で 1 回だけ立てる）。 */
 export function addAnswerTime(session: CallerSession, deltaMs: number): CallerSession {
   const p = session.pending;
-  if (session.status !== 'active' || p === null || (p.stage !== 'score' && p.stage !== 'remaining') || !(deltaMs > 0)) return session;
+  if (session.status !== 'active' || p === null || p.stage !== 'score' || !(deltaMs > 0)) return session;
   const elapsedMs = p.elapsedMs + deltaMs;
   const limit = session.settings.timeLimitSeconds;
   const overLimit = p.overLimit || (limit !== null && elapsedMs > limit * 1000);
@@ -109,30 +109,22 @@ export function addAnswerTime(session: CallerSession, deltaMs: number): CallerSe
 
 export type AnswerOutcome = 'correct' | 'wrong';
 
-/** 回答を採点する。正解なら次の段階へ、誤答なら記録して同じ段階のまま。 */
+/** 回答を採点する。正解なら確定へ、誤答なら記録して同じまま。残り点は答えさせず、確定時に進める。 */
 export function answer(session: CallerSession, value: AnswerValue): { session: CallerSession; outcome: AnswerOutcome } {
   const p = session.pending;
-  assertState(session.status === 'active' && p !== null && (p.stage === 'score' || p.stage === 'remaining'), 'answer');
+  assertState(session.status === 'active' && p !== null && p.stage === 'score', 'answer');
   const { visit } = p!;
-  let correct: boolean;
-  if (p!.stage === 'score') {
-    correct =
-      visit.result === 'bust'
-        ? value.kind === 'bust'
-        : visit.result === 'checkout'
-          ? value.kind === 'game-shot'
-          : value.kind === 'number' && value.value === visit.scored;
-  } else {
-    correct = value.kind === 'number' && value.value === visit.remainingAfter;
-  }
+  const correct =
+    visit.result === 'bust'
+      ? value.kind === 'bust'
+      : visit.result === 'checkout'
+        ? value.kind === 'game-shot'
+        : value.kind === 'number' && value.value === visit.scored;
   if (!correct) {
-    const wrong = [...p!.wrong, { stage: p!.stage as 'score' | 'remaining', answer: value, atMs: p!.elapsedMs }];
+    const wrong = [...p!.wrong, { stage: 'score' as const, answer: value, atMs: p!.elapsedMs }];
     return { session: { ...session, pending: { ...p!, wrong } }, outcome: 'wrong' };
   }
-  const next: PendingVisit =
-    p!.stage === 'score' && visit.result === 'normal'
-      ? { ...p!, stage: 'remaining', scoreFixed: visit.scored }
-      : { ...p!, stage: 'confirming' };
+  const next: PendingVisit = { ...p!, stage: 'confirming', scoreFixed: visit.result === 'normal' ? visit.scored : null };
   return { session: { ...session, pending: next }, outcome: 'correct' };
 }
 

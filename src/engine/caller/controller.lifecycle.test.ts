@@ -343,11 +343,11 @@ describe('CALLER の保存ライフサイクル', () => {
       const store = new MemoryCallerStore();
       const c = new CallerController(store, () => 0);
       await c.start(SETTINGS, 7, 's1');
-      const answers = (): Array<['score' | 'remaining', CallerInput]> => {
+      const answers = (): Array<['score', CallerInput]> => {
         const v = c.getState().session!.pending!.visit;
         if (v.result === 'bust') return [['score', { kind: 'bust' }]];
         if (v.result === 'checkout') return [['score', { kind: 'game-shot' }]];
-        return [['score', { kind: 'text', text: String(v.scored) }], ['remaining', { kind: 'text', text: String(v.remainingAfter) }]];
+        return [['score', { kind: 'text', text: String(v.scored) }]];
       };
       for (let i = 0; i < 400; i += 1) {
         if (c.getState().session!.status === 'long-leg-check') c.continueLongLeg();

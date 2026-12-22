@@ -61,11 +61,12 @@ export type DisplayPlacement =
   | { readonly kind: 'board'; readonly x: number; readonly y: number }
   | { readonly kind: 'slot'; readonly slot: 0 | 1 | 2; readonly label: 'OUT' | 'BOUNCE OUT' };
 
-export type AnswerStage = 'revealing' | 'score' | 'remaining' | 'confirming';
+export type AnswerStage = 'revealing' | 'score' | 'confirming';
 
 export type AnswerValue = { readonly kind: 'number'; readonly value: number } | { readonly kind: 'bust' } | { readonly kind: 'game-shot' };
 
 export interface WrongAnswer {
+  /** 'remaining' は残り点も答えていた版の記録（読むだけ。今は書かない）。 */
   readonly stage: 'score' | 'remaining';
   readonly answer: AnswerValue;
   /** その誤答までの回答時間（ms）。 */

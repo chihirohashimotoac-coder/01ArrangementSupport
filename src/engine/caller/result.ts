@@ -2,8 +2,8 @@
  * CALLER の練習結果・履歴の指標（仕様書 6.1）。確定したビジットの明細（CallerVisitRecord）だけから計算する純粋関数。
  *
  * - 分母は回答を確定したビジット（中止したときの未回答のビジットは数えない）。分母 0 は null（画面では「—」）。
- * - 一発正解: 通常は獲得点・残点とも初回で正解、BUST / GAME SHOT は初回の専用判定で正解（= 誤答 0 件）。時間超過は別の指標。
- * - 段階別: 通常ビジットの獲得点・残点と、BUST / GAME SHOT の特別判定に分ける。試行 = 誤答 + 正解の 1 回（入力エラーは含めない）。
+ * - 一発正解: 通常は獲得点が初回で正解、BUST / GAME SHOT は初回の専用判定で正解（= 誤答 0 件）。時間超過は別の指標。
+ * - 段階別: 通常ビジットの獲得点と、BUST / GAME SHOT の特別判定に分ける。試行 = 誤答 + 正解の 1 回（入力エラーは含めない）。
  * - 時間: 確定したビジットの回答時間の平均・中央値（偶数件は中央 2 件の平均）、超過数・率（制限 OFF の率は null）。
  * - 選手別: stats.ts（校正ハーネスと同じ集計）。Leg は GAME SHOT で終わったものだけを締める（中止で途中の Leg は
  *   ビジットとしては 3DA・First9 の加重集計に入るが、Leg 数・完全 First9 には入れない）。
@@ -29,7 +29,7 @@ export interface CallerResultSummary {
   readonly wrong: number;
   readonly wrongVisits: number;
   readonly inputErrors: number;
-  readonly stages: { readonly score: StageCount; readonly remaining: StageCount; readonly special: StageCount };
+  readonly stages: { readonly score: StageCount; readonly special: StageCount };
   /** 通常の 0 点を BUST と答えた・BUST を 0 と答えた回数。 */
   readonly zeroBustConfusions: number;
   /** BUST を GAME SHOT と答えた・GAME SHOT を BUST と答えた回数。 */
@@ -58,7 +58,7 @@ export function median(values: readonly number[]): number | null {
 
 export function buildCallerResult(settings: CallerSettings, records: readonly CallerVisitRecord[]): CallerResultSummary {
   const n = records.length;
-  const stages = { score: { attempts: 0, wrong: 0 }, remaining: { attempts: 0, wrong: 0 }, special: { attempts: 0, wrong: 0 } };
+  const stages = { score: { attempts: 0, wrong: 0 }, special: { attempts: 0, wrong: 0 } };
   let zeroBust = 0;
   let bustGs = 0;
   for (const r of records) {
@@ -67,9 +67,6 @@ export function buildCallerResult(settings: CallerSettings, records: readonly Ca
     if (result === 'normal') {
       stages.score.attempts += 1 + wrongScore.length;
       stages.score.wrong += wrongScore.length;
-      const wrongRemaining = r.wrong.length - wrongScore.length;
-      stages.remaining.attempts += 1 + wrongRemaining;
-      stages.remaining.wrong += wrongRemaining;
       if (scored === 0) zeroBust += wrongScore.filter((w) => w.answer.kind === 'bust').length;
     } else {
       stages.special.attempts += 1 + r.wrong.length;

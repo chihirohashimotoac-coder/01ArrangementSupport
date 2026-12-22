@@ -26,12 +26,7 @@ export function confirmNext(s: CallerSession, now = 1): { session: CallerSession
   let x = s.pending ? s : beginVisit(s);
   while (x.pending!.stage === 'revealing') x = revealNext(x);
   const v = x.pending!.visit;
-  if (v.result === 'normal') {
-    x = answer(x, { kind: 'number', value: v.scored }).session;
-    x = answer(x, { kind: 'number', value: v.remainingAfter }).session;
-  } else {
-    x = answer(x, { kind: v.result === 'bust' ? 'bust' : 'game-shot' }).session;
-  }
+  x = answer(x, v.result === 'normal' ? { kind: 'number', value: v.scored } : { kind: v.result === 'bust' ? 'bust' : 'game-shot' }).session;
   return confirmVisit(x, now);
 }
 
