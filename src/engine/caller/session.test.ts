@@ -245,9 +245,9 @@ describe('CALLER 状態機械: 決定性と試合の進行（R04・R05 の状態
   it('2 人戦は両者の合計で Leg 100 ビジット目に確認する（選手別の 50 回では見逃さない）', () => {
     const INTRO = CALLER_PRESETS.find((p) => p.id === 'intro')!;
     const intro = { first9: INTRO.first9, average: INTRO.average };
-    let s = createSession(settings({ players: 2, bestOf: 1, abilities: [intro, intro], presetIds: ['intro', 'intro'] }), 5, 'sid', 0);
+    let s = createSession(settings({ players: 2, bestOf: 1, abilities: [intro, intro], presetIds: ['intro', 'intro'] }), 2, 'sid', 0);
     while (s.status === 'active' && s.completedVisits < 100) s = callCorrectly(beginVisit(s));
-    expect(s.completedVisits).toBe(100); // seed 5 の入門同士はこの Leg を 100 ビジットでは終えない
+    expect(s.completedVisits).toBe(100); // seed 2 の入門同士はこの Leg を 100 ビジットでは終えない
     expect(s.match.players.map((p) => p.legVisits)).toEqual([50, 50]);
     expect(s.status).toBe('long-leg-check');
   });
