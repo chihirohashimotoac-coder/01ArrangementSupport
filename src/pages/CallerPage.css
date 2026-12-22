@@ -260,6 +260,7 @@
 }
 .caller__clock { color: var(--text-secondary); }
 .caller__clock[data-over='true'] { color: var(--danger); }
+.caller__throwing { margin: 0; font-weight: 800; color: var(--accent-text); }
 .caller__form {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 1.3fr);

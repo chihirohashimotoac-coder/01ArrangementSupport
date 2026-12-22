@@ -210,7 +210,7 @@ export function createMatch(config: CallerMatchConfig, seed: number): CallerMatc
     return {
       // 保存する実力は数値 2 つだけ（プリセットの id・名称などは試合状態に入れない。復元の照合と一致させる）。
       ability: { first9: p.ability.first9, average: p.ability.average },
-      persona: drawPersona(p.ability.first9, deriveSeed(seed, playerTag(j, TAG.persona))),
+      persona: drawPersona(p.ability.average, deriveSeed(seed, playerTag(j, TAG.persona))),
       baseSigma: p.baseSigma ?? sigmaForAbility(p.ability, mode),
       legFactor,
       rng: {

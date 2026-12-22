@@ -157,6 +157,7 @@ function DartboardComponent({
   const wedgeMode = wedgeSelection !== undefined;
   const interactive = !disabled && !wedgeMode && typeof onSelect === 'function';
   const wedgeInteractive = !disabled && wedgeMode;
+  const latestCaller = markers?.filter((marker) => marker.kind === 'caller').at(-1);
 
   const moveFocus = (event: KeyboardEvent<SVGPathElement>, currentId: string) => {
     const next = nextSegmentId(currentId, event.key, lastIndex.current);
@@ -430,6 +431,10 @@ function DartboardComponent({
 
         {markers !== undefined && markers.length > 0 && (
           <g className="dartboard__markers">
+            {/* 最新の CALLER の着弾から輪を広げる。key が変わるたびに 1 回だけ動く（丸の下の層）。 */}
+            {latestCaller !== undefined && (
+              <circle key={latestCaller.id} className="dartboard__ripple" data-testid="board-ripple" cx={latestCaller.x} cy={latestCaller.y} r={9} />
+            )}
             {markers.map((marker) => (
               <g
                 key={marker.id}

@@ -4,8 +4,8 @@
  * **ここにある比率・分布はすべて仮説の初期値**であり、実測の選手分布ではない（仕様書 3.2）。
  * - 主軸: T19 10% / T20 90%
  * - 打ち分け（遮蔽時の T20⇔T19 切替）: しない 45%、する場合の切替率は一様 0.25〜0.95
- * - アレンジ知識: clamp(0.35 + 0.50 × clamp((F9 − 30) / 90) + 一様[−0.30, 0.30])
- * - 理論準拠傾向（知っている候補のうち推奨ルートを使う度合い）: 知識とは独立に一様 0.20〜0.95
+ * - B / C を選ぶ確率: 3DA 60 から 2 下がるごとに 1%（60 以上は 0）。抽選ではなく 3DA で決まる
+ * - 理論準拠傾向（S / A のうち先頭の推奨ルートを使う度合い）: 一様 0.20〜0.95
  * - 好むダブル: D20 / D16 / D18 を等確率
  * - BULL の好み: 苦手 25% / 普通 50% / 好き 25%（ルート選好の倍率 0.5 / 1 / 2）
  * - テンポ: 一様 0.7〜1.8 秒（試合中固定）
@@ -20,9 +20,9 @@ export interface CallerPersona {
   readonly primary: PrimaryTarget;
   /** 遮蔽時に T20⇔T19 を切り替える確率。0 は「打ち分けない」選手。 */
   readonly switchProbability: number;
-  /** アレンジ知識（候補を認識できる度合い） 0〜1。 */
-  readonly knowledge: number;
-  /** 理論準拠傾向（認識した候補のうち推奨ルートを選ぶ度合い） 0〜1。 */
+  /** S / A ではなく B（ごくまれに C）を選ぶ確率 0〜1。 */
+  readonly looseRate: number;
+  /** 理論準拠傾向（S / A のうち推奨ルートを選ぶ度合い） 0〜1。 */
   readonly theoryAdherence: number;
   readonly preferredDouble: PreferredDouble;
   /** BULL / S-BULL を含むルートへの選好倍率（0.5 / 1 / 2）。 */
@@ -39,9 +39,6 @@ export const PERSONA_PRIORS = {
   noSwitchRate: 0.45,
   switchMin: 0.25,
   switchMax: 0.95,
-  knowledgeBase: 0.35,
-  knowledgeSlope: 0.5,
-  knowledgeNoise: 0.3,
   adherenceMin: 0.2,
   adherenceMax: 0.95,
   doubles: ['D20', 'D16', 'D18'] as const,
@@ -54,22 +51,14 @@ export const PERSONA_PRIORS = {
   tempoMaxMs: 1800,
 } as const;
 
-const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
-
-/** 実力（First9）が高いほど知識が高い傾向。ただし一様ノイズで分布を重ね、例外を許す。 */
-export function knowledgeFor(first9: number, noise01: number): number {
-  const ability = clamp01((first9 - 30) / 90);
-  return clamp01(
-    PERSONA_PRIORS.knowledgeBase +
-      PERSONA_PRIORS.knowledgeSlope * ability +
-      (noise01 - 0.5) * 2 * PERSONA_PRIORS.knowledgeNoise,
-  );
+/** 3DA 60 から 2 下がるごとに 1%（オーナー指定 2026-12-22）。 */
+export function looseRateFor(average: number): number {
+  return Math.max(0, (60 - average) / 2) / 100;
 }
 
-/** seed と First9 からペルソナを抽選する。同じ入力からは必ず同じペルソナになる。 */
-export function drawPersona(first9: number, seed: number): CallerPersona {
+/** seed と 3DA からペルソナを抽選する。同じ入力からは必ず同じペルソナになる。 */
+export function drawPersona(average: number, seed: number): CallerPersona {
   const r = streamFrom(seed);
-  const knowledge = knowledgeFor(first9, r.next());
   const switchProbability =
     r.next() < PERSONA_PRIORS.noSwitchRate
       ? 0
@@ -94,7 +83,7 @@ export function drawPersona(first9: number, seed: number): CallerPersona {
   return {
     primary,
     switchProbability,
-    knowledge,
+    looseRate: looseRateFor(average),
     theoryAdherence,
     preferredDouble,
     bullAffinity,

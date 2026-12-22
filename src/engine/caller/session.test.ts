@@ -189,8 +189,9 @@ describe('CALLER 状態機械: 決定性と試合の進行（R04・R05 の状態
         s = revealAll(s);
         if (noisy) {
           s = addAnswerTime(s, 12345);
-          s = answer(s, { kind: 'number', value: 1 }).session;
-          s = answer(s, { kind: 'bust' }).session;
+          // どのビジットでも誤答になる回答（179 点は 3 投で作れない。BUST のビジットには GAME SHOT）。
+          s = answer(s, { kind: 'number', value: 179 }).session;
+          s = answer(s, { kind: s.pending!.visit.result === 'bust' ? 'game-shot' : 'bust' }).session;
           s = recordInputError(s);
         }
         for (const a of correctAnswers(s.pending!.visit)) s = answer(s, a).session;

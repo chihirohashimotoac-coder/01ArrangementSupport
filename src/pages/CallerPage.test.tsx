@@ -123,6 +123,29 @@ describe('CallerPage', () => {
     expect(store.visits.get(p.visitId)!.wrong).toHaveLength(2);
   });
 
+  it('投擲中は「投擲中 n/3」を出し、盤に刺さった最新の印だけに波紋を出す。全投の開示後は表示を消す', async () => {
+    vi.useFakeTimers();
+    const controller = new CallerController(new MemoryCallerStore());
+    render(<CallerPage controller={controller} />);
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    expect(screen.getByTestId('caller-throwing').textContent).toBe('投擲中 1/3');
+    expect(screen.queryByTestId('board-ripple')).toBeNull();
+    const id = controller.getState().session!.pending!.visitId;
+    await act(async () => {
+      controller.reveal(id, 0);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const onBoard = controller.getState().session!.pending!.display[0]!.kind === 'board';
+    expect(screen.queryAllByTestId('board-ripple')).toHaveLength(onBoard ? 1 : 0);
+    await act(async () => {
+      while (controller.getState().session!.pending!.stage === 'revealing') controller.reveal(id, controller.getState().session!.pending!.revealed);
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.queryByTestId('caller-throwing')).toBeNull();
+  });
+
   it('開発時の StrictMode（Effect の再実行）でも、開始しただけでは中断しない', async () => {
     vi.useFakeTimers();
     const controller = new CallerController(new MemoryCallerStore());

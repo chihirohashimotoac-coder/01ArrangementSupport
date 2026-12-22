@@ -1,5 +1,5 @@
 /**
- * R06: 狙い選択（理論準拠 / 好み優先 / 知識不足、ルート継続と再計画、遮蔽と T20⇔T19 切替）。
+ * R06: 狙い選択（理論準拠 / 好み優先 / 3DA 60 未満の B・C、ルート継続と再計画、遮蔽と T20⇔T19 切替）。
  */
 import { describe, expect, it } from 'vitest';
 import { rankCheckoutRoutes } from '../ranking/checkoutRanking';
@@ -15,11 +15,11 @@ import {
   continuePlan,
   decideAim,
   isObstructed,
-  limitedKnowledgeWeight,
+  looseWeight,
   preferenceWeight,
   type RoutePlan,
 } from './aimPolicy';
-import type { CallerPersona } from './persona';
+import { drawPersona, type CallerPersona } from './persona';
 
 /** 決めた値を順に返す乱数（テスト専用）。 */
 function fixed(...values: number[]): RandomSource {
@@ -34,7 +34,7 @@ function fixed(...values: number[]): RandomSource {
 const base: CallerPersona = {
   primary: 'T20',
   switchProbability: 0.6,
-  knowledge: 1,
+  looseRate: 0,
   theoryAdherence: 1,
   preferredDouble: 'D20',
   bullAffinity: 1,
@@ -43,7 +43,7 @@ const base: CallerPersona = {
 };
 const theory: CallerPersona = { ...base };
 const preference: CallerPersona = { ...base, theoryAdherence: 0, preferredDouble: 'D18' };
-const novice: CallerPersona = { ...base, knowledge: 0 };
+const loose: CallerPersona = { ...base, looseRate: 0.1 };
 
 const point = (id: string) => aimPointOf(aimSegmentForDart(id)!);
 
@@ -88,20 +88,62 @@ describe('R06 ルート選択', () => {
     expect(preferenceWeight(d18, set.kind, preference) / preferenceWeight(d20, set.kind, preference)).toBeGreaterThan(1.5);
   });
 
-  it('知識不足は上位からの順位の重み（B/C を含みうるが等確率ではない）', () => {
-    expect(limitedKnowledgeWeight(0)).toBeGreaterThan(limitedKnowledgeWeight(1));
-    expect(limitedKnowledgeWeight(AIM_POLICY.limitedTop)).toBe(0);
-    const plan = chooseRoute(104, 3, novice, fixed(0.99, 0.999));
-    expect(plan.reason).toBe('limited-knowledge');
-    expect(plan.rank).toBeLessThan(AIM_POLICY.limitedTop);
+  it('B / C を選ぶ確率は 3DA 60 から 2 下がるごとに 1%（60 以上は 0）', () => {
+    expect([80, 60, 50, 40, 20].map((average) => drawPersona(average, 1).looseRate)).toEqual([0, 0, 0.05, 0.1, 0.2]);
   });
 
-  it('302 は T18、303 は T19 から始める（理論）。知識不足では主軸 T20 を選ぶ選手も存在する', () => {
+  it('3DA 60 以上（looseRate 0）は、S / A があれば必ず S / A から選ぶ', () => {
+    const violations: string[] = [];
+    for (let remaining = 2; remaining <= 350; remaining += 1) {
+      for (let darts = 1; darts <= 3; darts += 1) {
+        if (remaining - 60 * darts > 170) continue;
+        const set = candidatesFor(remaining, darts, 'T20');
+        if (!set.candidates.some((c) => c.grade === 'S' || c.grade === 'A')) continue;
+        for (const values of [[0, 0], [0.999, 0.999, 0.999]]) {
+          const plan = chooseRoute(remaining, darts, base, fixed(...values));
+          if (plan.grade !== 'S' && plan.grade !== 'A') violations.push(`${remaining}/${darts}:${plan.key}(${plan.grade})`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  }, 30_000);
+
+  it('looseRate の内側なら B、そのうち 20 回に 1 回は C（上位ほど選びやすい）', () => {
+    expect(looseWeight(0)).toBeGreaterThan(looseWeight(1));
+    expect(looseWeight(AIM_POLICY.looseTop)).toBe(0);
+    const b = chooseRoute(104, 3, loose, fixed(0.05, 0));
+    expect([b.reason, b.grade]).toEqual(['loose', 'B']);
+    const c = chooseRoute(104, 3, loose, fixed(0.004, 0));
+    expect([c.reason, c.grade]).toEqual(['loose', 'C']);
+    expect(chooseRoute(104, 3, loose, fixed(0.1, 0)).grade).toBe('S');
+  });
+
+  it('BULL 以外のダブルは、上がりの最後の 1 投でしか使わない', () => {
+    const violations: string[] = [];
+    for (const primary of ['T20', 'T19'] as const) {
+      for (let remaining = 2; remaining <= 350; remaining += 1) {
+        for (let darts = 1; darts <= 3; darts += 1) {
+          const set = candidatesFor(remaining, darts, primary);
+          for (const c of set.candidates) {
+            const arranging = set.kind === 'checkout' ? c.darts.slice(0, -1) : c.darts;
+            if (arranging.some((id) => /^D\d/.test(id))) violations.push(`${remaining}/${darts}:${c.key}`);
+          }
+        }
+      }
+    }
+    expect(violations.slice(0, 10)).toEqual([]);
+  }, 30_000);
+
+  it('302 は T18、303 は T19 から始める（理論）', () => {
     expect(chooseRoute(302, 3, theory, fixed(0, 0)).darts[0]).toBe('T18');
     expect(chooseRoute(303, 3, theory, fixed(0, 0)).darts[0]).toBe('T19');
-    const conventional = chooseRoute(302, 3, novice, fixed(0.99, 0.0));
-    expect(conventional.reason).toBe('conventional-setup');
-    expect(conventional.darts[0]).toBe('T20');
+  });
+
+  it('残りの本数でテンパイを作れないうちは、全員が主軸を狙う', () => {
+    expect(chooseRoute(300, 2, theory, fixed()).darts).toEqual(['T20', 'T20']);
+    expect(chooseRoute(231, 1, loose, fixed()).darts).toEqual(['T20']);
+    expect(chooseRoute(300, 2, { ...theory, primary: 'T19' }, fixed()).darts).toEqual(['T19', 'T19']);
+    expect(chooseRoute(230, 1, theory, fixed(0, 0)).reason).toBe('theory');
   });
 
   it('351 以上は主軸のスコアリング（T19 主軸は T19）', () => {
@@ -126,8 +168,9 @@ describe('R06 ルート選択', () => {
     expect(continuePlan(plan, 'S20', 151)).toBeNull();
   });
 
-  it('上がりの候補は既存評価の全件（性能のために切り詰めない）', () => {
-    expect(buildCandidates(104, 3, 'T20').candidates.map((c) => c.key)).toEqual(rankCheckoutRoutes(104, 3).map((r) => r.key));
+  it('上がりの候補は、つなぎにダブルを使うもの以外の既存評価の全件（性能のために切り詰めない）', () => {
+    const expected = rankCheckoutRoutes(104, 3).filter((r) => !r.darts.slice(0, -1).some((d) => /^D\d/.test(d.id)));
+    expect(buildCandidates(104, 3, 'T20').candidates.map((c) => c.key)).toEqual(expected.map((r) => r.key));
   });
 
   it('スコアリングは帯が同じなら続け、SETUP 帯へ入ったら選び直す', () => {

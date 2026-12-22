@@ -214,6 +214,21 @@
   font-weight: 800;
 }
 
+/* CALLER: 刺さった瞬間に、丸の外へ輪を広げて知らせる（動きを減らす設定では見えない）。 */
+.dartboard__ripple {
+  fill: none;
+  stroke: #ffd24a;
+  stroke-width: 3;
+  vector-effect: non-scaling-stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: caller-ripple 0.4s ease-out forwards;
+}
+@keyframes caller-ripple {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(3.2); }
+}
+
 /* 同じラウンドの前の投擲は、控えめに残す。 */
 .dartboard__marker--past {
   opacity: 0.5;

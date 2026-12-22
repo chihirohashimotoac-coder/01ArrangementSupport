@@ -794,6 +794,11 @@ function CallerPlayView({
                 ? `0〜${MAX_SCORE_ANSWER} の整数で入力してください`
                 : ''}
           </p>
+          {stage === 'revealing' && (
+            <p className="caller__throwing" data-testid="caller-throwing">
+              投擲中 {revealed + 1}/3
+            </p>
+          )}
           {showClock && (
             <p className="caller__clock" data-testid="caller-clock" data-over={timing?.overLimit ? 'true' : undefined}>
               {clock}

@@ -162,7 +162,7 @@ describe('R04 決定性と直列化（エンジン）', () => {
       ['物理区画', (m) => (m.current.darts[0].region = m.current.darts[0].region === 'DB' ? 'SB' : 'DB')],
       ['基礎 σ', (m) => (m.players[0].baseSigma.lateSigma *= 1.01)],
       ['Leg 倍率', (m) => (m.players[0].legFactor *= 1.01)],
-      ['ペルソナ', (m) => (m.players[0].persona = { ...m.players[0].persona, knowledge: m.players[0].persona.knowledge === 1 ? 0.5 : 1 })],
+      ['ペルソナ', (m) => (m.players[0].persona = { ...m.players[0].persona, looseRate: m.players[0].persona.looseRate === 0.5 ? 0.4 : 0.5 })],
       ['実力', (m) => (m.players[0].ability = { first9: 85, average: 75 })],
       ['未知の項目', (m) => (m.extra = 1)],
     ];

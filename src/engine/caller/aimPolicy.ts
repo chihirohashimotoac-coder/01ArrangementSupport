@@ -2,7 +2,10 @@
  * CALLER の狙い選択（ルートの選択・継続・再計画・遮蔽による T20⇔T19 切替）。
  *
  * - 候補と評価（S/A/B/C・基準ルート）は既存の `rankCheckoutRoutes` / `suggestFor` が
- *   返したものを**そのまま**使う。ここで評価を書き換えたり、候補を除外したりしない。
+ *   返したものを使う。ここで評価は書き換えない。候補から外すのは、つなぎ（上がりの最後の 1 投
+ *   以外）で BULL 以外のダブルを使うものだけ（オーナー承認 2026-12-22）。
+ * - 基本は S / A から選ぶ。3DA 60 未満の選手だけが、ときどき B（ごくまれに C）を選ぶ。
+ * - 残りの本数でテンパイ（170 以下）を作れないうちは、全員が主軸だけを狙う。
  * - 選手本人の優先順位（好み）は評価とは別に、選択の重みとしてだけ掛ける。
  * - 選んだルートは、狙い通りに入っている限り続ける。外れた・残り点の帯が変わったときだけ
  *   選び直す（仕様書 3.2）。
@@ -18,19 +21,17 @@ import { aimPointOf, aimSegmentForDart, type Point } from '../simulation/boardGe
 import { deriveSeed } from './rng';
 import type { CallerPersona, PrimaryTarget } from './persona';
 
-export type PlanKind = 'checkout' | 'next-visit' | 'setup' | 'scoring' | 'conventional';
+export type PlanKind = 'checkout' | 'next-visit' | 'setup' | 'scoring';
 
 /** なぜそのルートを選んだか。 */
 export type ChoiceReason =
-  /** 知識があり、理論（推奨＝第 1 候補）に従った。 */
+  /** S / A の先頭（理論）に従った。S / A が無い場面の第 1 候補もここ。 */
   | 'theory'
-  /** 知識があり、好み（得意ダブル・BULL・慣れ・的を変えない等）で S/A から選んだ。 */
+  /** 好み（得意ダブル・BULL・慣れ・的を変えない等）で S / A から選んだ。 */
   | 'preference'
-  /** 知識が足りず、候補の上位から重み付きで選んだ（B/C を含みうる）。 */
-  | 'limited-knowledge'
-  /** 知識が足りず、SETUP 帯で主軸をそのまま狙った（慣習的な選択）。 */
-  | 'conventional-setup'
-  /** 351 以上の通常スコアリング（主軸を狙う）。 */
+  /** 3DA 60 未満の選手が B（ごくまれに C）を選んだ。 */
+  | 'loose'
+  /** まだテンパイを作れないので主軸を狙う。 */
   | 'scoring'
   /** 候補が無いときの主軸フォールバック。 */
   | 'fallback';
@@ -70,11 +71,10 @@ export const AIM_POLICY = {
   obstructionRadiusMm: 8,
   bounceBase: 0.003,
   bounceObstructedExtra: 0.01,
-  /** 知識不足のとき、上位何件から選ぶか・順位による重みの減衰。 */
-  limitedTop: 10,
-  limitedDecay: 3,
-  /** 知識不足のとき SETUP 帯で主軸をそのまま狙う確率。 */
-  conventionalSetupRate: 0.5,
+  /** B / C を選ぶときのうち C にする割合、上位何件から選ぶか、順位による重みの減衰。 */
+  looseCShare: 0.05,
+  looseTop: 10,
+  looseDecay: 3,
   preference: {
     gradeS: 1,
     gradeA: 0.5,
@@ -92,6 +92,9 @@ export function categoryOf(remaining: number): RangeCategory {
   return 'finish';
 }
 
+/** BULL（'BULL'）以外のダブル。 */
+const isDouble = (id: string): boolean => /^D\d/.test(id);
+
 const candidateCache = new Map<string, CandidateSet>();
 
 /** テスト用：キャッシュを捨てる（キャッシュ有無で結果が変わらないことの確認に使う）。 */
@@ -105,12 +108,14 @@ export function buildCandidates(remaining: number, dartsLeft: number, primary: P
   if (remaining <= MAX_CHECKOUT && isCheckoutable(remaining, dartsLeft)) {
     return {
       kind: 'checkout',
-      candidates: rankCheckoutRoutes(remaining, dartsLeft).map((route) => ({
+      candidates: rankCheckoutRoutes(remaining, dartsLeft)
+        .map((route) => ({
           key: route.key,
           darts: route.darts.map((dart) => dart.id),
           grade: route.grade,
           isStandard: route.isStandard,
-        })),
+        }))
+        .filter((c) => !c.darts.slice(0, -1).some(isDouble)),
     };
   }
   const suggestion = suggestFor(remaining, dartsLeft, { mainTarget: primary });
@@ -121,7 +126,7 @@ export function buildCandidates(remaining: number, dartsLeft: number, primary: P
   return {
     kind: remaining <= MAX_CHECKOUT ? 'next-visit' : 'setup',
     candidates: routes
-      .filter((route) => route.darts.length > 0 && route.darts.every((dart) => aimSegmentForDart(dart.id)))
+      .filter((route) => route.darts.length > 0 && route.darts.every((dart) => aimSegmentForDart(dart.id) && !isDouble(dart.id)))
       .map((route) => ({
         key: route.key,
         darts: route.darts.map((dart) => dart.id),
@@ -180,9 +185,9 @@ export function preferenceWeight(candidate: RouteCandidate, kind: CandidateSet['
   return weight * habitFactor(persona, candidate.key);
 }
 
-/** 知識不足のときの重み（順位で減衰。評価ラベルだけの等確率にはしない）。 */
-export function limitedKnowledgeWeight(rank: number): number {
-  return rank < AIM_POLICY.limitedTop ? Math.exp(-rank / AIM_POLICY.limitedDecay) : 0;
+/** B / C を選ぶときの重み（同じ評価の中の順位で減衰。等確率にはしない）。 */
+export function looseWeight(rank: number): number {
+  return rank < AIM_POLICY.looseTop ? Math.exp(-rank / AIM_POLICY.looseDecay) : 0;
 }
 
 function weightedPick(weights: readonly number[], random: RandomSource): number {
@@ -199,14 +204,13 @@ function weightedPick(weights: readonly number[], random: RandomSource): number 
 }
 
 function primaryPlan(
-  kind: 'scoring' | 'conventional',
-  reason: ChoiceReason,
+  reason: 'scoring' | 'fallback',
   primary: PrimaryTarget,
   dartsLeft: number,
   category: RangeCategory,
 ): RoutePlan {
   const darts = Array.from({ length: dartsLeft }, () => primary);
-  return { kind, reason, key: darts.join('-'), darts, step: 0, grade: null, isStandard: false, rank: null, category };
+  return { kind: 'scoring', reason, key: darts.join('-'), darts, step: 0, grade: null, isStandard: false, rank: null, category };
 }
 
 function planFrom(
@@ -217,7 +221,7 @@ function planFrom(
 ): RoutePlan {
   const c = set.candidates[index];
   return {
-    kind: set.kind === 'scoring' ? 'scoring' : set.kind,
+    kind: set.kind,
     reason,
     key: c.key,
     darts: c.darts,
@@ -232,9 +236,10 @@ function planFrom(
 /**
  * ルートを選ぶ。乱数は「狙い」ストリームだけから引く。
  *
- * 1. 知識の判定（u < knowledge）。
- * 2. 知識あり: 理論準拠（u < theoryAdherence）なら第 1 候補、そうでなければ S/A から好みの重みで選ぶ。
- * 3. 知識なし: SETUP 帯では一定確率で主軸を狙い、それ以外は上位から順位の重みで選ぶ。
+ * 1. 残りの本数でテンパイ（170 以下）を作れないなら、主軸を狙う（乱数は引かない）。
+ * 2. u < looseRate（3DA 60 未満だけ 0 より大きい）なら B、そのうち looseCShare は C を、順位の重みで選ぶ。
+ * 3. それ以外は S / A から。理論準拠（次の乱数 < theoryAdherence）なら先頭、そうでなければ好みの重み。
+ *    S / A が無い場面は第 1 候補。
  */
 export function chooseRoute(
   remaining: number,
@@ -243,23 +248,24 @@ export function chooseRoute(
   random: RandomSource,
 ): RoutePlan {
   const category = categoryOf(remaining);
+  if (remaining - 60 * dartsLeft > MAX_CHECKOUT) return primaryPlan('scoring', persona.primary, dartsLeft, category);
   const set = candidatesFor(remaining, dartsLeft, persona.primary);
-  if (set.kind === 'scoring') return primaryPlan('scoring', 'scoring', persona.primary, dartsLeft, category);
-  if (set.candidates.length === 0) {
-    return primaryPlan('conventional', 'fallback', persona.primary, dartsLeft, category);
+  if (set.candidates.length === 0) return primaryPlan('fallback', persona.primary, dartsLeft, category);
+  const indexesOf = (...grades: RouteGrade[]) =>
+    set.candidates.flatMap((c, i) => (c.grade !== null && grades.includes(c.grade) ? [i] : []));
+  const u = random.next();
+  if (u < persona.looseRate) {
+    const indexes = indexesOf(u < persona.looseRate * AIM_POLICY.looseCShare ? 'C' : 'B');
+    if (indexes.length > 0) {
+      const index = indexes[weightedPick(indexes.map((_, n) => looseWeight(n)), random)];
+      return planFrom(set, index, 'loose', category);
+    }
   }
-  const informed = random.next() < persona.knowledge;
-  if (informed) {
-    if (random.next() < persona.theoryAdherence) return planFrom(set, 0, 'theory', category);
-    const weights = set.candidates.map((c) => preferenceWeight(c, set.kind, persona));
-    if (weights.every((w) => w <= 0)) return planFrom(set, 0, 'theory', category);
-    return planFrom(set, weightedPick(weights, random), 'preference', category);
-  }
-  if (set.kind === 'setup' && random.next() < AIM_POLICY.conventionalSetupRate) {
-    return primaryPlan('conventional', 'conventional-setup', persona.primary, dartsLeft, category);
-  }
-  const weights = set.candidates.map((_, i) => limitedKnowledgeWeight(i));
-  return planFrom(set, weightedPick(weights, random), 'limited-knowledge', category);
+  const good = indexesOf('S', 'A');
+  if (good.length === 0) return planFrom(set, 0, 'theory', category);
+  if (random.next() < persona.theoryAdherence) return planFrom(set, good[0], 'theory', category);
+  const weights = set.candidates.map((c) => preferenceWeight(c, set.kind, persona));
+  return planFrom(set, weightedPick(weights, random), 'preference', category);
 }
 
 /**
@@ -268,13 +274,13 @@ export function chooseRoute(
  * - ルート（上がり / NEXT VISIT / SETUP）は、狙った区画にそのまま入ったときだけ続ける。
  *   入っていれば残りの手順は計画どおり成立するので、残り点の帯が変わっても続ける
  *   （仕様 3.2「ミス・不成立・正当な戦術変更のときだけ再選択」、承認 A-32「SETUP の計画は 170 以下へ入っても続く」）。
- * - スコアリング・慣習的な主軸狙いは、帯が同じなら命中先を問わず続け、帯が変わったら選び直す
+ * - 主軸狙いは、帯が同じなら命中先を問わず続け、帯が変わったら選び直す
  *   （SETUP / 上がりの局面へ入ったら戦術を立て直すのが正当な変更）。
  */
 export function continuePlan(plan: RoutePlan, landedId: string, remainingAfter: number): RoutePlan | null {
   const nextStep = plan.step + 1;
   if (nextStep >= plan.darts.length) return null;
-  if (plan.kind === 'scoring' || plan.kind === 'conventional') {
+  if (plan.kind === 'scoring') {
     return categoryOf(remainingAfter) === plan.category ? { ...plan, step: nextStep } : null;
   }
   if (landedId !== plan.darts[plan.step]) return null;
@@ -304,7 +310,7 @@ export interface AimDecision {
 }
 
 /**
- * 計画の次の区画を狙う。スコアリング・慣習的な主軸狙いで T20 / T19 が遮蔽されていれば、
+ * 計画の次の区画を狙う。主軸狙いで T20 / T19 が遮蔽されていれば、
  * 打ち分けるペルソナだけが確率的に反対側へ切り替える。アレンジ / 上がりの計画は上書きしない。
  */
 export function decideAim(
@@ -316,7 +322,7 @@ export function decideAim(
   const planned = plan.darts[plan.step];
   const obstructed = isObstructed(planned, occupied);
   const switchable =
-    (plan.kind === 'scoring' || plan.kind === 'conventional') && (planned === 'T20' || planned === 'T19');
+    plan.kind === 'scoring' && (planned === 'T20' || planned === 'T19');
   if (obstructed && switchable && persona.switchProbability > 0) {
     if (random.next() < persona.switchProbability) {
       const alternative = planned === 'T20' ? 'T19' : 'T20';
