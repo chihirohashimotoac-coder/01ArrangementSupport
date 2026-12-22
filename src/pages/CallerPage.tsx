@@ -33,6 +33,7 @@ import { CallerHistoryView, CallerResultDetails } from './CallerHistory';
 import { FAILURE_JA, playerName } from './callerText';
 import { loadCallerPreferences, saveCallerPreferences } from '../storage/callerSettings';
 import './CallerPage.css';
+import { badgeOffsets } from './callerBadges';
 
 const UNREADABLE_JA: Readonly<Record<UnreadableReason, string>> = {
   'unknown-schema': '別の版のアプリで保存されたか、形式が分からないため再開できません。',
@@ -660,6 +661,12 @@ function CallerPlayView({
     if (stage === 'confirming') announce('正解');
   }, [stage, visitId]);
 
+  // 開始時とビジットごとに、残り点と盤面が見える位置へ戻す（設定画面のスクロール位置を持ち越さない）。
+  const top = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (visitId !== null) top.current?.scrollIntoView?.({ block: 'start' });
+  }, [visitId]);
+
   // 表示した時点の回答の数（専用ボタンの押し直しを、同じ表示からの二重の処理と区別するため。controller.submit）
   const basis = (pending?.wrong.length ?? 0) + (pending?.inputErrors ?? 0);
   const submit = (input: CallerInput) => {
@@ -679,13 +686,18 @@ function CallerPlayView({
     [visitId, revealed, held],
   );
   const shownId = held?.visitId ?? visitId;
-  const markers = useMemo<BoardMarker[]>(
-    () =>
-      shown.flatMap(({ display }, i) =>
-        display.kind === 'board' ? [{ id: `${shownId}-${i}`, x: display.x, y: display.y, kind: 'caller' as const }] : [],
-      ),
-    [shown, shownId],
-  );
+  const markers = useMemo<BoardMarker[]>(() => {
+    // 番号は投げた順（盤の外に外れた投は欠番になる）。
+    const hits = shown.flatMap(({ display }, i) => (display.kind === 'board' ? [{ x: display.x, y: display.y, i }] : []));
+    const offsets = badgeOffsets(hits);
+    return hits.map(({ x, y, i }, k) => ({
+      id: `${shownId}-${i}`,
+      x,
+      y,
+      kind: 'caller' as const,
+      badge: { text: String(i + 1), dx: offsets[k]!.x, dy: offsets[k]!.y },
+    }));
+  }, [shown, shownId]);
   const slots = useMemo(() => {
     return [0, 1, 2].map((i) => {
       const d = shown[i];
@@ -708,13 +720,13 @@ function CallerPlayView({
   const showClock = stage === 'score' || stage === 'remaining' || stage === 'confirming' || held !== undefined;
 
   return (
-    <section className="caller caller--play" data-testid="caller-play" aria-label="CALLER の練習">
+    <section ref={top} className="caller caller--play" data-testid="caller-play" aria-label="CALLER の練習">
       <div className="caller__scoreboard" data-testid="caller-scoreboard">
         <p className="caller__leg" data-testid="caller-leg">
           Leg {session.called.leg}
           {players === 2 && ` ・ Best of ${session.settings.bestOf}`}
         </p>
-        <ol className="caller__players">
+        <ol className="caller__players" data-count={players}>
           {session.called.remaining.map((left, i) => (
             <li
               key={i}
@@ -751,7 +763,7 @@ function CallerPlayView({
           markers={markers}
           disabled
           dimWhenDisabled={false}
-          ariaLabel="ダーツボード（表示のみ）。着弾は小さな丸で示します。"
+          ariaLabel="ダーツボード（表示のみ）。着弾は点と、投げた順の番号で示します。"
         />
         <ol className="caller__slots" aria-label="この投擲の表示" data-testid="caller-slots">
           {slots.map((slot, i) => (
@@ -771,6 +783,13 @@ function CallerPlayView({
         <div className="caller__answer-head">
           <p className="caller__start-left" data-testid="caller-start-left">
             {playerName(players, current)} ・ 開始 LEFT {held?.visit.start ?? session.called.remaining[current]}
+          </p>
+          <p className="caller__feedback" data-testid="caller-feedback" aria-hidden="true">
+            {state.feedback?.kind === 'wrong'
+              ? '不正解、もう一度'
+              : state.feedback?.kind === 'input-error'
+                ? `${stage === 'remaining' ? `0〜${ANSWER_RANGE.remaining}` : `0〜${ANSWER_RANGE.score}`} の整数で入力してください`
+                : ''}
           </p>
           {showClock && (
             <p className="caller__clock" data-testid="caller-clock" data-over={timing?.overLimit ? 'true' : undefined}>
@@ -800,14 +819,6 @@ function CallerPlayView({
             onSubmit={submit}
           />
         )}
-
-        <p className="caller__feedback" data-testid="caller-feedback" aria-hidden="true">
-          {state.feedback?.kind === 'wrong'
-            ? '不正解、もう一度'
-            : state.feedback?.kind === 'input-error'
-              ? `${stage === 'remaining' ? `0〜${ANSWER_RANGE.remaining}` : `0〜${ANSWER_RANGE.score}`} の整数で入力してください`
-              : ''}
-        </p>
 
         {state.unsaved && (
           <p className="caller__warning" data-testid="caller-unsaved">
@@ -969,12 +980,23 @@ function AnswerForm({
 }) {
   const [text, setText] = useState(initialText);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  // 誤答のあとの最初の入力は、前の答えを置き換える。
+  const replace = useRef(false);
   useEffect(() => {
     if (enabled) inputRef.current?.focus({ preventScroll: true });
   }, [enabled]);
   useEffect(() => {
-    if (feedbackSeq > 0) inputRef.current?.select();
+    if (feedbackSeq > 0) {
+      replace.current = true;
+      inputRef.current?.select();
+    }
   }, [feedbackSeq]);
+  const write = (next: string) => {
+    replace.current = false;
+    setText(next);
+    onDraft(next);
+  };
+  const press = (key: string) => write(((replace.current ? '' : text) + key).slice(0, CALLER_DRAFT_MAX));
   return (
     <form
       className="caller__form"
@@ -995,23 +1017,16 @@ function AnswerForm({
         <input
           ref={inputRef}
           type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          enterKeyHint="done"
+          // OS のキーボードは出さない（盤面と残り点を隠すため）。打つのは下のテンキー。物理キーボードはそのまま使える。
+          inputMode="none"
           autoComplete="off"
           maxLength={CALLER_DRAFT_MAX}
           value={text}
           disabled={!enabled}
           data-testid="caller-input"
-          onChange={(event) => {
-            setText(event.target.value);
-            onDraft(event.target.value);
-          }}
+          onChange={(event) => write(event.target.value)}
         />
       </label>
-      <button type="submit" className="caller__primary" disabled={!enabled} data-testid="caller-submit">
-        確定
-      </button>
       {stage === 'score' && (
         <div className="caller__special">
           <button type="button" disabled={!enabled} data-testid="caller-bust" onClick={() => onSubmit({ kind: 'bust' })}>
@@ -1022,6 +1037,25 @@ function AnswerForm({
           </button>
         </div>
       )}
+      {/* mousedown を止めて、フォーカスを入力欄に残す（テンキーの後の Enter が、同じ数字の押し直しにならないように） */}
+      <div className="caller__keypad" role="group" aria-label="テンキー" data-testid="caller-keypad" onMouseDown={(event) => event.preventDefault()}>
+        {['1', '2', '3', '4', '5'].map((key) => (
+          <button key={key} type="button" disabled={!enabled} data-testid={`caller-key-${key}`} onClick={() => press(key)}>
+            {key}
+          </button>
+        ))}
+        <button type="button" disabled={!enabled} aria-label="1 文字消す" data-testid="caller-key-back" onClick={() => write(replace.current ? '' : text.slice(0, -1))}>
+          ⌫
+        </button>
+        {['6', '7', '8', '9', '0'].map((key) => (
+          <button key={key} type="button" disabled={!enabled} data-testid={`caller-key-${key}`} onClick={() => press(key)}>
+            {key}
+          </button>
+        ))}
+        <button type="submit" className="caller__primary" disabled={!enabled} data-testid="caller-submit">
+          確定
+        </button>
+      </div>
     </form>
   );
 }

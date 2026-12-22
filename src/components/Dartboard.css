@@ -208,6 +208,24 @@
   stroke: #1a1200;
 }
 
+/* 番号札（①②③）と、着弾点へ結ぶ線。点の周りの区画を隠さないよう離して置く。 */
+.dartboard__marker .dartboard__marker-leader {
+  stroke: #ffd24a;
+  stroke-width: 1.4;
+}
+
+.dartboard__marker-badge {
+  fill: #ffd24a;
+  stroke: #1a1200;
+  stroke-width: 1.6;
+}
+
+.dartboard__marker-number {
+  fill: #1a1200;
+  font-size: 16px;
+  font-weight: 800;
+}
+
 /* 同じラウンドの前の投擲は、控えめに残す。 */
 .dartboard__marker--past {
   opacity: 0.5;

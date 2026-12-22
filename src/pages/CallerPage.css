@@ -129,8 +129,10 @@
 .caller--play {
   grid-template-areas: 'score' 'board' 'answer';
   align-items: start;
+  /* ビジットごとに上端へ寄せるとき、ステータスバー・ノッチの下に隠さない。 */
+  scroll-margin-top: var(--app-safe-top);
 }
-@media (min-width: 64rem) {
+@media (min-width: 64rem), (orientation: landscape) and (min-width: 35rem) {
   .caller--play {
     grid-template-columns: minmax(0, 1.15fr) minmax(18rem, 1fr);
     grid-template-areas: 'score answer' 'board answer';
@@ -253,18 +255,54 @@
 .caller__clock { color: var(--text-secondary); }
 .caller__clock[data-over='true'] { color: var(--danger); }
 .caller__form {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: var(--space-2);
 }
+.caller__number { flex: 1 1 6.5rem; min-width: 0; }
 .caller__fixed,
-.caller__special { grid-column: 1 / -1; }
+.caller__keypad { flex: 1 0 100%; }
 .caller__fixed { margin: 0; font-weight: 760; color: var(--success); }
-.caller__special {
+.caller__special { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: var(--space-2); }
+.caller .caller__special button { flex: 1 1 auto; padding: 0 var(--space-2); font-size: var(--text-sm); }
+.caller__keypad {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--space-2);
+}
+.caller .caller__keypad button {
+  min-width: 0;
+  padding: 0;
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  /* 続けて押してもダブルタップ拡大にしない。 */
+  touch-action: manipulation;
+}
+.caller .caller__keypad .caller__primary { font-size: var(--text-md); }
+
+/* スマホ: 残り点・盤面・テンキーを 1 画面に収める。 */
+@media (max-width: 63.99rem) {
+  /* 「正解」の表示で回答欄が縮んでも、スクロール位置が戻らない高さを保つ。 */
+  .caller--play { gap: var(--space-2); min-height: 100svh; align-content: start; overflow-anchor: none; }
+  .caller--play .caller__board { gap: var(--space-1); }
+  .caller--play .caller__board .dartboard__svg { max-width: min(100%, 30rem, max(12.5rem, 100svh - 24rem)); }
+  .caller--play .caller__slot { min-height: 1.75rem; }
+  .caller--play .caller__player { align-items: center; gap: 0 var(--space-2); padding: var(--space-2) var(--space-3); }
+  .caller--play [data-count='1'] .caller__player { display: flex; flex-wrap: wrap; justify-content: space-between; }
+  .caller--play [data-count='2'] .caller__player { grid-template-columns: auto 1fr; grid-template-areas: 'name name' 'left legs' 'left last'; }
+  .caller--play [data-count='2'] .caller__player-name { grid-area: name; }
+  .caller--play [data-count='2'] .caller__left { grid-area: left; }
+  .caller--play [data-count='2'] .caller__legs { grid-area: legs; justify-self: end; font-size: var(--text-2xs); }
+  .caller--play [data-count='2'] .caller__last { grid-area: last; justify-self: end; font-size: var(--text-2xs); }
+  .caller--play .caller__player[data-current='true'] { padding: calc(var(--space-2) - 1px) calc(var(--space-3) - 1px); }
+  .caller--play .caller__answer { gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+  /* 開始 LEFT は上のスコア欄と同じ数。見出し行は知らせと時間だけにして、高さを変えない。 */
+  .caller--play .caller__start-left { display: none; }
+  .caller--play .caller__answer-head { min-height: 1.6rem; }
+  .caller--play .caller__feedback { font-size: var(--text-sm); }
+  /* 「獲得点 ✓」は入力欄の横へ（BUST・GAME SHOT のあった場所。テンキーを下へ押し出さない）。 */
+  .caller--play .caller__fixed { flex: 0 0 auto; display: flex; align-items: center; min-height: 3rem; }
 }
 .caller__correct {
   margin: 0;

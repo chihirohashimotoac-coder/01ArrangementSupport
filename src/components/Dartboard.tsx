@@ -39,6 +39,8 @@ export interface BoardMarker {
   readonly kind: 'aim' | 'hit' | 'past' | 'caller';
   /** 読み上げ用の説明。 */
   readonly label?: string;
+  /** 'caller' の番号札。点は動かさず、(dx, dy) だけ離れた札を線でつないで描く。 */
+  readonly badge?: { readonly text: string; readonly dx: number; readonly dy: number };
 }
 
 export interface DartboardProps {
@@ -439,7 +441,20 @@ function DartboardComponent({
                 {marker.label !== undefined && <title>{marker.label}</title>}
                 {marker.kind === 'caller' ? (
                   /* 実効半径 = r + 線幅 / 2 = 2.6 + 0.6 = 3.2（上限 3.5。displayPlacement の MARKER_RADIUS）。 */
-                  <circle className="dartboard__marker-caller" r={2.6} strokeWidth={1.2} />
+                  <>
+                    {marker.badge !== undefined && (
+                      <>
+                        <line className="dartboard__marker-leader" x1={0} y1={0} x2={marker.badge.dx} y2={marker.badge.dy} />
+                        <g data-testid="board-badge" transform={`translate(${marker.badge.dx} ${marker.badge.dy})`}>
+                          <circle className="dartboard__marker-badge" r={11} />
+                          <text className="dartboard__marker-number" textAnchor="middle" dominantBaseline="central">
+                            {marker.badge.text}
+                          </text>
+                        </g>
+                      </>
+                    )}
+                    <circle className="dartboard__marker-caller" r={2.6} strokeWidth={1.2} />
+                  </>
                 ) : marker.kind === 'aim' ? (
                   <>
                     <circle className="dartboard__marker-ring" r={11} />

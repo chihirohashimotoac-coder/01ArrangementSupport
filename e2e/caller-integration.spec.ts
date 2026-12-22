@@ -122,10 +122,9 @@ test.describe('CALLER 全体統合（実プレイ）', () => {
       await expect(input(page)).toBeEnabled({ timeout: 15_000 });
       await expect(page.getByTestId(`caller-left-${v.player}`)).toHaveText(String(v.start));
       if (n === 0) {
-        // スマートフォンでは数字キーボードを出し、確定は明示（Enter・「完了」・確定ボタン）だけ
-        await expect(input(page)).toHaveAttribute('inputmode', 'numeric');
-        await expect(input(page)).toHaveAttribute('pattern', '[0-9]*');
-        await expect(input(page)).toHaveAttribute('enterkeyhint', 'done');
+        // OS のキーボードは出さず、画面内のテンキーで打つ。確定は明示（確定ボタン・Enter）だけ
+        await expect(input(page)).toHaveAttribute('inputmode', 'none');
+        await expect(page.getByTestId('caller-keypad')).toBeVisible();
       }
       if (n === bounceVisit) {
         const labels = await page.getByTestId('caller-slots').locator('li').evaluateAll((li) => li.map((x) => x.getAttribute('aria-label')));
