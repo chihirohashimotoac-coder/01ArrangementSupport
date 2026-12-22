@@ -33,7 +33,6 @@ import { CallerHistoryView, CallerResultDetails } from './CallerHistory';
 import { FAILURE_JA, playerName } from './callerText';
 import { loadCallerPreferences, saveCallerPreferences } from '../storage/callerSettings';
 import './CallerPage.css';
-import { badgeOffsets } from './callerBadges';
 
 const UNREADABLE_JA: Readonly<Record<UnreadableReason, string>> = {
   'unknown-schema': '別の版のアプリで保存されたか、形式が分からないため再開できません。',
@@ -686,18 +685,14 @@ function CallerPlayView({
     [visitId, revealed, held],
   );
   const shownId = held?.visitId ?? visitId;
-  const markers = useMemo<BoardMarker[]>(() => {
-    // 番号は投げた順（盤の外に外れた投は欠番になる）。
-    const hits = shown.flatMap(({ display }, i) => (display.kind === 'board' ? [{ x: display.x, y: display.y, i }] : []));
-    const offsets = badgeOffsets(hits);
-    return hits.map(({ x, y, i }, k) => ({
-      id: `${shownId}-${i}`,
-      x,
-      y,
-      kind: 'caller' as const,
-      badge: { text: String(i + 1), dx: offsets[k]!.x, dy: offsets[k]!.y },
-    }));
-  }, [shown, shownId]);
+  const markers = useMemo<BoardMarker[]>(
+    () =>
+      // 番号は投げた順（盤の外に外れた投は欠番になる）。
+      shown.flatMap(({ display }, i) =>
+        display.kind === 'board' ? [{ id: `${shownId}-${i}`, x: display.x, y: display.y, kind: 'caller' as const, number: i + 1 }] : [],
+      ),
+    [shown, shownId],
+  );
   const slots = useMemo(() => {
     return [0, 1, 2].map((i) => {
       const d = shown[i];
@@ -720,7 +715,7 @@ function CallerPlayView({
   const showClock = stage === 'score' || stage === 'remaining' || stage === 'confirming' || held !== undefined;
 
   return (
-    <section ref={top} className="caller caller--play" data-testid="caller-play" aria-label="CALLER の練習">
+    <section ref={top} className="caller caller--play" data-count={players} data-testid="caller-play" aria-label="CALLER の練習">
       <div className="caller__scoreboard" data-testid="caller-scoreboard">
         <p className="caller__leg" data-testid="caller-leg">
           Leg {session.called.leg}
@@ -763,7 +758,7 @@ function CallerPlayView({
           markers={markers}
           disabled
           dimWhenDisabled={false}
-          ariaLabel="ダーツボード（表示のみ）。着弾は点と、投げた順の番号で示します。"
+          ariaLabel="ダーツボード（表示のみ）。着弾は投げた順の番号を入れた丸で示します。"
         />
         <ol className="caller__slots" aria-label="この投擲の表示" data-testid="caller-slots">
           {slots.map((slot, i) => (
@@ -777,6 +772,14 @@ function CallerPlayView({
             </li>
           ))}
         </ol>
+        <div className="caller__controls">
+          <button type="button" data-testid="caller-pause" disabled={session.status !== 'active' || halted} onClick={pauseNow}>
+            中断
+          </button>
+          <button type="button" data-testid="caller-abort" disabled={halted || state.busy} onClick={() => setConfirmAbort(true)}>
+            中止
+          </button>
+        </div>
       </div>
 
       <div className="caller__answer" data-testid="caller-answer">
@@ -833,15 +836,6 @@ function CallerPlayView({
             結果を保存しています…
           </p>
         )}
-
-        <div className="caller__controls">
-          <button type="button" data-testid="caller-pause" disabled={session.status !== 'active' || halted} onClick={pauseNow}>
-            中断
-          </button>
-          <button type="button" data-testid="caller-abort" disabled={halted || state.busy} onClick={() => setConfirmAbort(true)}>
-            中止
-          </button>
-        </div>
       </div>
 
       {session.status === 'paused' && !halted && (
@@ -1007,53 +1001,57 @@ function AnswerForm({
         onSubmit({ kind: 'text', text });
       }}
     >
-      {stage === 'remaining' && (
-        <p className="caller__fixed" data-testid="caller-score-fixed">
-          獲得点 {scoreFixed} ✓
-        </p>
-      )}
-      <label className="caller__number">
-        <span>{stage === 'remaining' ? `残り（0〜${ANSWER_RANGE.remaining}）` : `獲得点（0〜${ANSWER_RANGE.score}）`}</span>
-        <input
-          ref={inputRef}
-          type="text"
-          // OS のキーボードは出さない（盤面と残り点を隠すため）。打つのは下のテンキー。物理キーボードはそのまま使える。
-          inputMode="none"
-          autoComplete="off"
-          maxLength={CALLER_DRAFT_MAX}
-          value={text}
-          disabled={!enabled}
-          data-testid="caller-input"
-          onChange={(event) => write(event.target.value)}
-        />
-      </label>
-      {stage === 'score' && (
-        <div className="caller__special">
-          <button type="button" disabled={!enabled} data-testid="caller-bust" onClick={() => onSubmit({ kind: 'bust' })}>
-            BUST
-          </button>
-          <button type="button" disabled={!enabled} data-testid="caller-game-shot" onClick={() => onSubmit({ kind: 'game-shot' })}>
-            GAME SHOT
-          </button>
-        </div>
-      )}
-      {/* mousedown を止めて、フォーカスを入力欄に残す（テンキーの後の Enter が、同じ数字の押し直しにならないように） */}
-      <div className="caller__keypad" role="group" aria-label="テンキー" data-testid="caller-keypad" onMouseDown={(event) => event.preventDefault()}>
-        {['1', '2', '3', '4', '5'].map((key) => (
-          <button key={key} type="button" disabled={!enabled} data-testid={`caller-key-${key}`} onClick={() => press(key)}>
-            {key}
-          </button>
-        ))}
-        <button type="button" disabled={!enabled} aria-label="1 文字消す" data-testid="caller-key-back" onClick={() => write(replace.current ? '' : text.slice(0, -1))}>
-          ⌫
-        </button>
-        {['6', '7', '8', '9', '0'].map((key) => (
-          <button key={key} type="button" disabled={!enabled} data-testid={`caller-key-${key}`} onClick={() => press(key)}>
-            {key}
-          </button>
-        ))}
+      {/* 右の列: 入力欄・BUST・GAME SHOT（残り点の段階は確定した獲得点）・確定 */}
+      <div className="caller__side">
+        <label className="caller__number">
+          <span className="visually-hidden">
+            {stage === 'remaining' ? `残り（0〜${ANSWER_RANGE.remaining}）` : `獲得点（0〜${ANSWER_RANGE.score}）`}
+          </span>
+          <input
+            ref={inputRef}
+            type="text"
+            // OS のキーボードは出さない（盤面と残り点を隠すため）。打つのは左のテンキー。物理キーボードはそのまま使える。
+            inputMode="none"
+            autoComplete="off"
+            maxLength={CALLER_DRAFT_MAX}
+            placeholder={stage === 'remaining' ? '残り点' : '獲得点'}
+            value={text}
+            disabled={!enabled}
+            data-testid="caller-input"
+            onChange={(event) => write(event.target.value)}
+          />
+        </label>
+        {stage === 'remaining' ? (
+          <p className="caller__fixed" data-testid="caller-score-fixed">
+            獲得点 {scoreFixed} ✓
+          </p>
+        ) : (
+          <div className="caller__special">
+            <button type="button" disabled={!enabled} data-testid="caller-bust" onClick={() => onSubmit({ kind: 'bust' })}>
+              BUST
+            </button>
+            <button type="button" disabled={!enabled} data-testid="caller-game-shot" onClick={() => onSubmit({ kind: 'game-shot' })}>
+              GAME SHOT
+            </button>
+          </div>
+        )}
         <button type="submit" className="caller__primary" disabled={!enabled} data-testid="caller-submit">
           確定
+        </button>
+      </div>
+      {/* 並びは端末の数字キーボードと同じ。mousedown を止めて、フォーカスを入力欄に残す（後の Enter が同じ数字の押し直しにならないように） */}
+      <div className="caller__keypad" role="group" aria-label="テンキー" data-testid="caller-keypad" onMouseDown={(event) => event.preventDefault()}>
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0'].map((key) =>
+          key === '' ? (
+            <span key="blank" aria-hidden="true" />
+          ) : (
+            <button key={key} type="button" disabled={!enabled} data-testid={`caller-key-${key}`} onClick={() => press(key)}>
+              {key}
+            </button>
+          ),
+        )}
+        <button type="button" disabled={!enabled} aria-label="1 文字消す" data-testid="caller-key-back" onClick={() => write(replace.current ? '' : text.slice(0, -1))}>
+          ⌫
         </button>
       </div>
     </form>

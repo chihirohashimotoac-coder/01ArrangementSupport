@@ -143,46 +143,34 @@ test.describe('CALLER', () => {
     await expect(page.getByTestId('caller-result-wrong')).toHaveText(`${wrongGiven} / ${wrongVisits.size}`);
   });
 
-  test('着弾の点は塗り・線を含めて半径 3.5 以内で、影・ハロー・アニメーションを持たず、番号札は点を覆わない', async ({ page }) => {
+  test('着弾の印は表示座標に置いた番号入りの丸で、数字は丸より手前、影・ハロー・アニメーションを持たない', async ({ page }) => {
     await fixRandom(page);
     await openCaller(page);
     await startElite(page);
     await expect(input(page)).toBeEnabled({ timeout: 10_000 });
-    const markers = await page.locator('[data-marker-kind="caller"]').evaluateAll((groups) =>
-      groups.map((g) => {
-        const circle = g.querySelector(':scope > .dartboard__marker-caller') as SVGCircleElement;
+    const found = await page.locator('.dartboard__markers').evaluate((layer) => {
+      const groups = [...layer.querySelectorAll('[data-marker-kind="caller"]')];
+      const numbers = [...layer.querySelectorAll('[data-testid="board-number"]')];
+      return groups.map((g, i) => {
+        const circle = g.querySelector('.dartboard__marker-caller') as SVGCircleElement;
         const cs = getComputedStyle(circle);
         const gs = getComputedStyle(g);
+        const n = numbers[i]!;
         return {
-          effective: parseFloat(cs.r) + parseFloat(cs.strokeWidth) / 2,
-          bbox: circle.getBBox().width,
+          radius: parseFloat(cs.r),
           filter: cs.filter + gs.filter,
           animation: cs.animationName + gs.animationName,
           opacity: parseFloat(cs.opacity) * parseFloat(gs.opacity),
+          centred: g.getAttribute('transform') === `translate(${n.getAttribute('x')} ${n.getAttribute('y')})`,
+          // 番号の層は、どの丸よりも後（手前）に描く。
+          onTop: groups.every((other) => (other.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0),
         };
-      }),
-    );
-    expect(markers.length).toBeGreaterThan(0);
-    for (const m of markers) {
-      expect(m.effective).toBeLessThanOrEqual(3.5);
-      expect(m.bbox).toBeLessThanOrEqual(7);
-      expect(m.filter).toBe('nonenone');
-      expect(m.animation).toBe('nonenone');
-      expect(m.opacity).toBe(1);
-    }
-    // 番号札（半径 11 ＋ 線）は、どの着弾点からも離れている。
-    const covered = await page.locator('[data-marker-kind="caller"]').evaluateAll((groups) => {
-      const center = (el: Element) => {
-        const r = el.getBoundingClientRect();
-        return { x: r.x + r.width / 2, y: r.y + r.height / 2, r: r.width / 2 };
-      };
-      const dots = groups.map((g) => center(g.querySelector(':scope > .dartboard__marker-caller')!));
-      return groups.flatMap((g) => {
-        const b = center(g.querySelector('.dartboard__marker-badge')!);
-        return dots.filter((d) => Math.hypot(b.x - d.x, b.y - d.y) < b.r + d.r);
-      }).length;
+      });
     });
-    expect(covered).toBe(0);
+    expect(found.length).toBeGreaterThan(0);
+    for (const m of found) {
+      expect(m).toEqual({ radius: 9, filter: 'nonenone', animation: 'nonenone', opacity: 1, centred: true, onTop: true });
+    }
   });
 
   test('回答時間: 制限ちょうどまでは超過にせず、超えたら超過を表示しても正解まで進まない', async ({ page }) => {
@@ -269,6 +257,22 @@ for (const players of [1, 2] as const) test(`CALLER のスマホ（${players}人
   await openCaller(page);
   if (players === 2) await page.getByTestId('caller-players-2').click();
   await startElite(page);
+  // テンキーの並びは端末の数字キーボードと同じ（1-2-3 / 4-5-6 / 7-8-9 / 空き-0-⌫）。
+  const key = async (name: string) => (await page.getByTestId(`caller-key-${name}`).boundingBox())!;
+  const rows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']];
+  const boxes = await Promise.all(rows.map((row) => Promise.all(row.map(key))));
+  for (const [r, row] of boxes.entries()) {
+    for (const [c, box] of row.entries()) {
+      expect(box.y).toBeCloseTo(row[0]!.y, 0);
+      expect(box.x).toBeCloseTo(boxes[0]![c]!.x, 0);
+      if (c > 0) expect(box.x).toBeGreaterThan(row[c - 1]!.x);
+      if (r > 0) expect(box.y).toBeGreaterThan(boxes[r - 1]![c]!.y);
+    }
+  }
+  const [zero, back] = [await key('0'), await key('back')];
+  expect(zero.x).toBeCloseTo(boxes[0]![1]!.x, 0);
+  expect(back.x).toBeCloseTo(boxes[0]![2]!.x, 0);
+  expect(zero.y).toBeGreaterThan(boxes[2]![1]!.y);
   for (const v of expectedVisits(presetSettings('elite', { players })).slice(0, 3)) {
     await expect(input(page)).toBeEnabled({ timeout: 10_000 });
     for (const target of [
@@ -276,16 +280,20 @@ for (const players of [1, 2] as const) test(`CALLER のスマホ（${players}人
       page.locator('.caller__board .dartboard__svg'),
       page.getByTestId('caller-keypad'),
       page.getByTestId('caller-submit'),
+      page.getByTestId('caller-pause'),
+      page.getByTestId('caller-abort'),
     ]) {
       await expect(target).toBeInViewport({ ratio: 1 });
     }
+    // 中断・中止はテンキーの枠に入れない。
+    await expect(page.getByTestId('caller-answer').getByTestId('caller-pause')).toHaveCount(0);
     // OS のキーボードは出さない。
     await expect(input(page)).toHaveAttribute('inputmode', 'none');
     // 盤面の印は、このビジットの盤面に刺さった投だけを、投げた順の番号で示す。
     const onBoard = await page
       .locator('[data-testid^="caller-slot-"]')
       .evaluateAll((items) => items.flatMap((li, i) => (li.getAttribute('aria-label')!.endsWith('盤面') ? [String(i + 1)] : [])));
-    await expect(page.getByTestId('board-badge')).toHaveText(onBoard);
+    await expect(page.getByTestId('board-number')).toHaveText(onBoard);
     const type = async (value: number) => {
       for (const ch of String(value)) await page.getByTestId(`caller-key-${ch}`).click();
       await page.getByTestId('caller-submit').click();
@@ -310,6 +318,22 @@ for (const players of [1, 2] as const) test(`CALLER のスマホ（${players}人
     await expect(page.getByTestId('caller-correct')).toBeHidden({ timeout: 5_000 });
   }
 });
+
+// オーナー指示（2026-12-22）: PC 幅ではテンキーを右下に置く。高さの低い画面でも画面の中に収める。
+for (const height of [800, 650]) {
+  test(`CALLER の PC 幅（1280×${height}）: テンキーは右下で、盤面の下端とそろい、画面に収まる`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height });
+    await fixRandom(page);
+    await openCaller(page);
+    await startElite(page);
+    await expect(input(page)).toBeEnabled({ timeout: 10_000 });
+    await expect(page.getByTestId('caller-keypad')).toBeInViewport({ ratio: 1 });
+    const box = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    const [board, answer] = [await box('.caller__board'), await box('[data-testid="caller-answer"]')];
+    expect(answer.x).toBeGreaterThan(board.x + board.width);
+    expect(answer.y + answer.height).toBeCloseTo(board.y + board.height, 0);
+  });
+}
 
 for (const theme of ['dark', 'light'] as const) {
   for (const { width, height, name } of VIEWPORTS) {

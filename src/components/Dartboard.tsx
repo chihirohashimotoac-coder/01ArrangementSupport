@@ -39,8 +39,8 @@ export interface BoardMarker {
   readonly kind: 'aim' | 'hit' | 'past' | 'caller';
   /** 読み上げ用の説明。 */
   readonly label?: string;
-  /** 'caller' の番号札。点は動かさず、(dx, dy) だけ離れた札を線でつないで描く。 */
-  readonly badge?: { readonly text: string; readonly dx: number; readonly dy: number };
+  /** 'caller' の丸の中に出す、投げた順の番号。 */
+  readonly number?: number;
 }
 
 export interface DartboardProps {
@@ -440,21 +440,8 @@ function DartboardComponent({
               >
                 {marker.label !== undefined && <title>{marker.label}</title>}
                 {marker.kind === 'caller' ? (
-                  /* 実効半径 = r + 線幅 / 2 = 2.6 + 0.6 = 3.2（上限 3.5。displayPlacement の MARKER_RADIUS）。 */
-                  <>
-                    {marker.badge !== undefined && (
-                      <>
-                        <line className="dartboard__marker-leader" x1={0} y1={0} x2={marker.badge.dx} y2={marker.badge.dy} />
-                        <g data-testid="board-badge" transform={`translate(${marker.badge.dx} ${marker.badge.dy})`}>
-                          <circle className="dartboard__marker-badge" r={11} />
-                          <text className="dartboard__marker-number" textAnchor="middle" dominantBaseline="central">
-                            {marker.badge.text}
-                          </text>
-                        </g>
-                      </>
-                    )}
-                    <circle className="dartboard__marker-caller" r={2.6} strokeWidth={1.2} />
-                  </>
+                  /* 番号（下の層）を読める大きさ。丸どうし・金網と重なってもよい（オーナー指示 2026-12-22）。中心が表示座標。 */
+                  <circle className="dartboard__marker-caller" r={9} strokeWidth={1.4} />
                 ) : marker.kind === 'aim' ? (
                   <>
                     <circle className="dartboard__marker-ring" r={11} />
@@ -469,6 +456,22 @@ function DartboardComponent({
                 )}
               </g>
             ))}
+            {/* 番号は全部の丸より手前に描く（丸が重なっても数字は隠れない）。 */}
+            {markers.map((marker) =>
+              marker.number === undefined ? null : (
+                <text
+                  key={`${marker.id}-number`}
+                  className="dartboard__marker-number"
+                  data-testid="board-number"
+                  x={marker.x}
+                  y={marker.y}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                >
+                  {marker.number}
+                </text>
+              ),
+            )}
           </g>
         )}
       </svg>
