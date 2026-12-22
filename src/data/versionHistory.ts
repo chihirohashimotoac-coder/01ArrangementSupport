@@ -26,7 +26,6 @@ export interface VersionHistoryEntry {
 export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
   {
     label: 'v1.10.0 CALLER モードの追加（コーラー練習）',
-    // 仮の日付（リリース準備日）。公開日ではない。一般公開の承認後、merge の直前に merge した日（JST）へ置き換える。
     date: '2026-12-22',
     summary:
       '5 つ目の練習モード CALLER を追加しました。自動で投げる選手の 501 の試合を見ながら、獲得点を答えるコーラー練習です。CHECKOUT / SETUP / NEXT VISIT / TRAINING / SIMULATION の推奨・採点・計算と、保存済みの設定・学習履歴・League Order 連携は変更していません。',
