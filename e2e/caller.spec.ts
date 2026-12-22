@@ -120,6 +120,8 @@ test.describe('CALLER', () => {
         await input(page).fill(String(v.scored));
         await input(page).press('Enter');
         await expect(page.getByTestId('caller-score-fixed')).toHaveText(`獲得点 ${v.scored} ✓`);
+        // 同じビジットの 2 段目であることを、はっきり示す。
+        await expect(page.getByTestId('caller-next')).toHaveText(`${v.scored} 点は正解 → 次は残り点`);
         await expect(page.getByTestId('caller-bust')).toHaveCount(0);
         await input(page).fill(String(v.remainingAfter));
         await page.getByTestId('caller-submit').click();

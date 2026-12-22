@@ -658,6 +658,7 @@ function CallerPlayView({
   }, [state.feedback]);
   useEffect(() => {
     if (stage === 'confirming') announce('正解');
+    if (stage === 'remaining') announce('獲得点は正解。次は残り点を入力してください');
   }, [stage, visitId]);
 
   // 開始時とビジットごとに、残り点と盤面が見える位置へ戻す（設定画面のスクロール位置を持ち越さない）。
@@ -794,6 +795,12 @@ function CallerPlayView({
                 ? `${stage === 'remaining' ? `0〜${ANSWER_RANGE.remaining}` : `0〜${ANSWER_RANGE.score}`} の整数で入力してください`
                 : ''}
           </p>
+          {/* 獲得点のあとも同じビジットの続き。印が残るのを「次へ進んでいない」と迷わせない。 */}
+          {stage === 'remaining' && state.feedback === null && (
+            <p className="caller__next" data-testid="caller-next">
+              {pending?.scoreFixed} 点は正解 → 次は残り点
+            </p>
+          )}
           {showClock && (
             <p className="caller__clock" data-testid="caller-clock" data-over={timing?.overLimit ? 'true' : undefined}>
               {clock}

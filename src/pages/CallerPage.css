@@ -259,6 +259,14 @@
   font-variant-numeric: tabular-nums;
 }
 .caller__clock { color: var(--text-secondary); }
+.caller__next {
+  margin: 0;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-s);
+  color: var(--accent-contrast);
+  background: var(--accent);
+  font-weight: 800;
+}
 .caller__clock[data-over='true'] { color: var(--danger); }
 .caller__form {
   display: grid;
