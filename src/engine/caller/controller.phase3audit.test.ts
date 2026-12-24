@@ -146,6 +146,74 @@ describe('Phase 3 監査 1/3', () => {
     expect(store.active!.pending!.draft).toEqual({ stage: 'score', text: '6' });
   });
 
+  it('続けて打った入力の保存は 1 回にまとめ、最新の入力を書く。書いている途中の入力は次の 1 回で書く', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.next();
+    await flush();
+    const id = c.getState().session!.pending!.visitId;
+    while (c.getState().session!.pending!.stage === 'revealing') c.reveal(id, c.getState().session!.pending!.revealed);
+    await flush();
+    const before = store.active!.revision;
+    for (const text of ['4', '47', '4']) c.setDraft(id, 'score', text);
+    await flush();
+    expect(store.active!.pending!.draft!.text).toBe('4');
+    expect(store.active!.revision).toBe(before + 1);
+
+    const held = holdNextSnapshot(store);
+    c.setDraft(id, 'score', '45');
+    await flush(); // 書き始めた後の打鍵
+    c.setDraft(id, 'score', '451');
+    c.setDraft(id, 'score', '45');
+    c.setDraft(id, 'score', '456');
+    const view = c.getView();
+    await held.open();
+    await flush();
+    expect(c.getState().saving).toBe(false);
+    expect(c.getView()).toBe(view); // 書込みの完了だけでは練習の画面を描き直さない
+    expect(store.active!.pending!.draft!.text).toBe('456');
+    expect(store.active!.revision).toBe(before + 3);
+
+    // 入力の保存に失敗しても、その後の打鍵を含めて再試行で書く
+    store.fail = 'quota';
+    c.setDraft(id, 'score', '1');
+    await flush();
+    expect(c.getState().failure).toBe('quota');
+    c.setDraft(id, 'score', '12');
+    c.setDraft(id, 'score', '123');
+    expect(await c.retry()).toBe(true);
+    expect(store.active!.pending!.draft!.text).toBe('123');
+  });
+
+  it('入力の保存は回答時間のチェックポイントを兼ね、次の期限をそこから数え直す', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.next();
+    await flush();
+    const id = c.getState().session!.pending!.visitId;
+    while (c.getState().session!.pending!.stage === 'revealing') c.reveal(id, c.getState().session!.pending!.revealed);
+    await flush();
+    c.tick(950);
+    c.setDraft(id, 'score', '12');
+    await flush();
+    expect(store.active!.pending!.elapsedMs).toBe(950);
+    expect(c.checkpointDueIn()).toBe(1000);
+
+    // 前の保存が遅くて入力の保存が列で待つ間も、チェックポイントを重ねて積まない
+    const held = holdNextSnapshot(store);
+    c.tick(1000);
+    const before = store.active!.revision;
+    c.tick(950);
+    c.setDraft(id, 'score', '123');
+    c.tick(50);
+    await held.open();
+    await flush();
+    expect(store.active!.pending!.elapsedMs).toBe(2950);
+    expect(store.active!.revision).toBe(before + 2);
+  });
+
   it('監査 2/3 Minor 1: 破棄の再試行が成功したら、破棄で無効になった後続の書込みに引きずられず true を返す', async () => {
     const store = new MemoryCallerStore();
     const c = new CallerController(store, () => 0);

@@ -6,7 +6,7 @@
  * - 投擲間隔・確定表示・回答時間のタイマーを動かす（中断中・非表示中は止める）
  * だけを担う。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { Dartboard, type BoardMarker } from '../components/Dartboard';
 import { RadioGroup } from '../components/ui/RadioGroup';
 import { Select } from '../components/ui/Select';
@@ -64,8 +64,9 @@ export interface CallerPageProps {
   readonly controller?: CallerController;
 }
 
-export function CallerPage({ onContextChange, controller = callerController }: CallerPageProps) {
-  const state = useSyncExternalStore(controller.subscribe, controller.getState);
+/** memo: 親（App）は書込みの有無（saving）でも描き直すので、この画面まで巻き込まない。 */
+export const CallerPage = memo(function CallerPage({ onContextChange, controller = callerController }: CallerPageProps) {
+  const state = useSyncExternalStore(controller.subscribe, controller.getView);
   const session = state.session;
   const over = session !== null && (session.status === 'complete' || session.status === 'aborted');
   const [showSettings, setShowSettings] = useState(false);
@@ -221,7 +222,7 @@ export function CallerPage({ onContextChange, controller = callerController }: C
       }}
     />
   );
-}
+});
 
 // --- 設定 ------------------------------------------------------------------
 
@@ -558,7 +559,7 @@ function CallerPlayView({
   readonly markFailed: boolean;
   readonly onContinueUnsaved: () => void;
 }) {
-  const state = useSyncExternalStore(controller.subscribe, controller.getState);
+  const state = useSyncExternalStore(controller.subscribe, controller.getView);
   const session = state.session!;
   const pending = session.pending;
   const players = session.settings.players;
@@ -973,23 +974,18 @@ function AnswerForm({
 }) {
   const [text, setText] = useState(initialText);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  // 誤答のあとの最初の入力は、前の答えを置き換える。
-  const replace = useRef(false);
+  // 回答できるようになったときと誤答のあとは、入力欄の末尾にカーソルを置く（全選択しない。物理キーボードの Backspace も 1 文字削除になる）。
   useEffect(() => {
-    if (enabled) inputRef.current?.focus({ preventScroll: true });
-  }, [enabled]);
-  useEffect(() => {
-    if (feedbackSeq > 0) {
-      replace.current = true;
-      inputRef.current?.select();
-    }
-  }, [feedbackSeq]);
+    const input = inputRef.current;
+    if (!enabled || input === null) return;
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, [enabled, feedbackSeq]);
   const write = (next: string) => {
-    replace.current = false;
     setText(next);
     onDraft(next);
   };
-  const press = (key: string) => write(((replace.current ? '' : text) + key).slice(0, CALLER_DRAFT_MAX));
+  const press = (key: string) => write((text + key).slice(0, CALLER_DRAFT_MAX));
   return (
     <form
       className="caller__form"
@@ -1034,16 +1030,18 @@ function AnswerForm({
       </div>
       {/* 並びは端末の数字キーボードと同じ。mousedown を止めて、フォーカスを入力欄に残す（後の Enter が同じ数字の押し直しにならないように） */}
       <div className="caller__keypad" role="group" aria-label="テンキー" data-testid="caller-keypad" onMouseDown={(event) => event.preventDefault()}>
-        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0'].map((key) =>
-          key === '' ? (
-            <span key="blank" aria-hidden="true" />
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0'].map((key) =>
+          key === 'C' ? (
+            <button key={key} type="button" disabled={!enabled} aria-label="すべて消す" data-testid="caller-key-clear" onClick={() => write('')}>
+              C
+            </button>
           ) : (
             <button key={key} type="button" disabled={!enabled} data-testid={`caller-key-${key}`} onClick={() => press(key)}>
               {key}
             </button>
           ),
         )}
-        <button type="button" disabled={!enabled} aria-label="1 文字消す" data-testid="caller-key-back" onClick={() => write(replace.current ? '' : text.slice(0, -1))}>
+        <button type="button" disabled={!enabled} aria-label="1 文字消す" data-testid="caller-key-back" onClick={() => write(text.slice(0, -1))}>
           ⌫
         </button>
       </div>
@@ -1060,7 +1058,7 @@ function CallerResult({
   readonly onSettings: () => void;
   readonly onRestart: (settings: CallerSettings) => void;
 }) {
-  const { session, records, busy, unsaved } = useSyncExternalStore(controller.subscribe, controller.getState);
+  const { session, records, busy, unsaved } = useSyncExternalStore(controller.subscribe, controller.getView);
   const s = session!;
   const players = s.settings.players;
   const aborted = s.status === 'aborted';

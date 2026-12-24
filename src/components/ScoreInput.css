@@ -76,6 +76,67 @@
   caret-color: var(--accent);
 }
 
+/* 右端の ▲ / ▼。左にも同じ幅を空けて、数字を枠の中央に保つ。 */
+.score-input__field--stepper {
+  --stepper-width: 3rem;
+  min-height: 5.625rem;
+  padding: 0 0 0 var(--stepper-width);
+}
+
+/* 200% 拡大などのごく狭い幅では、中央そろえより 3 桁が欠けないことを優先する。 */
+@media (max-width: 17rem) {
+  .score-input__field--stepper { padding-left: 0; }
+  .score-input__field--stepper .score-input__input { font-size: 2.5rem; }
+}
+
+.score-input__stepper {
+  flex: none;
+  align-self: stretch;
+  display: grid;
+  grid-template-rows: repeat(2, minmax(var(--tap), 1fr));
+  width: var(--stepper-width);
+}
+
+.score-input__stepper button {
+  padding: 0;
+  font-size: var(--text-md);
+  line-height: 1;
+  color: var(--text);
+  background: var(--surface);
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+  border-radius: 0 calc(var(--radius-m) - 1px) 0 0;
+  cursor: pointer;
+  /* 続けて押してもダブルタップ拡大・文字の選択にしない。 */
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.score-input__stepper button + button {
+  border-top: 1px solid var(--border-strong);
+  border-radius: 0 0 calc(var(--radius-m) - 1px) 0;
+}
+
+.score-input__stepper button:disabled {
+  color: var(--text-dim);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.score-input__stepper button:not(:disabled):active {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  box-shadow: var(--inset-well);
+  transition-duration: 0s;
+}
+
+.score-input__stepper button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -3px;
+}
+
 /* 入力例（「例 103」）は数字ほど主張させない。 */
 .score-input__input::placeholder {
   font-size: var(--text-lg);

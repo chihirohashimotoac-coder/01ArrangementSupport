@@ -28,6 +28,10 @@ export interface ScoreInputProps {
   readonly redirect?: (value: number) => ScoreRedirect | null;
   /** 着弾の入力中など、主役ではないときの控えめな見た目。 */
   readonly compact?: boolean;
+  /** 入力済みの残り点を 1 ずつ増減する ▲ / ▼ を右端に出す。 */
+  readonly showStepper?: boolean;
+  /** ▲ / ▼ で動ける範囲（SETUP から 170 以下へ降りたときなど、入力の範囲と違うときだけ渡す）。 */
+  readonly stepRange?: { readonly min: number; readonly max: number };
   /** 「残り点を変える」から入力欄へ移るための参照。 */
   readonly inputRef?: Ref<HTMLInputElement>;
 }
@@ -67,6 +71,8 @@ export function ScoreInput({
   commitOnly = false,
   redirect,
   compact = false,
+  showStepper = false,
+  stepRange = { min, max },
   inputRef,
 }: ScoreInputProps) {
   const inputId = useId();
@@ -149,13 +155,33 @@ export function ScoreInput({
     onCommit?.(parsed);
   };
 
+  const canStep = (delta: 1 | -1) =>
+    value !== null && value + delta >= stepRange.min && value + delta <= stepRange.max;
+
+  /**
+   * ▲ / ▼。入力の完了ではないので `onCommit`（答えへの移動）は呼ばない。
+   * 打ち込んだ直後に押されたときは、キーボードを閉じるだけにする（この blur も完了として扱わない）。
+   */
+  const step = (delta: 1 | -1) => {
+    if (value === null || !canStep(delta)) return;
+    editedRef.current = false;
+    document.getElementById(inputId)?.blur();
+    onChange(value + delta);
+  };
+
   return (
     <div className={`score-input${compact ? ' score-input--compact' : ''}`}>
       <label className="score-input__labels" htmlFor={inputId}>
         <span className="score-input__label">{label}</span>
         {hint && <span className="score-input__hint">{hint}</span>}
       </label>
-      <div className="score-input__field">
+      <div
+        className={`score-input__field${showStepper ? ' score-input__field--stepper' : ''}`}
+        onBlur={(event) => {
+          // Tab で ▲ / ▼ へ移っただけなら、まだ残り点を選んでいる途中。枠の外へ出たら完了とする。
+          if (!event.currentTarget.contains(event.relatedTarget)) commit(draft, false);
+        }}
+      >
         <input
           id={inputId}
           ref={inputRef}
@@ -172,10 +198,7 @@ export function ScoreInput({
           onChange={(event) => handleInput(event.target.value)}
           /* タップしたら現在値を全選択し、次の数字でそのまま置き換えられるようにする。 */
           onFocus={(event) => event.target.select()}
-          onBlur={(event) => {
-            validate(event.target.value);
-            commit(event.target.value, false);
-          }}
+          onBlur={(event) => validate(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
@@ -192,6 +215,29 @@ export function ScoreInput({
           aria-describedby={error || redirectInfo ? errorId : undefined}
           aria-invalid={error !== null || redirectInfo !== null}
         />
+        {showStepper && (
+          // 押下で入力欄の blur（＝入力の完了）を起こさない。フォーカスも移さない。
+          <div className="score-input__stepper" onMouseDown={(event) => event.preventDefault()}>
+            <button
+              type="button"
+              aria-label="1 増やす"
+              data-testid="score-step-up"
+              disabled={!canStep(1)}
+              onClick={() => step(1)}
+            >
+              ▲
+            </button>
+            <button
+              type="button"
+              aria-label="1 減らす"
+              data-testid="score-step-down"
+              disabled={!canStep(-1)}
+              onClick={() => step(-1)}
+            >
+              ▼
+            </button>
+          </div>
+        )}
       </div>
       {error && (
         <p className="score-input__error" id={errorId} role="alert">

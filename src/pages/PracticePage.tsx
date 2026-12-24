@@ -752,6 +752,13 @@ export function PracticePage({
                 : inputCopy.hint
           }
           compact={entering}
+          showStepper={!entering && !restoringUnknownBust}
+          // SETUP で「次の3投へ」を押して 170 以下になっているあいだは、CHECKOUT の範囲で動かす。
+          stepRange={
+            mode === 'setup' && visit !== null && visit.visitStartRemaining <= MAX_CHECKOUT
+              ? { min: COPY.checkout.min, max: COPY.checkout.max }
+              : undefined
+          }
           inputRef={scoreInputRef}
           redirect={restoringUnknownBust ? undefined : redirectOf}
           placeholder={inputCopy.placeholder}
@@ -760,6 +767,8 @@ export function PracticePage({
           commitOnly={restoringUnknownBust}
           value={visit?.status === 'bust' && !visit.visitStartKnown ? null : visit?.visitStartRemaining ?? null}
           onChange={(value) => {
+            // 残り点を変えている最中に、予約済みの「答えへの移動」で画面を動かさない。
+            cancelPendingScroll();
             setSelectedDarts(3);
             setVisibleCount(INITIAL_ROUTE_COUNT);
             setFocusedDartId(null);

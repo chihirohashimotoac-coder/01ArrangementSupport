@@ -249,13 +249,15 @@ const VIEWPORTS = [
 ];
 
 // オーナーの実機確認（2026-12-22）: 盤面と残り点が画面の外、OS のキーボードが覆う、どの投か分からない。
-for (const players of [1, 2] as const) test(`CALLER のスマホ（${players}人）: 残り点・盤面・テンキーが 1 画面に収まり、印は投げた順の番号で、前の投擲は残らない`, async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 664 });
+// 標準幅と狭い端末幅。テンキーは画面の高さに合わせて大きくする（2026-12-24）。
+for (const { width, height, minKey } of [{ width: 390, height: 664, minKey: 52 }, { width: 360, height: 640, minKey: 50 }])
+for (const players of [1, 2] as const) test(`CALLER のスマホ（${width}×${height}・${players}人）: 残り点・盤面・テンキーが 1 画面に収まり、印は投げた順の番号で、前の投擲は残らない`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
   await fixRandom(page);
   await openCaller(page);
   if (players === 2) await page.getByTestId('caller-players-2').click();
   await startElite(page);
-  // テンキーの並びは端末の数字キーボードと同じ（1-2-3 / 4-5-6 / 7-8-9 / 空き-0-⌫）。
+  // テンキーの並びは端末の数字キーボードと同じ（1-2-3 / 4-5-6 / 7-8-9 / C-0-⌫）。
   const key = async (name: string) => (await page.getByTestId(`caller-key-${name}`).boundingBox())!;
   const rows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9']];
   const boxes = await Promise.all(rows.map((row) => Promise.all(row.map(key))));
@@ -267,7 +269,11 @@ for (const players of [1, 2] as const) test(`CALLER のスマホ（${players}人
       if (r > 0) expect(box.y).toBeGreaterThan(boxes[r - 1]![c]!.y);
     }
   }
-  const [zero, back] = [await key('0'), await key('back')];
+  const [clear, zero, back] = [await key('clear'), await key('0'), await key('back')];
+  expect(clear.x).toBeCloseTo(boxes[0]![0]!.x, 0);
+  expect(clear.y).toBeCloseTo(zero.y, 0);
+  expect(back.y).toBeCloseTo(zero.y, 0);
+  for (const box of [...boxes.flat(), clear, zero, back]) expect(box.height).toBeGreaterThanOrEqual(minKey);
   expect(zero.x).toBeCloseTo(boxes[0]![1]!.x, 0);
   expect(back.x).toBeCloseTo(boxes[0]![2]!.x, 0);
   expect(zero.y).toBeGreaterThan(boxes[2]![1]!.y);
@@ -301,7 +307,9 @@ for (const players of [1, 2] as const) test(`CALLER のスマホ（${players}人
     await expect(page.getByTestId('caller-feedback')).toHaveText('不正解、もう一度');
     await expect(page.getByTestId('caller-feedback')).toBeInViewport({ ratio: 1 });
     await expect(page.getByTestId('caller-keypad')).toBeInViewport({ ratio: 1 });
-    // 1 文字消すが効き、テンキーを押した後の Enter でもそのまま確定する（数字が増えない）。
+    // C で全部消し、1 文字消すも効く。テンキーを押した後の Enter でもそのまま確定する（数字が増えない）。
+    await page.getByTestId('caller-key-clear').click();
+    await expect(input(page)).toHaveValue('');
     await page.getByTestId('caller-key-9').click();
     await page.getByTestId('caller-key-back').click();
     for (const ch of String(v.scored)) await page.getByTestId(`caller-key-${ch}`).click();
@@ -312,6 +320,56 @@ for (const players of [1, 2] as const) test(`CALLER のスマホ（${players}人
     expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(before);
     await expect(page.getByTestId('caller-correct')).toBeHidden({ timeout: 5_000 });
   }
+});
+
+// 利用者の声（2026-12-24）: 誤答のあと ⌫ で全部消え、直したつもりの答えがまた誤答になる。
+test('CALLER: 誤答のあとの ⌫ と物理キーボードの Backspace は 1 文字だけ消し、続けて直して確定できる', async ({ page }) => {
+  await fixRandom(page);
+  await openCaller(page);
+  await startElite(page);
+  const v = expectedVisits(presetSettings('elite'))[0]!;
+  expect(v.result).toBe('normal');
+  const answer = String(v.scored);
+  const last = answer.at(-1)!;
+  const slip = last === '4' ? '7' : '4';
+  await expect(input(page)).toBeEnabled({ timeout: 10_000 });
+  for (const ch of answer.slice(0, -1) + slip) await page.getByTestId(`caller-key-${ch}`).click();
+  await page.getByTestId('caller-submit').click();
+  await expect(page.getByTestId('caller-feedback')).toHaveText('不正解、もう一度');
+  await page.getByTestId('caller-key-back').click();
+  await expect(input(page)).toHaveValue(answer.slice(0, -1));
+  // もう一度まちがえ、今度は物理キーボードで直す。
+  await page.keyboard.type(slip);
+  await page.getByTestId('caller-submit').click();
+  await expect(input(page)).toBeFocused();
+  await page.keyboard.press('Backspace');
+  await expect(input(page)).toHaveValue(answer.slice(0, -1));
+  await page.keyboard.type(last);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('caller-correct')).toBeVisible();
+});
+
+test('CALLER: テンキーと右の列のボタンは、押している間の見た目が変わる', async ({ page }) => {
+  await fixRandom(page);
+  await openCaller(page);
+  await startElite(page);
+  await expect(input(page)).toBeEnabled({ timeout: 10_000 });
+  for (const id of ['caller-key-7', 'caller-bust', 'caller-submit']) {
+    const button = page.getByTestId(id);
+    await button.hover();
+    const look = () => button.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).transform]);
+    await page.waitForTimeout(300); // ホバーの色に変わり切ってから、押した色と比べる
+    const before = await look();
+    await page.mouse.down();
+    await expect.poll(async () => (await look())[0]).not.toBe(before[0]); // 背景色は短い transition で変わる
+    const pressed = await look();
+    // 指をずらして離せば、押したことにならない。
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+    expect(pressed[1]).not.toBe(before[1]);
+  }
+  await expect(input(page)).toHaveValue('');
+  await expect(page.getByTestId('caller-feedback')).toHaveText('');
 });
 
 // オーナー指示（2026-12-22）: PC 幅ではテンキーを右下に置く。高さの低い画面でも画面の中に収める。
