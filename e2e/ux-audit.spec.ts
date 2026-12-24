@@ -226,3 +226,43 @@ test('3-8: ホームの入力欄に入れた残り点で、帯に合ったモー
   await expect(page.getByTestId('nav-setup')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('standard-route')).toBeVisible();
 });
+
+for (const width of [320, 390]) {
+  test(`残り点の ▲ / ▼（幅 ${width}px）: 44px 以上で、続けて押しても入力欄へ移らず、画面も動かない`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await page.getByTestId('nav-checkout').click();
+    const input = page.getByTestId('score-input');
+    const [up, down] = [page.getByTestId('score-step-up'), page.getByTestId('score-step-down')];
+    await expect(up).toBeDisabled();
+    await expect(down).toBeDisabled();
+
+    // 打ち込んだ直後（キーボードが開いたまま）に押しても、答えへは移動しない。
+    await input.fill('101');
+    await up.click();
+    // 押す前に Playwright が要素を見える位置へ寄せることがあるので、最初に押した直後の位置を基準にする。
+    const scrollY = await page.evaluate(() => window.scrollY);
+    await expect(input).toHaveValue('102');
+    for (const expected of ['103', '104']) {
+      await up.click();
+      await expect(input).toHaveValue(expected);
+      await expect(input).not.toBeFocused();
+    }
+    await down.click();
+    await expect(input).toHaveValue('103');
+    await expect(page.getByTestId('standard-route').locator('.route-card__dart').first()).toHaveAttribute('data-dart', 'T19');
+    await page.waitForTimeout(600); // 入力の完了なら 250ms 後に動き出す
+    expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+
+    const [upBox, downBox, field, number] = await Promise.all(
+      [up, down, page.locator('.score-input__field'), input].map(async (locator) => (await locator.boundingBox())!),
+    );
+    for (const box of [upBox!, downBox!]) {
+      expect(box.width).toBeGreaterThanOrEqual(48);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+    }
+    expect(upBox!.y + upBox!.height).toBeLessThanOrEqual(downBox!.y + 0.5);
+    // 数字は枠の中央のまま。
+    expect(Math.abs(number!.x + number!.width / 2 - (field!.x + field!.width / 2))).toBeLessThan(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}
