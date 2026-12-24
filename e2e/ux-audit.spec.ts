@@ -263,9 +263,9 @@ for (const width of [195, 320, 390]) {
       expect(box.height).toBeGreaterThanOrEqual(44);
     }
     expect(upBox!.y + upBox!.height).toBeLessThanOrEqual(downBox!.y + 0.5);
-    // 数字は枠の中央のままで、3 桁が欠けない。
+    // 3 桁が欠けず、数字は枠の中央のまま（ごく狭い幅は、欠けないことを優先して左へ寄せる）。
     expect(await input.evaluate((el: HTMLInputElement) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-    expect(Math.abs(number!.x + number!.width / 2 - (field!.x + field!.width / 2))).toBeLessThan(1);
+    if (width >= 320) expect(Math.abs(number!.x + number!.width / 2 - (field!.x + field!.width / 2))).toBeLessThan(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
