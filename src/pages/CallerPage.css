@@ -129,6 +129,8 @@
 .caller--play {
   grid-template-areas: 'score' 'board' 'answer';
   align-items: start;
+  /* テンキーの 1 行の高さ（スマホ幅では画面の高さに連動。盤面の大きさの計算にも使う）。 */
+  --caller-key: 3rem;
   /* ビジットごとに上端へ寄せるとき、ステータスバー・ノッチの下に隠さない。 */
   scroll-margin-top: var(--app-safe-top);
 }
@@ -267,7 +269,7 @@
   gap: var(--space-2);
   align-items: start;
 }
-/* 左: テンキー（1-2-3 / 4-5-6 / 7-8-9 / 0 ⌫）。右: 入力欄・BUST・GAME SHOT・確定。行の高さをそろえる。 */
+/* 左: テンキー（1-2-3 / 4-5-6 / 7-8-9 / C 0 ⌫）。右: 入力欄・BUST・GAME SHOT・確定。行の高さをそろえる。 */
 .caller__keypad {
   grid-column: 1;
   grid-row: 1;
@@ -284,7 +286,6 @@
   gap: var(--space-2);
   min-width: 0;
 }
-.caller__form { --caller-key: 3rem; }
 .caller .caller__side input[type='text'] { height: 100%; padding: 0 var(--space-2); text-align: center; }
 .caller__side input::placeholder { color: var(--text-dim); font-size: var(--text-sm); }
 .caller__special { display: grid; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
@@ -292,9 +293,21 @@
 .caller .caller__keypad button,
 .caller .caller__side button {
   min-width: 0;
-  /* 続けて押してもダブルタップ拡大にしない。 */
+  /* 続けて押してもダブルタップ拡大・文字の選択にしない。 */
   touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
 }
+/* 押している間は、色・枠・軽い沈み込みで押せたことを示す。 */
+.caller .caller__keypad button:not(:disabled):active,
+.caller .caller__side button:not(:disabled):active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: var(--inset-well);
+  transform: translateY(1px);
+}
+.caller .caller__side .caller__primary:not(:disabled):active { background: var(--accent-hover); }
 .caller .caller__keypad button {
   padding: 0;
   font-size: var(--text-lg);
@@ -315,11 +328,12 @@
 /* スマホ: 残り点・盤面・テンキーを 1 画面に収める。 */
 @media (max-width: 63.99rem) {
   /* 「正解」の表示で回答欄が縮んでも、スクロール位置が戻らない高さを保つ。 */
-  .caller--play { gap: var(--space-2); min-height: 100svh; align-content: start; overflow-anchor: none; }
+  .caller--play { --caller-key: clamp(var(--tap), 7.9svh, 3.5rem); gap: var(--space-2); min-height: 100svh; align-content: start; overflow-anchor: none; }
   .caller--play .caller__board { gap: var(--space-1); }
-  .caller--play .caller__board .dartboard__svg { max-width: min(100%, 30rem, max(12.5rem, 100svh - 24rem)); }
+  /* テンキー 4 行ぶんの高さは盤面の側で吸収する。 */
+  .caller--play .caller__board .dartboard__svg { max-width: min(100%, 30rem, max(12.5rem, 100svh - 13rem - 4 * var(--caller-key))); }
   /* 1 人はスコア欄が低いぶん、盤面を大きくする。 */
-  .caller--play[data-count='1'] .caller__board .dartboard__svg { max-width: min(100%, 30rem, max(12.5rem, 100svh - 22.5rem)); }
+  .caller--play[data-count='1'] .caller__board .dartboard__svg { max-width: min(100%, 30rem, max(12.5rem, 100svh - 11.5rem - 4 * var(--caller-key))); }
   .caller--play .caller__slot { min-height: 1.75rem; }
   .caller--play .caller__player { align-items: center; gap: 0 var(--space-2); padding: var(--space-2) var(--space-3); }
   .caller--play [data-count='1'] .caller__player { display: flex; flex-wrap: wrap; justify-content: space-between; }
@@ -334,7 +348,6 @@
   .caller--play .caller__start-left { display: none; }
   .caller--play .caller__answer-head { min-height: 1.6rem; }
   .caller--play .caller__feedback { font-size: var(--text-sm); }
-  .caller__form { --caller-key: var(--tap); }
 }
 .caller__correct {
   margin: 0;

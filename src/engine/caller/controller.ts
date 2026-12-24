@@ -55,7 +55,7 @@ export type CallerInput = { readonly kind: 'text'; readonly text: string } | { r
  */
 export type ResultSaveState = 'none' | 'saving' | 'failed' | 'unsaved' | 'saved';
 
-export function resultSaveState(state: ControllerState): ResultSaveState {
+export function resultSaveState(state: ControllerView): ResultSaveState {
   const status = state.session?.status;
   if (status !== 'complete' && status !== 'aborted') return 'none';
   if (state.failure !== null) return 'failed';
@@ -89,6 +89,9 @@ export interface ControllerState {
   readonly failedDiscard: boolean;
 }
 
+/** 練習の画面が使う状態。書込みの有無（saving）だけの変化では参照が変わらず、描き直さない。 */
+export type ControllerView = Omit<ControllerState, 'saving'>;
+
 const INITIAL: ControllerState = {
   session: null,
   records: [],
@@ -114,6 +117,7 @@ interface Failed {
 
 export class CallerController {
   private state: ControllerState = INITIAL;
+  private view: ControllerView = INITIAL;
   private readonly listeners = new Set<() => void>();
   private savedRevision = -1;
   private chain: Promise<unknown> = Promise.resolve();
@@ -134,6 +138,8 @@ export class CallerController {
   private finishWrite: Promise<boolean> = Promise.resolve(true);
   /** 再試行の通し番号。列の末尾で busy を解くのは、その再試行の番号が今も最新のときだけ。 */
   private retryRound = 0;
+  /** 書き始める前の入力の保存がある世代（その保存は実行時点の最新を書くので、続く打鍵の保存を重ねて積まない）。 */
+  private draftQueued: number | null = null;
   /** 直前に受け付けた回答（visitId・段階・内容）。同じものの連続送信を無視する。 */
   private lastAttempt: string | null = null;
 
@@ -153,9 +159,16 @@ export class CallerController {
 
   getState = (): ControllerState => this.state;
 
+  getView = (): ControllerView => this.view;
+
   private set(patch: Partial<ControllerState>): void {
     // 再試行の列の途中の保存の完了（開始・確定の onOk）では busy を解かない。
     this.state = { ...this.state, ...patch, ...(this.retrying || this.finishing ? { busy: true } : {}) };
+    this.view = this.state;
+    this.notify();
+  }
+
+  private notify(): void {
     for (const listener of this.listeners) listener();
   }
 
@@ -207,7 +220,10 @@ export class CallerController {
 
   private track(delta: number): void {
     this.writes += delta;
-    if ((this.writes > 0) !== this.state.saving) this.set({ saving: this.writes > 0 });
+    if ((this.writes > 0) === this.state.saving) return;
+    // 画面の状態（view）は替えない（1 打鍵・1 チェックポイントごとの余分な描き直しを避ける）
+    this.state = { ...this.state, saving: this.writes > 0 };
+    this.notify();
   }
 
   /** 今の状態を snapshot として保存する（書く内容は実行時点の最新。回答時間のチェックポイントも兼ねる）。 */
@@ -472,7 +488,7 @@ export class CallerController {
     void this.snapshot(() => this.set({ busy: false }));
   }
 
-  /** 回答欄の未送信の入力（今のビジット・段階のときだけ）。その場で保存を積む（書込みが終わるまで saving）。 */
+  /** 回答欄の未送信の入力（今のビジット・段階のときだけ）。その場で保存を積む（書込みが終わるまで saving。書き始める前の入力の保存があれば、それが最新を書く）。 */
   setDraft(visitId: string, stage: 'score', text: string): void {
     const s = this.session;
     const p = s?.pending;
@@ -481,7 +497,12 @@ export class CallerController {
     // 入力を直したら、次の確定は同じ値でも別の試行（多重送信の除外は、編集していない同じ送信だけ）
     this.lastAttempt = null;
     this.set({ session: { ...s, pending: { ...p, draft: { stage, text } } } });
-    void this.snapshot();
+    if (this.draftQueued === this.epoch) return;
+    this.draftQueued = this.epoch;
+    void this.persist((rev) => {
+      this.draftQueued = null;
+      return this.store.saveSnapshot({ ...this.session!, updatedAt: this.now() }, rev);
+    });
   }
 
   /** 中止（GS・完走として数えない）。履歴へ中止として登録する。 */

@@ -303,4 +303,66 @@ describe('CallerPage', () => {
     hidden.mockRestore();
     now.mockRestore();
   });
+
+  /** 最初の「得点が 2 桁以上の普通のビジット」の回答まで進める（それ以外は正しく答えて飛ばす）。 */
+  async function openAnswer(store: MemoryCallerStore) {
+    vi.useFakeTimers();
+    const controller = new CallerController(store);
+    render(<CallerPage controller={controller} />);
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    await act(async () => {
+      for (let guard = 0; guard < 50; guard += 1) {
+        if (controller.getState().session!.pending === null) controller.next();
+        await vi.advanceTimersByTimeAsync(0);
+        const id = controller.getState().session!.pending!.visitId;
+        while (controller.getState().session!.pending!.stage === 'revealing') controller.reveal(id, controller.getState().session!.pending!.revealed);
+        const v = controller.getState().session!.pending!.visit;
+        if (v.result === 'normal' && v.scored >= 10) break;
+        if (v.result === 'normal') controller.submit(id, 'score', { kind: 'text', text: String(v.scored) });
+        else controller.submit(id, 'score', { kind: v.result === 'bust' ? 'bust' : 'game-shot' });
+        await controller.confirm(id);
+        controller.release(id);
+        await vi.advanceTimersByTimeAsync(0);
+      }
+    });
+    return { controller, scored: String(controller.getState().session!.pending!.visit.scored) };
+  }
+  const field = () => screen.getByTestId<HTMLInputElement>('caller-input');
+  const tap = (...keys: string[]) => keys.forEach((key) => fireEvent.click(screen.getByTestId(`caller-key-${key}`)));
+
+  it('誤答のあとの ⌫ は末尾の 1 文字だけを消し、続けて打って確定できる（全消去しない）', async () => {
+    const { controller, scored } = await openAnswer(new MemoryCallerStore());
+    const last = scored.at(-1)!;
+    const slip = last === '4' ? '7' : '4'; // 47 を打ちたいのに 44 になる
+    tap(...scored.slice(0, -1), slip);
+    fireEvent.click(screen.getByTestId('caller-submit'));
+    await settle();
+    expect(screen.getByTestId('caller-feedback')).toHaveTextContent('不正解、もう一度');
+    // 入力欄は全選択せず、カーソルを末尾に置く（物理キーボードの Backspace も 1 文字削除になる）
+    expect(field()).toHaveFocus();
+    expect([field().selectionStart, field().selectionEnd]).toEqual([scored.length, scored.length]);
+    tap('back');
+    expect(field().value).toBe(scored.slice(0, -1));
+    tap(last);
+    expect(field().value).toBe(scored);
+    fireEvent.click(screen.getByTestId('caller-submit'));
+    await settle();
+    expect(screen.getByTestId('caller-correct')).toBeInTheDocument();
+    expect(controller.getState().records.at(-1)!.wrong).toHaveLength(1);
+  });
+
+  it('C は入力欄をすべて消し、回答できない間は押せない', async () => {
+    await openAnswer(new MemoryCallerStore());
+    tap('1', '2', '3');
+    const clear = screen.getByTestId('caller-key-clear');
+    expect(clear).toHaveAccessibleName('すべて消す');
+    expect(clear).toHaveAttribute('type', 'button');
+    fireEvent.click(clear);
+    expect(field().value).toBe('');
+    fireEvent.click(screen.getByTestId('caller-pause'));
+    await settle();
+    expect(clear).toBeDisabled();
+  });
 });
