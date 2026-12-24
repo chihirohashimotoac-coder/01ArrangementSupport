@@ -306,6 +306,8 @@
   background: var(--accent-soft);
   box-shadow: var(--inset-well);
   transform: translateY(1px);
+  /* 素早いタップでも見えるように、押した瞬間に切り替える（離すときだけ滑らかに戻る）。 */
+  transition-duration: 0s;
 }
 .caller .caller__side .caller__primary:not(:disabled):active { background: var(--accent-hover); }
 .caller .caller__keypad button {
@@ -337,11 +339,12 @@
   .caller--play .caller__slot { min-height: 1.75rem; }
   .caller--play .caller__player { align-items: center; gap: 0 var(--space-2); padding: var(--space-2) var(--space-3); }
   .caller--play [data-count='1'] .caller__player { display: flex; flex-wrap: wrap; justify-content: space-between; }
-  .caller--play [data-count='2'] .caller__player { grid-template-columns: auto 1fr; grid-template-areas: 'name name' 'left legs' 'left last'; }
+  .caller--play [data-count='2'] .caller__player { grid-template-columns: auto 1fr; grid-template-areas: 'name name' 'left legs' 'left last'; column-gap: var(--space-1); }
   .caller--play [data-count='2'] .caller__player-name { grid-area: name; }
   .caller--play [data-count='2'] .caller__left { grid-area: left; }
   .caller--play [data-count='2'] .caller__legs { grid-area: legs; justify-self: end; font-size: var(--text-2xs); }
-  .caller--play [data-count='2'] .caller__last { grid-area: last; justify-self: end; font-size: var(--text-2xs); }
+  /* 狭い端末で「直前 140」が折り返してスコア欄が伸び、テンキーが画面の外へ出ないようにする。 */
+  .caller--play [data-count='2'] .caller__last { white-space: nowrap; grid-area: last; justify-self: end; font-size: var(--text-2xs); }
   .caller--play .caller__player[data-current='true'] { padding: calc(var(--space-2) - 1px) calc(var(--space-3) - 1px); }
   .caller--play .caller__answer { gap: var(--space-2); padding: var(--space-2) var(--space-3); }
   /* 開始 LEFT は上のスコア欄と同じ数。見出し行は知らせと時間だけにして、高さを変えない。 */
