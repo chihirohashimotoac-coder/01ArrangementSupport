@@ -200,6 +200,18 @@ describe('Phase 3 監査 1/3', () => {
     await flush();
     expect(store.active!.pending!.elapsedMs).toBe(950);
     expect(c.checkpointDueIn()).toBe(1000);
+
+    // 前の保存が遅くて入力の保存が列で待つ間も、チェックポイントを重ねて積まない
+    const held = holdNextSnapshot(store);
+    c.tick(1000);
+    const before = store.active!.revision;
+    c.tick(950);
+    c.setDraft(id, 'score', '123');
+    c.tick(50);
+    await held.open();
+    await flush();
+    expect(store.active!.pending!.elapsedMs).toBe(2950);
+    expect(store.active!.revision).toBe(before + 2);
   });
 
   it('監査 2/3 Minor 1: 破棄の再試行が成功したら、破棄で無効になった後続の書込みに引きずられず true を返す', async () => {

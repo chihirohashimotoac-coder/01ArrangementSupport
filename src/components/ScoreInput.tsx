@@ -175,7 +175,13 @@ export function ScoreInput({
         <span className="score-input__label">{label}</span>
         {hint && <span className="score-input__hint">{hint}</span>}
       </label>
-      <div className={`score-input__field${showStepper ? ' score-input__field--stepper' : ''}`}>
+      <div
+        className={`score-input__field${showStepper ? ' score-input__field--stepper' : ''}`}
+        onBlur={(event) => {
+          // Tab で ▲ / ▼ へ移っただけなら、まだ残り点を選んでいる途中。枠の外へ出たら完了とする。
+          if (!event.currentTarget.contains(event.relatedTarget)) commit(draft, false);
+        }}
+      >
         <input
           id={inputId}
           ref={inputRef}
@@ -192,12 +198,7 @@ export function ScoreInput({
           onChange={(event) => handleInput(event.target.value)}
           /* タップしたら現在値を全選択し、次の数字でそのまま置き換えられるようにする。 */
           onFocus={(event) => event.target.select()}
-          onBlur={(event) => {
-            validate(event.target.value);
-            // Tab で ▲ / ▼ へ移っただけなら、まだ残り点を選んでいる途中（答えへ移動しない）。
-            if (event.target.parentElement?.contains(event.relatedTarget)) return;
-            commit(event.target.value, false);
-          }}
+          onBlur={(event) => validate(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();

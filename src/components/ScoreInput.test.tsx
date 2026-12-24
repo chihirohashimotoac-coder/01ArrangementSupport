@@ -1,6 +1,6 @@
 /** 残り点の ▲ / ▼（1 刻みの増減）。 */
 import { useState } from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ScoreInput, type ScoreInputProps } from './ScoreInput';
 
@@ -69,10 +69,11 @@ describe('ScoreInput の ▲ / ▼', () => {
     const { onCommit } = setup(null);
     input().focus();
     fireEvent.change(input(), { target: { value: '103' } });
-    fireEvent.blur(input(), { relatedTarget: up() });
+    act(() => up().focus());
+    act(() => down().focus());
     expect(onCommit).not.toHaveBeenCalled();
-    fireEvent.blur(input(), { relatedTarget: document.body });
-    expect(onCommit).toHaveBeenCalledWith(103);
+    act(() => down().blur());
+    expect(onCommit.mock.calls).toEqual([[103]]);
   });
 
   it('未入力・範囲外の入力では両方、範囲の端では外側だけを押せなくする', () => {

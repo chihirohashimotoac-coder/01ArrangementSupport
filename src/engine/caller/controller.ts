@@ -499,6 +499,7 @@ export class CallerController {
     this.set({ session: { ...s, pending: { ...p, draft: { stage, text } } } });
     if (this.draftQueued === this.epoch) return;
     this.draftQueued = this.epoch;
+    this.checkpointAt = p.elapsedMs;
     void this.persist((rev) => {
       this.draftQueued = null;
       const s = this.session!;

@@ -227,7 +227,7 @@ test('3-8: ホームの入力欄に入れた残り点で、帯に合ったモー
   await expect(page.getByTestId('standard-route')).toBeVisible();
 });
 
-for (const width of [320, 390]) {
+for (const width of [195, 320, 390]) {
   test(`残り点の ▲ / ▼（幅 ${width}px）: 44px 以上で、続けて押しても入力欄へ移らず、画面も動かない`, async ({ page }) => {
     await page.setViewportSize({ width, height: 740 });
     await page.getByTestId('nav-checkout').click();
@@ -263,7 +263,8 @@ for (const width of [320, 390]) {
       expect(box.height).toBeGreaterThanOrEqual(44);
     }
     expect(upBox!.y + upBox!.height).toBeLessThanOrEqual(downBox!.y + 0.5);
-    // 数字は枠の中央のまま。
+    // 数字は枠の中央のままで、3 桁が欠けない。
+    expect(await input.evaluate((el: HTMLInputElement) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
     expect(Math.abs(number!.x + number!.width / 2 - (field!.x + field!.width / 2))).toBeLessThan(1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });

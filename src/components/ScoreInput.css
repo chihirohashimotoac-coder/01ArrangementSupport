@@ -83,6 +83,11 @@
   padding: 0 0 0 var(--stepper-width);
 }
 
+/* 200% 拡大などのごく狭い幅でも、3 桁が欠けないようにする。 */
+@media (max-width: 17rem) {
+  .score-input__field--stepper .score-input__input { font-size: 2.5rem; }
+}
+
 .score-input__stepper {
   flex: none;
   align-self: stretch;
