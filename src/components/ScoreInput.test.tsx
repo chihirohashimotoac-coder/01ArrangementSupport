@@ -65,6 +65,16 @@ describe('ScoreInput の ▲ / ▼', () => {
     expect(onCommit).not.toHaveBeenCalled();
   });
 
+  it('打ち込んでから Tab で ▲ / ▼ へ移るだけでは完了とせず、ほかへ移ったら完了とする', () => {
+    const { onCommit } = setup(null);
+    input().focus();
+    fireEvent.change(input(), { target: { value: '103' } });
+    fireEvent.blur(input(), { relatedTarget: up() });
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.blur(input(), { relatedTarget: document.body });
+    expect(onCommit).toHaveBeenCalledWith(103);
+  });
+
   it('未入力・範囲外の入力では両方、範囲の端では外側だけを押せなくする', () => {
     setup(null);
     expect(up()).toBeDisabled();

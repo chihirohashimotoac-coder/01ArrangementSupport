@@ -358,6 +358,7 @@ test('CALLER: テンキーと右の列のボタンは、押している間の見
     const button = page.getByTestId(id);
     await button.hover();
     const look = () => button.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).transform]);
+    await page.waitForTimeout(300); // ホバーの色に変わり切ってから、押した色と比べる
     const before = await look();
     await page.mouse.down();
     await expect.poll(async () => (await look())[0]).not.toBe(before[0]); // 背景色は短い transition で変わる

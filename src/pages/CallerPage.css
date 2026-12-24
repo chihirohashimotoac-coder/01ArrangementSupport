@@ -309,7 +309,7 @@
   /* 素早いタップでも見えるように、押した瞬間に切り替える（離すときだけ滑らかに戻る）。 */
   transition-duration: 0s;
 }
-.caller .caller__side .caller__primary:not(:disabled):active { background: var(--accent-hover); }
+.caller .caller__side .caller__primary:not(:disabled):active { color: var(--accent-text); }
 .caller .caller__keypad button {
   padding: 0;
   font-size: var(--text-lg);

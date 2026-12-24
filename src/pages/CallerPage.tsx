@@ -6,7 +6,7 @@
  * - 投擲間隔・確定表示・回答時間のタイマーを動かす（中断中・非表示中は止める）
  * だけを担う。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { Dartboard, type BoardMarker } from '../components/Dartboard';
 import { RadioGroup } from '../components/ui/RadioGroup';
 import { Select } from '../components/ui/Select';
@@ -64,7 +64,8 @@ export interface CallerPageProps {
   readonly controller?: CallerController;
 }
 
-export function CallerPage({ onContextChange, controller = callerController }: CallerPageProps) {
+/** memo: 親（App）は書込みの有無（saving）でも描き直すので、この画面まで巻き込まない。 */
+export const CallerPage = memo(function CallerPage({ onContextChange, controller = callerController }: CallerPageProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getView);
   const session = state.session;
   const over = session !== null && (session.status === 'complete' || session.status === 'aborted');
@@ -221,7 +222,7 @@ export function CallerPage({ onContextChange, controller = callerController }: C
       }}
     />
   );
-}
+});
 
 // --- 設定 ------------------------------------------------------------------
 

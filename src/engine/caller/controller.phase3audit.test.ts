@@ -186,6 +186,22 @@ describe('Phase 3 監査 1/3', () => {
     expect(store.active!.pending!.draft!.text).toBe('123');
   });
 
+  it('入力の保存は回答時間のチェックポイントを兼ね、次の期限をそこから数え直す', async () => {
+    const store = new MemoryCallerStore();
+    const c = new CallerController(store, () => 0);
+    await c.start(SETTINGS, 7, 's1');
+    c.next();
+    await flush();
+    const id = c.getState().session!.pending!.visitId;
+    while (c.getState().session!.pending!.stage === 'revealing') c.reveal(id, c.getState().session!.pending!.revealed);
+    await flush();
+    c.tick(950);
+    c.setDraft(id, 'score', '12');
+    await flush();
+    expect(store.active!.pending!.elapsedMs).toBe(950);
+    expect(c.checkpointDueIn()).toBe(1000);
+  });
+
   it('監査 2/3 Minor 1: 破棄の再試行が成功したら、破棄で無効になった後続の書込みに引きずられず true を返す', async () => {
     const store = new MemoryCallerStore();
     const c = new CallerController(store, () => 0);

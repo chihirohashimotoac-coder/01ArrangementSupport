@@ -194,6 +194,8 @@ export function ScoreInput({
           onFocus={(event) => event.target.select()}
           onBlur={(event) => {
             validate(event.target.value);
+            // Tab で ▲ / ▼ へ移っただけなら、まだ残り点を選んでいる途中（答えへ移動しない）。
+            if (event.target.parentElement?.contains(event.relatedTarget)) return;
             commit(event.target.value, false);
           }}
           onKeyDown={(event) => {

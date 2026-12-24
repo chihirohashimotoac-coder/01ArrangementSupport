@@ -501,7 +501,9 @@ export class CallerController {
     this.draftQueued = this.epoch;
     void this.persist((rev) => {
       this.draftQueued = null;
-      return this.store.saveSnapshot({ ...this.session!, updatedAt: this.now() }, rev);
+      const s = this.session!;
+      this.checkpointAt = s.pending?.elapsedMs ?? 0; // 書く時点の回答時間まで保存される
+      return this.store.saveSnapshot({ ...s, updatedAt: this.now() }, rev);
     });
   }
 

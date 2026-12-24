@@ -237,17 +237,19 @@ for (const width of [320, 390]) {
     await expect(down).toBeDisabled();
 
     // 打ち込んだ直後（キーボードが開いたまま）に押しても、答えへは移動しない。
+    // locator.click() は、押下の縮みから戻る途中のボタンを再試行するときに自分で画面を動かすので、座標で押す。
     await input.fill('101');
-    await up.click();
-    // 押す前に Playwright が要素を見える位置へ寄せることがあるので、最初に押した直後の位置を基準にする。
+    const press = async (locator: typeof up) => {
+      const box = (await locator.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    };
     const scrollY = await page.evaluate(() => window.scrollY);
-    await expect(input).toHaveValue('102');
-    for (const expected of ['103', '104']) {
-      await up.click();
+    for (const expected of ['102', '103', '104']) {
+      await press(up);
       await expect(input).toHaveValue(expected);
       await expect(input).not.toBeFocused();
     }
-    await down.click();
+    await press(down);
     await expect(input).toHaveValue('103');
     await expect(page.getByTestId('standard-route').locator('.route-card__dart').first()).toHaveAttribute('data-dart', 'T19');
     await page.waitForTimeout(600); // 入力の完了なら 250ms 後に動き出す
@@ -266,3 +268,19 @@ for (const width of [320, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }
+
+test('残り点の ▲ / ▼: キーボードだけでも、答えへ飛ばされずに続けて動かせる', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.getByTestId('nav-checkout').click();
+  const input = page.getByTestId('score-input');
+  await input.click();
+  await page.keyboard.type('103');
+  await page.keyboard.press('Tab');
+  await expect(page.getByTestId('score-step-up')).toBeFocused();
+  const scrollY = await page.evaluate(() => window.scrollY);
+  await page.waitForTimeout(600); // 入力の完了なら 250ms 後に動き出す
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Space');
+  await expect(input).toHaveValue('105');
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
+});
