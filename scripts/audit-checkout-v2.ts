@@ -100,10 +100,10 @@ function verifyReproduction(): void {
     for (let d = 1; d <= 3; d += 1) {
       const engine = rankSetupRoutes(r, d).slice(0, 5);
       const trial = setupState(r, d, SETUP_ENGINE).leaders;
-      const n = Math.min(engine.length, trial.length);
       const same =
-        n > 0 &&
-        engine.slice(0, n).every(
+        engine.length > 0 &&
+        engine.length === trial.length &&
+        engine.every(
           (route, i) => route.key === trial[i].key && Math.abs(route.score - trial[i].score) <= 1e-9,
         );
       if (!same) setupMismatch += 1;

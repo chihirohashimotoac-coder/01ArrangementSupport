@@ -388,7 +388,7 @@ TRAINING の SETUP / FIRST DART が教える推奨（安全な的のうち取得
 
 1 投目が狙いどおりに入ったあとの 2 投目でも、シングルへ落ちるとテンパイを作れなくなることがあります。
 3 本持ちの第 1 候補の 2 投目がこれに当たるときだけ、1 投目を変えずに、シングルへ落ちても続けられるルートへ絞ります。
-条件は `docs/APPROVALS.md` A-38、実装は `src/engine/setup/enumerate.ts` の `keepsTenpaiThroughSecondDart()` です。
+条件は `docs/APPROVALS.md` A-38、実装は `src/engine/setup/enumerate.ts` の `secondDartRecoveryRoutes()` です。
 
 | LEFT | 変更前 | 2 投目が落ちると | 現在 | 2 投目が落ちても |
 | ---: | --- | --- | --- | --- |

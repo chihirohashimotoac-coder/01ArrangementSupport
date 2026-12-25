@@ -152,6 +152,14 @@ export interface MainTargetComparison {
   /** 主目標から始めたときの最良ルートの表記と残し（候補に無ければ null）。 */
   readonly mainBestRouteText: string | null;
   readonly mainBestLeave: number | null;
+  /** 2 投目のシングル落ちに備えて、1 投目を決めたルートから 2 投目以降を変えたとき（A-38）。 */
+  readonly revised: {
+    readonly fromRouteText: string;
+    readonly secondMissText: string;
+    readonly secondMissLeave: number;
+    readonly toRouteText: string;
+    readonly toLeave: number;
+  } | null;
 }
 
 function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail: string } {
@@ -171,15 +179,20 @@ function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail:
       ? `${c.mainText} から入る最良の組み立て（${c.mainBestRouteText}）は ${c.mainBestLeave} 残しで、` +
         `${c.bestText} から入ると ${c.bestLeave} 残しになります。`
       : `${c.bestText} から入ると ${c.bestLeave} 残しになります。`;
+  const revised =
+    c.revised === null
+      ? ''
+      : `ただし ${c.revised.fromRouteText} は、2 投目が ${c.revised.secondMissText} に落ちると残り ${c.revised.secondMissLeave}・あと ${c.dartsAfterMiss - 1} 本でテンパイを作れません。` +
+        `そこで 2 投目以降を変えて、${c.revised.toRouteText}（${c.revised.toLeave} 残し）にしています。`;
   if (c.mainMissTenpai && c.bestMissTenpai) {
     return {
       summary: `${c.mainText} も ${c.bestText} も、シングルに入ってもテンパイを作れます。違いは狙いどおり入ったときの残しです。`,
-      detail: `${comparison}次のラウンドで上がりやすい残しを優先して、${c.bestText} から狙います。`,
+      detail: `${comparison}次のラウンドで上がりやすい残しを優先して、${c.bestText} から狙います。${revised}`,
     };
   }
   return {
     summary: `${c.mainText} も ${c.bestText} も、シングルに入るとこのラウンドではテンパイを作れません。違いは狙いどおり入ったときの残しです。`,
-    detail: `${comparison}次のラウンドで上がりやすい残しを優先して、${c.bestText} から狙います。`,
+    detail: `${comparison}次のラウンドで上がりやすい残しを優先して、${c.bestText} から狙います。${revised}`,
   };
 }
 

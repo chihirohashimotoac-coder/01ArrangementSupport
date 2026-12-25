@@ -709,7 +709,7 @@ export function rankSetupTrial(
   // 上位 5 件だけを並べる（スコアの閾値で絞ってから並べ替える）。
   const candidates: { n: number; key: string }[] = [];
   let threshold = best;
-  for (const margin of [0, 5, 15, 30]) {
+  for (const margin of [0, 5, 15, 30, 60, 120, Infinity]) {
     candidates.length = 0;
     threshold = best - margin;
     for (let n = 0; n < set.count; n += 1) {

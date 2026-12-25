@@ -449,6 +449,7 @@ export function rankSetupRoutes(
     (a, b) => b.score - a.score || b.mainPrefix - a.mainPrefix || a.key.localeCompare(b.key),
   );
 
+  const planned = slots;
   const recovering =
     allowUnsafe || darts !== DARTS_PER_VISIT
       ? []
@@ -486,11 +487,15 @@ export function rankSetupRoutes(
    * エンジンの計算（isSingleMissTenpaiSafe）で比べ、文章は data/explanations.ts で組み立てる。表示のみで順位は変えない。
    */
   if (detailed.length > 0 && darts >= 2) {
-    const comparison = mainTargetComparisonOf(remaining, darts, mainTarget, detailed);
-    // A-38 で 2 投目以降を変えたときは、残しの比較では 1 投目の理由にならない（シングル落ちの比較だけが当てはまる）。
-    const explainsFirstDart =
-      recovering.length === 0 || (comparison?.bestMissTenpai === true && !comparison.mainMissTenpai);
-    if (comparison !== null && explainsFirstDart) {
+    // 1 投目は A-38 で絞る前の候補で決まるので、理由もその候補で比べる。
+    const comparison = mainTargetComparisonOf(
+      remaining,
+      darts,
+      mainTarget,
+      recovering.length > 0 ? planned : detailed,
+      detailed[0],
+    );
+    if (comparison !== null) {
       const rendered = renderSetupReason('SETUP_WHY_NOT_MAIN_TARGET', {
         ...WHY_NOT_MAIN_CONTEXT,
         remaining: detailed[0].leave,
@@ -566,7 +571,8 @@ function mainTargetComparisonOf(
   remaining: number,
   darts: number,
   mainTarget: string,
-  ranked: readonly RankedSetupRoute[],
+  ranked: readonly Pick<RankedSetupRoute, 'key' | 'darts' | 'leave'>[],
+  shown: RankedSetupRoute,
 ): MainTargetComparison | null {
   const best = ranked[0];
   const bestFirst = best.darts[0];
@@ -581,6 +587,8 @@ function mainTargetComparisonOf(
   const bestMissLeave = remaining - bestMiss.score;
   if (mainMissLeave < MIN_CHECKOUT || bestMissLeave < MIN_CHECKOUT) return null;
   const mainBest = ranked.find((route) => route.darts[0].id === main.id) ?? null;
+  const secondLeave = remaining - bestFirst.score;
+  const secondMiss = best.key === shown.key ? null : missOf(best.darts[1]);
   return {
     mainText: formatRoute([main]),
     mainMissText: formatRoute([mainMiss]),
@@ -592,8 +600,18 @@ function mainTargetComparisonOf(
     bestMissTenpai: canReachTenpai(bestMissLeave, darts - 1),
     dartsAfterMiss: darts - 1,
     bestLeave: best.leave,
-    mainBestRouteText: mainBest?.routeText ?? null,
+    mainBestRouteText: mainBest === null ? null : formatRoute(mainBest.darts),
     mainBestLeave: mainBest?.leave ?? null,
+    revised:
+      secondMiss === null
+        ? null
+        : {
+            fromRouteText: formatRoute(best.darts),
+            secondMissText: formatRoute([secondMiss]),
+            secondMissLeave: secondLeave - secondMiss.score,
+            toRouteText: shown.routeText,
+            toLeave: shown.leave,
+          },
   };
 }
 
