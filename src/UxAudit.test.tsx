@@ -7,7 +7,7 @@
  *        SIMULATION の計算ミスが続いたら答えを見られる
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import { tabFromHash } from './navigation';
@@ -212,6 +212,24 @@ describe('U-H3 進行中の TRAINING を一時保存して再開する', () => {
     const note = screen.getByTestId('training-regraded');
     expect(note).toHaveTextContent('特定できない');
     expect(note).toHaveTextContent('参考表示');
+  });
+
+  it.each([
+    ['当時の記録が残っている', true, '回答したときの採点は「不正解（推奨度 C）」'],
+    ['当時の記録が消えている', false, '特定できない'],
+  ])('再開を 2 回続けても、間に入った別の受験の記録を混ぜない（%s）', async (_, kept, expected) => {
+    if (kept) appendRecord(recordBeforeUpdate);
+    // 途中経過の保存（savedAt = 1）より後に、別のタブで同じ問題へ同じ回答をした。
+    appendRecord({ ...recordBeforeUpdate, id: 'q-5-2', at: 2, learningCorrect: true, grade: 'A' });
+    const user = await resume(true);
+    expect(screen.getByTestId('training-regraded')).toHaveTextContent(expected);
+
+    // 次の問題へ進まずに開き直し、もう一度再開する。
+    cleanup();
+    render(<App />);
+    await user.click(screen.getByTestId('training-resume-apply'));
+    expect(screen.getByTestId('training-regraded')).toHaveTextContent(expected);
+    expect(loadHistory().records).toHaveLength(kept ? 2 : 1);
   });
 
   it('採点済みの途中経過で、当時の記録が残っていなければ、いまの基準での参考表示だと示す', async () => {

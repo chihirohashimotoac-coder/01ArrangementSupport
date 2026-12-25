@@ -120,6 +120,11 @@ interface SessionState {
   readonly settings: TrainingSettings;
   /** 出題を作り直すための生成条件（一時保存・再開に使う）。 */
   readonly chunks: readonly TrainingChunk[];
+  /**
+   * 採点済みで再開した問題と、その途中経過の元の保存時刻。
+   * 当時の採点の記録を探す基準なので、同じ問題のあいだは保存し直しても進めない。
+   */
+  readonly resumedAnswer?: { readonly index: number; readonly savedAt: number };
 }
 
 export interface TrainingPageProps {
@@ -168,8 +173,8 @@ const scrollBehavior = (): ScrollBehavior =>
  * 採点済みの問題を再開したとき、回答したときの採点（学習履歴）と、いまの基準の採点が違うなら知らせる。
  * 途中経過には採点結果を保存していないので、更新で基準が変わると画面と履歴が食い違うため。
  *
- * 途中経過の保存（savedAt）より後の記録は、別の受験なので使わない。savedAt は再開のたびに進むので、
- * 残った記録の採点が 1 通りに決まらないときも、当時の採点を推測せず参考表示とだけ伝える。
+ * 途中経過の保存（savedAt）より後の記録は、別の受験なので使わない。それより前にも同じ問題・同じ回答の
+ * 記録があり、採点が 1 通りに決まらないときは、当時の採点を推測せず参考表示とだけ伝える。
  */
 function regradedNoteOf(
   question: TrainingQuestion,
@@ -365,7 +370,13 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
       }
       const answerDarts = darts as Dart[];
       setSettings(saved.settings);
-      setSession({ questions, index: saved.index, settings: saved.settings, chunks: saved.chunks });
+      setSession({
+        questions,
+        index: saved.index,
+        settings: saved.settings,
+        chunks: saved.chunks,
+        resumedAnswer: saved.answered ? { index: saved.index, savedAt: saved.savedAt } : undefined,
+      });
       setAnswer(answerDarts);
       if (saved.answered) {
         const graded = gradeAnswer(current, answerDarts);
@@ -401,14 +412,17 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
       clearTrainingSession();
       return;
     }
-    saveTrainingSession({
-      settings: session.settings,
-      chunks: session.chunks,
-      index: session.index,
-      answer: answer.map((dart) => dart.id),
-      answered: result !== null,
-      remainingSeconds,
-    });
+    saveTrainingSession(
+      {
+        settings: session.settings,
+        chunks: session.chunks,
+        index: session.index,
+        answer: answer.map((dart) => dart.id),
+        answered: result !== null,
+        remainingSeconds,
+      },
+      session.resumedAnswer?.index === session.index ? session.resumedAnswer.savedAt : undefined,
+    );
   }, [session, question, answer, result, remainingSeconds]);
 
   const active = question !== null;

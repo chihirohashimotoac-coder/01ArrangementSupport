@@ -947,6 +947,8 @@ function main(): void {
   console.log(
     `画面の番号入力での解答可能性: ${screen.questions} 問 / 正解なし ${screen.unanswerable} / 模範解答が不正解 ${screen.modelAnswer}`,
   );
+  // 出題プールから問題が落ちても気づけるよう、総数も確かめる。
+  if (screen.questions !== 985) failures.push(`1 投調整: 検査した問題数が 985 ではない = ${screen.questions}`);
   if (screen.unanswerable !== 0) failures.push(`1 投調整: 番号入力で正解できない = ${screen.unanswerable}`);
   if (screen.modelAnswer !== 0) failures.push(`1 投調整: 模範解答が番号入力で不正解 = ${screen.modelAnswer}`);
 
