@@ -23,7 +23,7 @@ import {
   type SetupAdjustmentCandidate,
 } from './setupQuestions';
 import { gradeAnswer } from './grade';
-import { buildFeedback } from './feedback';
+import { buildFeedback, recommendedAnswerOf } from './feedback';
 import type { TrainingQuestion } from './model';
 
 const FULL_RANGE = { min: 171, max: 350 };
@@ -167,7 +167,8 @@ describe('SETUP 1 投調整の候補 invariant', () => {
         violations.push(`${label}: arithmetic`);
       }
       const question = buildSetupAdjustmentQuestion(candidate, 0);
-      const graded = gradeAnswer(question, [candidate.recommended]);
+      // candidate.recommended は出題の分類用。採点は、画面に出す模範解答で確かめる。
+      const graded = gradeAnswer(question, recommendedAnswerOf(question));
       if (!graded.ruleValid || !graded.learningCorrect) violations.push(`${label}: grader`);
     }
     expect(candidates.length).toBeGreaterThan(0);
@@ -739,8 +740,8 @@ describe('v1.3.5 ナンバーで答える 1 投調整', () => {
     expect(wrong.setupEvaluation?.grade).toBeDefined();
   });
 
-  it('安全なナンバーが存在しない残りでは、従来どおり「作った残り」で採点する', () => {
-    // 190 以上は、どのシングル面でも 170 を超える。存在しない安全さは要求しない。
+  it('安全なナンバーが存在しない残りでは、トリプルに入った場合で採点する（2026-12-25 承認 A-37）', () => {
+    // 191 以上は、どのシングル面でも 170 を超える。存在しない安全さは要求しない。
     const question = {
       ...adjustmentQuestion(302, ['T20', 'T20']),
       currentRemaining: 192,
@@ -751,10 +752,15 @@ describe('v1.3.5 ナンバーで答える 1 投調整', () => {
     expect(triple.leave).toBe(132);
     expect(triple.learningCorrect).toBe(true);
 
+    // 画面は番号 20 を S20 として渡す。答えは「ナンバー」なので、T20 と同じ判定になる。
     const single = gradeAnswer(question, [requireDart('S20')]);
-    expect(single.leave).toBe(172);
-    expect(single.learningCorrect).toBe(false);
-    expect(single.failureCode).toBe('LEAVE_ABOVE_CHECKOUT_RANGE');
+    expect(single.leave).toBe(132);
+    expect(single.learningCorrect).toBe(true);
+
+    // S1 → 191 / T1 → 189。どちらに入っても 170 を超える。
+    const dead = gradeAnswer(question, [requireDart('S1')]);
+    expect(dead.learningCorrect).toBe(false);
+    expect(dead.failureCode).toBe('ADJUST_WEDGE_DEAD');
   });
 });
 

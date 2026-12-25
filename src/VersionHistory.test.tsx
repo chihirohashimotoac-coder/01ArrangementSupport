@@ -51,14 +51,25 @@ describe('バージョン履歴', () => {
     expect(items.length).toBeGreaterThan(1);
   });
 
-  it('最新の履歴は v1.10.0（CALLER モードの追加）', async () => {
+  it('最新の履歴は v1.10.1（TRAINING の出題と採点の修正）', async () => {
     const user = userEvent.setup();
     render(<App />);
     await openVersionHistory(user);
 
     const latest = screen.getAllByTestId('version-history-item')[0];
-    expect(latest).toHaveTextContent('v1.10.0');
+    expect(latest).toHaveTextContent('v1.10.1');
     expect(latest).toHaveTextContent('現在');
+    expect(latest.textContent ?? '').toMatch(/学習履歴は変更していません/);
+  });
+
+  it('v1.10.0（CALLER モードの追加）の履歴は残り、現在版ではなくなっている', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openVersionHistory(user);
+
+    const latest = screen.getAllByTestId('version-history-item')[1];
+    expect(latest).toHaveTextContent('v1.10.0');
+    expect(latest).not.toHaveTextContent('現在');
     expect(latest.textContent ?? '').toMatch(/CALLER/);
     // 推定モデルであることと、保存できた地点からの再開を、言い切りすぎずに伝える。
     expect(latest.textContent ?? '').toMatch(/推定モデル/);

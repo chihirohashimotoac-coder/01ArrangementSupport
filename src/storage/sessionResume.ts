@@ -172,10 +172,12 @@ export function loadTrainingSession(): SavedTrainingSession | null {
   return parsed;
 }
 
+/** `savedAt` は、再開した採点済みの問題を保存し直すときだけ渡す（元の時刻を引き継ぐ）。 */
 export function saveTrainingSession(
   session: Omit<SavedTrainingSession, 'version' | 'savedAt'>,
+  savedAt: number = Date.now(),
 ): void {
-  writeJson(TRAINING_SESSION_KEY, { ...session, version: VERSION, savedAt: Date.now() });
+  writeJson(TRAINING_SESSION_KEY, { ...session, version: VERSION, savedAt });
 }
 
 export function clearTrainingSession(): void {

@@ -22,13 +22,13 @@ describe('SETUP の比較説明', () => {
         { dartId: 'S19', leave: 164, verdict: 'checkoutable' },
         { dartId: 'T19', leave: 126, verdict: 'checkoutable' },
       ],
-      answerSafe: true,
+      answerAcceptance: 'both',
       recommendedDartId: 'S19',
       recommendedLandings: [
         { dartId: 'S19', leave: 164, verdict: 'checkoutable' },
         { dartId: 'T19', leave: 126, verdict: 'checkoutable' },
       ],
-      recommendedLeave: 164,
+      recommendedAcceptance: 'both',
     });
     expect(text.match(/S19 なら 164/g)).toHaveLength(1);
     expect(text.match(/T19 なら 126/g)).toHaveLength(1);
