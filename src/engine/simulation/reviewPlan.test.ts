@@ -4,6 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { applyDart } from '../../domain/checkoutRules';
 import { displayDartId, requireDart } from '../../domain/dart';
 import { suggestFor } from '../recovery/suggest';
 import { recommendedDartIdsOf } from '../recovery/visitPlan';
@@ -25,9 +26,10 @@ function reviewVisit(
 ): readonly ThrowReview[] {
   let left = start;
   const throws = aims.map((intendedDartId, index): ThrowRecord => {
-    const score = requireDart(hits[index]).score;
+    const dart = requireDart(hits[index]);
     const leftBefore = left;
-    left -= score;
+    const result = applyDart(leftBefore, dart);
+    left = result.remainingAfter;
     return {
       round: 1,
       dartNumber: 3 - darts + index + 1,
@@ -38,22 +40,25 @@ function reviewVisit(
       intendedPoint: { x: 0, y: 0 },
       actualPoint: { x: 0, y: 0 },
       actualDartId: hits[index],
-      score,
+      score: dart.score,
       leftAfter: left,
-      bust: false,
-      bustReason: null,
+      bust: result.outcome === 'bust',
+      bustReason: result.bustReason,
       checkout: left === 0,
       drawsBefore: 0,
     };
   });
+  const { bust, bustReason } = throws[throws.length - 1];
+  // BUST したビジットの得点は 0。残りはビジット開始時へ戻る。
+  if (bust) left = start;
   const round: RoundRecord = {
     round: 1,
     leftBefore: start,
     throws,
     scored: start - left,
     leftAfter: left,
-    bust: false,
-    bustReason: null,
+    bust,
+    bustReason,
     checkout: left === 0,
     entry: null,
   };
@@ -86,7 +91,9 @@ describe('計画どおりの投に添える説明', () => {
   it('その投の着弾が外れても、狙いが計画どおりなら添える（評価するのは狙いだけ）', () => {
     expect(reviewVisit(302, ['T18', 'T20'], ['T18', 'S20'])[1].planNoteJa).toBeDefined();
     // 112 の計画 T20 → S20 → D16 で、S20 を狙った投が T20 に入って BUST した。
-    expect(reviewVisit(112, ['T20', 'S20'], ['T20', 'T20'])[1].planNoteJa).toBeDefined();
+    const busted = reviewVisit(112, ['T20', 'S20'], ['T20', 'T20'])[1];
+    expect(busted.record.bust).toBe(true);
+    expect(busted.planNoteJa).toBeDefined();
   });
 
   it('計画の無い残り 351 以上から始めたビジットには添えない', () => {

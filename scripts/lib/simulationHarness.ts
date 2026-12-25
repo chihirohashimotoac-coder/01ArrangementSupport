@@ -190,8 +190,8 @@ export function measure(options: GameOptions, games: number, seed = 1): Measurem
  * σ が大きいほど PPR は単調に下がるので、二分探索が使える。
  *
  * @param scope 'game' はゲーム全体の PPR、'first9' は最初の 9 投の PPR を目標にする。
- *   同じ σ でも両者は一致しない（最初の 9 投にはフィニッシュ狙いも BUST も
- *   入らないぶん高く出る）ため、アンカー表も分けている。
+ *   同じ σ でも両者は一致しない（序盤と全体では、上がり狙いや BUST の頻度が違う）ため、
+ *   アンカー表も分けている。
  */
 export function solveSigmaForPpr(
   targetPpr: number,
