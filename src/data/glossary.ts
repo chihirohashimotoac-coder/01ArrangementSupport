@@ -71,14 +71,16 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
   {
     id: 'ppr',
-    term: 'PPR（3 投平均）',
-    meaning: '3 投あたりの平均得点。BUST したビジットの得点は 0 として数える。',
+    term: 'PPR（実投数ベース・3 投換算）',
+    meaning:
+      '3 投あたりの平均得点（得点の合計 ÷ 実際に投げた本数 × 3）。BUST したビジットは得点を 0 とし、投げた本数だけを数える。' +
+      'CALLER の 3DA は、上がったビジット以外を必ず 3 投として数えるため、3 投より前に BUST したビジットがあると値が違う。',
     aliases: ['PPR'],
   },
   {
     id: 'first9-ppr',
     term: '最初の 9 投の PPR（FIRST 9）',
-    meaning: 'ゲーム開始から 9 投までの PPR。9 投より前に上がったときは、投げた本数で平均する。',
+    meaning: 'ゲーム開始から、実際に投げた 9 投までの PPR（数え方は PPR と同じ）。9 投より前に上がったときは、投げた本数で平均する。',
     aliases: ['FIRST 9'],
   },
   {

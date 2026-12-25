@@ -25,6 +25,18 @@ export interface VersionHistoryEntry {
 /** 新しい順。先頭が現在の版。 */
 export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
   {
+    label: 'v1.10.2 計画と振り返りの基準の違い・PPR の数え方の説明',
+    date: '2026-12-25',
+    summary:
+      '計画の続きと別例が違う理由、SIMULATION の振り返りと計画の基準の違い、PPR の数え方の説明を追加しました。推奨ルート・順位・振り返りの判定・PPR の計算・保存済みのデータは変えていません。',
+    changes: [
+      '実戦入力で計画の続きと別例が違い、シングルに落ちたときにテンパイを作れるかどうかに差があるときは、その理由を表示します（例: 302 で T18 に入ったあと）。',
+      'SIMULATION の振り返りで、計画どおりに投げた狙いが「もっと良い狙いあり」などになったときは、計画の続きであることと、判断の基準が違うことを添えます。',
+      'SIMULATION の PPR と最初の 9 投の PPR は、実際に投げた本数で割る「実投数ベース・3投換算」であることを、設定・結果・用語の説明に明記しました。CALLER の 3DA との数え方の違いも載せています。',
+    ],
+    current: true,
+  },
+  {
     label: 'v1.10.0 CALLER モードの追加（コーラー練習）',
     date: '2026-12-22',
     summary:
@@ -40,7 +52,6 @@ export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
       'CALLER の投擲は、公表されている資料と設計上の仮定をもとにした推定モデルです。実在の選手の投げ方を再現するものではありません。',
       '更新のお知らせから更新するとき、保存できていない CALLER の練習があれば先に警告します。次の版からは、初めて訪れてから開いたままの画面でも、お知らせから更新できます（今回の更新でお知らせが消えないときは、アプリを開き直してください）。',
     ],
-    current: true,
   },
   {
     label: 'v1.9.0 UI/UX 全面刷新（Oche Brass & Championship Slate）',

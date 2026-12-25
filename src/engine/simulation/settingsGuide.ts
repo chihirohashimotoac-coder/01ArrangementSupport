@@ -7,7 +7,7 @@
  * ## 数値の出どころ
  *
  * - PPR の目安投数は **定義から計算**している（`dartsFor501`）。
- *   PPR は 3 ダーツ平均なので、501 を消化する投数は 501 ÷ PPR × 3。
+ *   PPR は得点の合計 ÷ 実際に投げた本数 × 3 なので、501 を消化する投数は 501 ÷ PPR × 3。
  *   モデルの実測（`npm run audit:simulation`）ともおおむね一致する
  *   （例: Average 60 は実測・計算ともに約 25 投）。
  * - 「最大ブレ」の外れ方は `accuracy.ts` の混合正規分布の設定そのもの
@@ -23,7 +23,7 @@ const REFERENCE_START_SCORE = 501;
 /**
  * その PPR で 501 を上がるのにかかる、おおよその投数。
  *
- * PPR（Points Per Round）は 3 ダーツ平均なので、
+ * PPR（Points Per Round）は実投数ベース・3 投換算（得点の合計 ÷ 実際に投げた本数 × 3）なので、
  * 501 ÷ PPR × 3 がそのまま投数になる。
  */
 export function dartsFor501(ppr: number): number {
@@ -46,6 +46,10 @@ export const PPR_GUIDE_ROWS: readonly PprGuideRow[] = [40, 60, 80, 100, 120].map
   ppr,
   darts: Math.round(dartsFor501(ppr)),
 }));
+
+/** 設定の PPR の数え方。結果の PPR（`review.ts` の `summarize`）と同じ定義。 */
+export const PPR_BASIS_JA =
+  '投数は実際に投げた本数です。BUST したビジットは得点を 0 とし、投げた本数は数えます。結果の PPR も同じ数え方です。';
 
 export const FIRST9_HELP_JA = {
   title: 'FIRST 9 PPR',

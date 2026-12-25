@@ -8,7 +8,7 @@ import { findDart, parseRoute } from '../../domain/dart';
 import { MAX_CHECKOUT, MAX_SETUP_REMAINING } from '../../domain/checkoutRules';
 import { suggestFor } from './suggest';
 import { createReferenceVisit, createVisit, recordThrow, undoThrow, type VisitState } from './visit';
-import { followVisitPlan, recommendedDartIdsOf } from './visitPlan';
+import { followVisitPlan, recommendedDartIdsOf, visitPlanInsuranceNoteJa } from './visitPlan';
 
 const throwAll = (visit: VisitState, ids: readonly string[]) =>
   ids.reduce((state, id) => recordThrow(state, findDart(id)!), visit);
@@ -115,5 +115,43 @@ describe('全件', () => {
       }
     }
     expect(violations).toEqual([]);
+  });
+});
+
+describe('計画と別例の、シングルへ落ちたときの差（F4 / 2026-12-25 監査）', () => {
+  /** 計画どおりに進めたとき、差の説明が出る場面をすべて集める。 */
+  function insuranceNotes(options: Parameters<typeof followVisitPlan>[1]) {
+    const notes = new Map<string, string>();
+    for (let start = 2; start <= MAX_SETUP_REMAINING; start += 1) {
+      const plan = recommendedDartIdsOf(suggestFor(start, 3, options)) ?? [];
+      let visit = createVisit(start);
+      for (const id of plan.slice(0, -1)) {
+        visit = recordThrow(visit, findDart(id)!);
+        const note = visitPlanInsuranceNoteJa(visit, followVisitPlan(visit, options));
+        if (note !== null) notes.set(`${start}→${visit.remaining}/${visit.dartsLeft}`, note);
+      }
+    }
+    return notes;
+  }
+
+  it('全開始点で、差があるのは 299・302・306 の 2 投目だけ。残りと可否が計算と一致する', () => {
+    expect(Object.fromEntries(insuranceNotes({}))).toEqual({
+      '299→242/2':
+        '別例が違う理由: T19 は、S19 に落ちると残り 223・1 本になり、このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。T18 なら、S18 に落ちても残り 224・1 本で作れます。推奨は計画の続きのままです。',
+      '302→248/2':
+        '別例が違う理由: T20 は、S20 に落ちると残り 228・1 本になり、このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。T18 なら、S18 に落ちても残り 230・1 本で作れます。推奨は計画の続きのままです。',
+      '306→249/2':
+        '別例が違う理由: T20 は、S20 に落ちると残り 229・1 本になり、このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。T19 なら、S19 に落ちても残り 230・1 本で作れます。推奨は計画の続きのままです。',
+    });
+  }, 30_000);
+
+  it('得意ダブル・主目標の設定を変えても、同じ条件で動的に決まる', () => {
+    for (const options of [{ fallbackPreferredDoubles: ['D16'] }, { mainTarget: 'T19' }]) {
+      expect([...insuranceNotes(options).keys()]).toEqual(['299→242/2', '302→248/2', '306→249/2']);
+    }
+  }, 30_000);
+
+  it('計画の続きが無ければ出さない', () => {
+    expect(visitPlanInsuranceNoteJa(createVisit(302), null)).toBeNull();
   });
 });

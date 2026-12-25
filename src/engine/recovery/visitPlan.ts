@@ -14,6 +14,8 @@
  * - SETUP の計画は、残りが 170 以下（NEXT VISIT）へ入っても続く。開始残りが 171 以上なら
  *   3 本以内で上がることはないので、計画の途中で CHECKOUT が成立して食い違うことはない。
  */
+import { displayDartId, requireDart } from '../../domain/dart';
+import { canReachTenpai, singleMissDartOf } from '../setup/tenpai';
 import { suggestFor, type SuggestOptions, type Suggestion } from './suggest';
 import type { VisitState } from './visit';
 
@@ -86,4 +88,35 @@ export function followVisitPlan(
     alternativeDartIds:
       recomputed === null || sameIds(recomputed, remainingDartIds) ? null : recomputed,
   };
+}
+
+/**
+ * 計画と別例で、シングルへ落ちたときの保険に実質的な差があるときだけ、別例が違う理由を返す。
+ *
+ * 差があるのは「計画の次の 1 投は、同じナンバーのシングルへ落ちるとこのラウンドでテンパイを作れず、
+ * 別例の 1 投目なら落ちても作れる」とき。推奨・順位は変えない（A-32）。
+ */
+export function visitPlanInsuranceNoteJa(
+  visit: VisitState | null,
+  follow: VisitPlanFollow | null,
+): string | null {
+  if (visit === null || follow === null || follow.alternativeDartIds === null) return null;
+  const dartsAfter = visit.dartsLeft - 1;
+  const singleMissOf = (dartId: string) => {
+    const miss = singleMissDartOf(requireDart(dartId));
+    if (miss === null) return null;
+    const left = visit.remaining - miss.score;
+    return { id: miss.id, left, safe: canReachTenpai(left, dartsAfter) };
+  };
+  const planId = follow.remainingDartIds[0];
+  const alternativeId = follow.alternativeDartIds[0];
+  const plan = singleMissOf(planId);
+  const alternative = singleMissOf(alternativeId);
+  if (plan === null || alternative === null || plan.safe || !alternative.safe) return null;
+  return (
+    `別例が違う理由: ${displayDartId(planId)} は、${plan.id} に落ちると残り ${plan.left}・${dartsAfter} 本になり、` +
+    'このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。' +
+    `${displayDartId(alternativeId)} なら、${alternative.id} に落ちても残り ${alternative.left}・${dartsAfter} 本で作れます。` +
+    '推奨は計画の続きのままです。'
+  );
 }

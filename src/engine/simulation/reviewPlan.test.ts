@@ -1,0 +1,125 @@
+/**
+ * F4（2026-12-25 監査）: 振り返りで、計画（PLAN / A-32）どおりの投に「判断基準が違う」ことを添える。
+ * 分類・推奨度・説明文そのものは変えない。
+ */
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { displayDartId, requireDart } from '../../domain/dart';
+import { suggestFor } from '../recovery/suggest';
+import { recommendedDartIdsOf } from '../recovery/visitPlan';
+import { createGame, type RoundRecord, type ThrowRecord } from './game';
+import { buildGameReview, type ReviewOptions, type ThrowReview } from './review';
+
+const GAME = createGame(
+  { startScore: 501, first9Ppr: 167, averagePpr: 167, missDirection: 'even', maxMiss: 'medium' },
+  1,
+);
+
+/** 狙いと着弾の並びから 1 ビジットぶんの振り返りを作る（darts は、そのビジットで使える本数）。 */
+function reviewVisit(
+  start: number,
+  aims: readonly string[],
+  hits: readonly string[] = aims,
+  darts = 3,
+  options: ReviewOptions = {},
+): readonly ThrowReview[] {
+  let left = start;
+  const throws = aims.map((intendedDartId, index): ThrowRecord => {
+    const score = requireDart(hits[index]).score;
+    const leftBefore = left;
+    left -= score;
+    return {
+      round: 1,
+      dartNumber: 3 - darts + index + 1,
+      dartIndex: index + 1,
+      leftBefore,
+      intendedSegmentId: '',
+      intendedDartId,
+      intendedPoint: { x: 0, y: 0 },
+      actualPoint: { x: 0, y: 0 },
+      actualDartId: hits[index],
+      score,
+      leftAfter: left,
+      bust: false,
+      bustReason: null,
+      checkout: left === 0,
+      drawsBefore: 0,
+    };
+  });
+  const round: RoundRecord = {
+    round: 1,
+    leftBefore: start,
+    throws,
+    scored: start - left,
+    leftAfter: left,
+    bust: false,
+    bustReason: null,
+    checkout: left === 0,
+    entry: null,
+  };
+  return buildGameReview({ ...GAME, rounds: [round] }, options).rounds[0].throws;
+}
+
+describe('計画どおりの投に添える説明', () => {
+  it('302 の計画 T18 → T20 → S18: 2 投目は評価が下がっても、計画の続きだと示す', () => {
+    const [first, second] = reviewVisit(302, ['T18', 'T20', 'S18']);
+    expect(first.planNoteJa).toBeUndefined();
+    expect(second.verdict).toBe('BETTER_OPTION_AVAILABLE');
+    expect(second.planNoteJa).toContain('計画（T18 → T20 → S18）の続き');
+    expect(second.planNoteJa).toContain('判断の基準が違います');
+  });
+
+  it('前の投が計画から外れていたら添えない（着弾・狙いのどちらでも）', () => {
+    // 1 投目が S18 に入った。
+    expect(reviewVisit(302, ['T18', 'T20'], ['S18', 'T20'])[1].planNoteJa).toBeUndefined();
+    // T20 を狙って、たまたま計画の T18 に入った。
+    expect(reviewVisit(302, ['T20', 'T20'], ['T18', 'T20'])[1].planNoteJa).toBeUndefined();
+    // 2 投目の狙いが計画と違う。
+    expect(reviewVisit(302, ['T18', 'S20'], ['T18', 'S20'])[1].planNoteJa).toBeUndefined();
+  });
+
+  it('その投の着弾が外れても、狙いが計画どおりなら添える（評価するのは狙いだけ）', () => {
+    expect(reviewVisit(302, ['T18', 'T20'], ['T18', 'S20'])[1].planNoteJa).toBeDefined();
+  });
+
+  it('計画は、実戦入力と同じ主目標の設定で求める', () => {
+    // 主目標 T20 と T19 で計画の 1 投目が変わり、2 投目の評価が下がる開始残り。
+    const options = { mainTarget: 'T19' };
+    const starts = Array.from({ length: 180 }, (_, i) => 171 + i).filter((start) => {
+      const plan = recommendedDartIdsOf(suggestFor(start, 3, options))!;
+      if (plan[0] === recommendedDartIdsOf(suggestFor(start, 3))![0]) return false;
+      return reviewVisit(start, plan, plan, 3, options).some(
+        (item) => item.planNoteJa?.includes(`計画（${plan.map(displayDartId).join(' → ')}）`),
+      );
+    });
+    expect(starts.length).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('全 1,047 開始状態・909 継続投: 分類は更新前と完全に同じで、評価が下がる計画の投すべてに添える', () => {
+    const hash = createHash('sha256');
+    const counts: Record<string, number> = {};
+    const missing: string[] = [];
+    let starts = 0;
+    let continued = 0;
+    for (let start = 2; start <= 350; start += 1) {
+      for (const darts of [1, 2, 3]) {
+        starts += 1;
+        const plan = recommendedDartIdsOf(suggestFor(start, darts));
+        if (plan === null) continue;
+        reviewVisit(start, plan, plan, darts).forEach((item, index) => {
+          const { planNoteJa, ...before } = item;
+          hash.update(`${start}/${darts}/${index}|${JSON.stringify(before)}\n`);
+          if (index === 0) return;
+          continued += 1;
+          const good = item.verdict === 'GOOD_DECISION';
+          if (!good) counts[item.verdict] = (counts[item.verdict] ?? 0) + 1;
+          if (good !== (planNoteJa === undefined)) missing.push(`${start}/${darts}/${index}`);
+        });
+      }
+    }
+    expect([starts, continued]).toEqual([1047, 909]);
+    expect(counts).toEqual({ BETTER_OPTION_AVAILABLE: 134, NOT_EVALUATED: 3 });
+    expect(hash.digest('hex')).toBe('50d77140d986735705e0bdbfd0f3ccd55b504806e60baea6296df94260a77057');
+    expect(missing).toEqual([]);
+  }, 30_000);
+});

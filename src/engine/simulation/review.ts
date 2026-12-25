@@ -70,6 +70,7 @@ import {
   type NextVisitProposalFacet,
 } from '../../domain/reasonCodes';
 import { suggestFor, type Suggestion } from '../recovery/suggest';
+import { recommendedDartIdsOf } from '../recovery/visitPlan';
 import { type RankedCheckoutRoute, selectMyRoute } from '../ranking/checkoutRanking';
 import {
   buildNextVisitCandidates,
@@ -198,6 +199,11 @@ export interface ThrowReview {
    * 画面では両者を区別して見せる。
    */
   readonly comparison: ReviewComparison | null;
+  /**
+   * 「良い判断」以外の投が、ビジット開始時の計画（PLAN / A-32）どおりだと確認できたときの補足。
+   * 判定には使わない。
+   */
+  readonly planNoteJa?: string;
 }
 
 /**
@@ -444,6 +450,35 @@ function countVerdicts(rounds: readonly RoundReview[]): Record<ThrowVerdict, num
   return counts;
 }
 
+/**
+ * 計画（実戦入力がビジット開始時に出す推奨 / A-32）どおりの投に添える、判断基準の違いの説明。
+ * そのビジットのここまでの狙いと着弾、そしてこの投の狙いが、すべて計画と一致したときだけ返す。
+ */
+function planNoteJaOf(
+  round: RoundRecord,
+  index: number,
+  options: ReviewOptions,
+): string | null {
+  if (index === 0) return null;
+  // 実戦入力と同じ設定で、ビジット開始時の計画を求める。
+  const plan = recommendedDartIdsOf(
+    suggestFor(round.leftBefore, DARTS_PER_VISIT - (round.throws[0].dartNumber - 1), {
+      mainTarget: options.mainTarget,
+      fallbackPreferredDoubles: options.preferredDoubles,
+    }),
+  );
+  if (plan === null || round.throws[index].intendedDartId !== plan[index]) return null;
+  const followed = round.throws
+    .slice(0, index)
+    .every((item, i) => item.intendedDartId === plan[i] && item.actualDartId === plan[i]);
+  if (!followed) return null;
+  return (
+    `実戦入力がビジット開始時に出す計画（${plan.map(displayTargetId).join(' → ')}）の続きです。` +
+    '計画は、狙いどおりに入っているあいだ開始時の案を続けます。振り返りは 1 投ごとに、' +
+    'そのときの残りと本数だけで比べ直すので、判断の基準が違います。'
+  );
+}
+
 function reviewRound(round: RoundRecord, options: ReviewOptions): RoundReview {
   return {
     round: round.round,
@@ -453,7 +488,12 @@ function reviewRound(round: RoundRecord, options: ReviewOptions): RoundReview {
     bust: round.bust,
     checkout: round.checkout,
     entry: round.entry,
-    throws: round.throws.map((record) => reviewThrow(record, options)),
+    throws: round.throws.map((record, index) => {
+      const review = reviewThrow(record, options);
+      if (review.verdict === 'GOOD_DECISION' || review.verdict === 'SCORING_PHASE') return review;
+      const planNoteJa = planNoteJaOf(round, index, options);
+      return planNoteJa === null ? review : { ...review, planNoteJa };
+    }),
   };
 }
 

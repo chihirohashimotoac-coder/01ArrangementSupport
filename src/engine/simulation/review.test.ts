@@ -1470,6 +1470,14 @@ describe('GAME REVIEW の集計', () => {
     expect(review.rounds[0].scored).toBe(0);
   });
 
+  it('PPR は実投数ベース: 残り 40 で 1 投目に BUST、次の 1 投目 D20 なら 40 ÷ 2 投 × 3 = 60（F5）', () => {
+    let game = createGame({ ...PERFECT, startScore: 40 }, 1);
+    game = advanceRound(throwAt(game, 'segment-t20'));
+    game = advanceRound(submitScore(throwAt(game, 'segment-d20'), 40));
+    const { summary } = buildGameReview(game);
+    expect([summary.totalDarts, summary.ppr, summary.first9Ppr]).toEqual([2, 60, 60]);
+  });
+
   it('CALCULATION MISS の回数を数え、そのラウンドへ印を残す', () => {
     let game = createGame({ ...PERFECT, startScore: 180 }, 1);
     game = throwMany(game, ['segment-t20', 'segment-t20', 'segment-s20-outer']);

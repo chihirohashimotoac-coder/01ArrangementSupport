@@ -678,3 +678,45 @@ describe('着弾モデル v3（案 3\'）の AVERAGE', () => {
     expect(screen.getByTestId('sim-average-value')).toHaveTextContent('60');
   });
 });
+
+describe('F4 / F5: 振り返りの基準と PPR の数え方', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('設定・結果・First9・用語の説明が、実投数ベース・3投換算でそろう', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await startPerfectGame(user, 40);
+    await user.click(screen.getByTestId('segment-d20'));
+    await user.type(screen.getByTestId('sim-score-input'), '40');
+    await user.click(screen.getByTestId('sim-score-submit'));
+    await user.click(screen.getByTestId('sim-next-round'));
+    const basis = '実投数ベース・3投換算';
+    const summary = screen.getByTestId('sim-review');
+    expect(within(summary).getByText(`PPR（${basis}）`)).toBeInTheDocument();
+    expect(screen.getByTestId('sim-summary-first9').parentElement).toHaveTextContent(basis);
+    expect(screen.getByTestId('sim-review-glossary')).toHaveTextContent('CALLER の 3DA');
+
+    await user.click(screen.getByTestId('sim-restart'));
+    expect(screen.getByRole('group', { name: new RegExp(basis) })).toBeInTheDocument();
+    expect(screen.getByTestId('sim-help-ppr')).toHaveTextContent('実際に投げた本数');
+  });
+
+  it('302 で T18 → T20 と計画どおりに投げたら、2 投目に計画の続きだと添える', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await startPerfectGame(user, 302);
+    for (const id of ['t18', 't20', 's18-outer']) await user.click(screen.getByTestId(`segment-${id}`));
+    await user.type(screen.getByTestId('sim-score-input'), '132');
+    await user.click(screen.getByTestId('sim-score-submit'));
+    await user.click(screen.getByTestId('sim-next-round'));
+    for (const id of ['t20', 't20', 'inner-bull']) await user.click(screen.getByTestId(`segment-${id}`));
+    await user.type(screen.getByTestId('sim-score-input'), '170');
+    await user.click(screen.getByTestId('sim-score-submit'));
+    await user.click(screen.getByTestId('sim-next-round'));
+    expect(screen.getByTestId('sim-plan-2')).toHaveTextContent('計画（T18 → T20 → S18）の続き');
+    expect(screen.getByTestId('sim-verdict-2')).toHaveTextContent('もっと良い狙いあり');
+    expect(screen.queryByTestId('sim-plan-1')).toBeNull();
+  });
+});
