@@ -192,6 +192,26 @@ describe('U-H3 進行中の TRAINING を一時保存して再開する', () => {
     expect(note).toHaveTextContent('回答したときの採点は「不正解（推奨度 C）」');
     expect(note).toHaveTextContent('参考表示');
     expect(loadHistory()).toEqual(before);
+    // 読み上げでも、当時の採点と参考表示を区別できる（監査 2 回目）。
+    const announced = screen.getByTestId('live-announcer');
+    await waitFor(() => expect(announced).toHaveTextContent('回答したときの採点は「不正解（推奨度 C）」'));
+    expect(announced).toHaveTextContent('参考表示');
+  });
+
+  it('途中経過の保存より後の記録（別のタブの回答）は、再開する回答の採点として扱わない', async () => {
+    appendRecord(recordBeforeUpdate);
+    appendRecord({ ...recordBeforeUpdate, id: 'q-5-2', at: 2, learningCorrect: true, grade: 'A' });
+    await resume(true);
+    expect(screen.getByTestId('training-regraded')).toHaveTextContent('回答したときの採点は「不正解（推奨度 C）」');
+  });
+
+  it('同じ問題・同じ回答の記録に違う採点が混ざり、特定できなければ、参考表示だと示す', async () => {
+    appendRecord({ ...recordBeforeUpdate, at: 0 });
+    appendRecord({ ...recordBeforeUpdate, id: 'q-5-2', learningCorrect: true, grade: 'A' });
+    await resume(true);
+    const note = screen.getByTestId('training-regraded');
+    expect(note).toHaveTextContent('特定できない');
+    expect(note).toHaveTextContent('参考表示');
   });
 
   it('採点済みの途中経過で、当時の記録が残っていなければ、いまの基準での参考表示だと示す', async () => {
@@ -218,7 +238,10 @@ describe('U-H3 進行中の TRAINING を一時保存して再開する', () => {
     expect(screen.getByTestId('training-verdict')).toHaveTextContent('T20 に入ると Bust');
     const card = screen.getByTestId('training-answer-route');
     expect(card).toHaveTextContent('シングルに入った場合');
-    expect(card.textContent).toMatch(/推奨度\s*C/);
+    // 推奨度は番号全体の採点、着弾の条件は得点・残りの側に付ける。
+    expect(card.querySelector('.route-card__badge')).toHaveTextContent('20 の推奨度');
+    expect(card.querySelector('.route-card__meta')).toHaveTextContent('シングルに入った場合: 取得 20 点');
+    expect(card).toHaveAttribute('data-grade', 'C');
   });
 
   it('「破棄する」で保存を消す', async () => {

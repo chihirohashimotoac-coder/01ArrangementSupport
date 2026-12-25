@@ -232,7 +232,11 @@ export function buildFeedback(
   result: GradeResult,
 ): TrainingFeedback {
   const recommended = recommendedAnswerOf(question);
-  const recommendedText = formatRoute(recommended);
+  // 1 投調整は番号で答える。トリプルの評価は、T だけを答える問題に見えないよう番号で示す（回答欄と同じ）。
+  const recommendedText =
+    question.format === 'setup-adjustment' && recommended[0]?.kind === 'triple'
+      ? String(recommended[0].baseNumber)
+      : formatRoute(recommended);
   const recommendedScore = recommended.reduce((sum, dart) => sum + dart.score, 0);
 
   const isSetup = question.kind === 'setup';
@@ -290,7 +294,8 @@ export function buildFeedback(
       recommendedMissDartId: recommendedOption?.missDart.id ?? '',
     });
   } else if (isSetup && question.format === 'setup-adjustment') {
-    const answerId = answer.length === 1 ? answer[0].id : null;
+    // 番号を持たない入力（MISS・BULL）は採点の対象外なので、比較もしない。
+    const answerId = answer.length === 1 && answer[0].baseNumber !== null ? answer[0].id : null;
     differenceJa = setupDifferenceJa({
       answerDartId: answerId,
       answerLandings: answerId === null ? [] : wedgeLandingsOf(question.currentRemaining, answerId),

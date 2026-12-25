@@ -73,13 +73,20 @@ describe('F1 トリプルの仮定と番号以外の入力（監査 1 回目）'
   it('通常問題でも、おすすめが T なら残りに「トリプルに入った場合」と添える', () => {
     const { feedback } = answer(91, 20);
     expect(feedback.recommendedDartIds).toEqual(['T20']);
+    // 答えるのは番号なので、見出しも番号で示す。
+    expect(feedback.recommendedText).toBe('20');
     expect(feedback.recommendedOutcomeJa).toMatch(/^トリプルに入った場合/);
   });
 
   it('番号を持たない回答（MISS / SB / D-BULL）は採点の対象にしない', () => {
     for (const id of ['MISS', 'SB', 'BULL']) {
-      const result = gradeAnswer(question(find(193)), [requireDart(id)]);
+      const q = question(find(193));
+      const result = gradeAnswer(q, [requireDart(id)]);
       expect([id, result.ruleValid, result.learningCorrect]).toEqual([id, false, false]);
+      // 比較の説明も、回答が無いときと同じ（おすすめだけ）にする。
+      expect(buildFeedback(q, [requireDart(id)], result).differenceJa).toBe(
+        buildFeedback(q, [], gradeAnswer(q, [])).differenceJa,
+      );
     }
   });
 });
