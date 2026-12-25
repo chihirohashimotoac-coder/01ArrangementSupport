@@ -707,20 +707,20 @@ describe('F4 / F5: 振り返りの基準と PPR の数え方', () => {
     expect(help).toHaveTextContent('AVERAGE の設定目安: ふだん 501 が何投で終わるか');
   });
 
-  it('302 で T18 → T20 と計画どおりに投げたら、2 投目に計画の続きだと添える', async () => {
+  it('303 で T19 → T19 → S19 と計画どおりに投げたら、3 投目に計画の続きだと添える', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await startPerfectGame(user, 302);
-    for (const id of ['t18', 't20', 's18-outer']) await user.click(screen.getByTestId(`segment-${id}`));
-    await user.type(screen.getByTestId('sim-score-input'), '132');
+    await startPerfectGame(user, 303);
+    for (const id of ['t19', 't19', 's19-outer']) await user.click(screen.getByTestId(`segment-${id}`));
+    await user.type(screen.getByTestId('sim-score-input'), '133');
     await user.click(screen.getByTestId('sim-score-submit'));
     await user.click(screen.getByTestId('sim-next-round'));
     for (const id of ['t20', 't20', 'inner-bull']) await user.click(screen.getByTestId(`segment-${id}`));
     await user.type(screen.getByTestId('sim-score-input'), '170');
     await user.click(screen.getByTestId('sim-score-submit'));
     await user.click(screen.getByTestId('sim-next-round'));
-    expect(screen.getByTestId('sim-plan-2')).toHaveTextContent('計画（T18 → T20 → S18）の続き');
-    expect(screen.getByTestId('sim-verdict-2')).toHaveTextContent('もっと良い狙いあり');
-    expect(screen.queryByTestId('sim-plan-1')).toBeNull();
+    expect(screen.getByTestId('sim-plan-3')).toHaveTextContent('計画（T19 → T19 → S19）の続き');
+    expect(screen.getByTestId('sim-verdict-3')).toHaveTextContent('もっと良い狙いあり');
+    expect(screen.queryByTestId('sim-plan-2')).toBeNull();
   });
 });

@@ -66,30 +66,32 @@ function reviewVisit(
 }
 
 describe('計画どおりの投に添える説明', () => {
-  it('302 の計画 T18 → T20 → S18: 2 投目は評価が下がっても、計画の続きだと示す', () => {
-    const [first, second] = reviewVisit(302, ['T18', 'T20', 'S18']);
+  it('303 の計画 T19 → T19 → S19: 3 投目は評価が下がっても、計画の続きだと示す', () => {
+    const [first, second, third] = reviewVisit(303, ['T19', 'T19', 'S19']);
     expect(first.planNoteJa).toBeUndefined();
-    expect(second.verdict).toBe('BETTER_OPTION_AVAILABLE');
+    expect(second.planNoteJa).toBeUndefined();
+    expect(third.verdict).toBe('BETTER_OPTION_AVAILABLE');
     // 振り返りは、開いたときの設定で計画を求める。当時の計画だったとは言い切らない。
-    expect(second.planNoteJa).toContain('いまの設定（得意ダブル・SETUP の主目標）');
-    expect(second.planNoteJa).toContain('計画（T18 → T20 → S18）の続き');
-    expect(second.planNoteJa).toContain('判断の基準が違います');
+    expect(third.planNoteJa).toContain('いまの設定（得意ダブル・SETUP の主目標）');
+    expect(third.planNoteJa).toContain('計画（T19 → T19 → S19）の続き');
+    expect(third.planNoteJa).toContain('判断の基準が違います');
   });
 
   it('前の投が計画から外れていたら添えない（着弾・狙いのどちらでも）', () => {
-    // 299 の計画 T19 → T19 → S18 で、1 投目が S19 に落ちた。2 投目の評価は下がるが、計画の続きではない。
-    const missed = reviewVisit(299, ['T19', 'T19'], ['S19', 'T19'])[1];
+    // 303 の計画 T19 → T19 → S19 で、2 投目が S19 に落ちた。3 投目の評価は下がるが、計画の続きではない。
+    const plan = ['T19', 'T19', 'S19'];
+    const missed = reviewVisit(303, plan, ['T19', 'S19', 'S19'])[2];
     expect(missed.verdict).toBe('SETUP_MISTAKE');
     expect(missed.planNoteJa).toBeUndefined();
-    expect(reviewVisit(299, ['T19', 'T19'])[1].planNoteJa).toBeDefined();
-    // T20 を狙って、たまたま計画の T18 に入った。
-    expect(reviewVisit(302, ['T20', 'T20'], ['T18', 'T20'])[1].planNoteJa).toBeUndefined();
-    // 2 投目の狙いが計画と違う。
-    expect(reviewVisit(302, ['T18', 'S20'], ['T18', 'S20'])[1].planNoteJa).toBeUndefined();
+    expect(reviewVisit(303, plan)[2].planNoteJa).toBeDefined();
+    // T20 を狙って、たまたま計画の T19 に入った。
+    expect(reviewVisit(303, ['T20', 'T19', 'S19'], plan)[2].planNoteJa).toBeUndefined();
+    // 3 投目の狙いが計画と違う。
+    expect(reviewVisit(303, ['T19', 'T19', 'S18'])[2].planNoteJa).toBeUndefined();
   });
 
   it('その投の着弾が外れても、狙いが計画どおりなら添える（評価するのは狙いだけ）', () => {
-    expect(reviewVisit(302, ['T18', 'T20'], ['T18', 'S20'])[1].planNoteJa).toBeDefined();
+    expect(reviewVisit(303, ['T19', 'T19', 'S19'], ['T19', 'T19', 'S7'])[2].planNoteJa).toBeDefined();
     // 112 の計画 T20 → S20 → D16 で、S20 を狙った投が T20 に入って BUST した。
     const busted = reviewVisit(112, ['T20', 'S20'], ['T20', 'T20'])[1];
     expect(busted.record.bust).toBe(true);
@@ -125,7 +127,7 @@ describe('計画どおりの投に添える説明', () => {
     expect(starts.length).toBeGreaterThan(0);
   }, 30_000);
 
-  it('全 1,047 開始状態・909 継続投: 分類は更新前と完全に同じで、評価が下がる計画の投すべてに添える', () => {
+  it('全 1,047 開始状態・909 継続投: 299・302・306 の 3 本持ち（A-38）を除き、分類は更新前と完全に同じで、評価が下がる計画の投すべてに添える', () => {
     const hash = createHash('sha256');
     const counts: Record<string, number> = {};
     const missing: string[] = [];
@@ -138,7 +140,7 @@ describe('計画どおりの投に添える説明', () => {
         if (plan === null) continue;
         reviewVisit(start, plan, plan, darts).forEach((item, index) => {
           const { planNoteJa, ...before } = item;
-          hash.update(`${start}/${darts}/${index}|${JSON.stringify(before)}\n`);
+          if (darts !== 3 || ![299, 302, 306].includes(start)) hash.update(`${start}/${darts}/${index}|${JSON.stringify(before)}\n`);
           if (index === 0) return;
           continued += 1;
           const good = item.verdict === 'GOOD_DECISION';
@@ -148,8 +150,8 @@ describe('計画どおりの投に添える説明', () => {
       }
     }
     expect([starts, continued]).toEqual([1047, 909]);
-    expect(counts).toEqual({ BETTER_OPTION_AVAILABLE: 134, NOT_EVALUATED: 3 });
-    expect(hash.digest('hex')).toBe('50d77140d986735705e0bdbfd0f3ccd55b504806e60baea6296df94260a77057');
+    expect(counts).toEqual({ BETTER_OPTION_AVAILABLE: 128, NOT_EVALUATED: 3 });
+    expect(hash.digest('hex')).toBe('cde0cecd4dab5f08f2a82877dbd8360315aeee3e8aadd41eba85f2d601f2e291');
     expect(missing).toEqual([]);
   }, 30_000);
 });

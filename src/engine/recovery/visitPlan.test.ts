@@ -84,11 +84,12 @@ describe('計画の続き（SETUP）', () => {
     expect(follow?.alternativeDartIds).toEqual(recommendedDartIdsOf(suggestFor(111, 1)));
   });
 
-  it('302 / 3 本 T18 → T20 → S18（資料 (5)）: 計画どおりなら最後は S18 で 170 残し', () => {
+  it('302 / 3 本 T18 → T18 → T20（A-38）: 194 / 1 本だけの答えは D17 でも、計画の T20 を続ける', () => {
     const plan = recommendedDartIdsOf(suggestFor(302, 3))!;
-    expect(plan).toEqual(['T18', 'T20', 'S18']);
-    const follow = followVisitPlan(throwAll(createVisit(302), ['T18', 'T20']));
-    expect(follow?.remainingDartIds).toEqual(['S18']);
+    expect(plan).toEqual(['T18', 'T18', 'T20']);
+    const follow = followVisitPlan(throwAll(createVisit(302), ['T18', 'T18']));
+    expect(follow?.remainingDartIds).toEqual(['T20']);
+    expect(follow?.alternativeDartIds).toEqual(['D17']);
   });
 });
 
@@ -136,14 +137,8 @@ describe('計画と別例の、シングルへ落ちたときの差（F4 / 2026-
     return notes;
   }
 
-  it('全開始点で、差があるのは 299・302・306 の 2 投目と、最終投の 4 件だけ。残りと可否が計算と一致する', () => {
+  it('全開始点で、差があるのは最終投の 4 件だけ（2 投目の差は A-38 で解消）。残りと可否が計算と一致する', () => {
     expect(Object.fromEntries(insuranceNotes({}))).toEqual({
-      '299/3→242/2':
-        '別例が違う理由: T19 は、S19 に落ちると残り 223・1 本になり、このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。T18 なら、S18 に落ちても残り 224・1 本で作れます。推奨は計画の続きのままです。',
-      '302/3→248/2':
-        '別例が違う理由: T20 は、S20 に落ちると残り 228・1 本になり、このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。T18 なら、S18 に落ちても残り 230・1 本で作れます。推奨は計画の続きのままです。',
-      '306/3→249/2':
-        '別例が違う理由: T20 は、S20 に落ちると残り 229・1 本になり、このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。T19 なら、S19 に落ちても残り 230・1 本で作れます。推奨は計画の続きのままです。',
       // 最終投は、縦にずれたとき（T → S、D → S・盤外、S → T・D）の残りで比べる。
       '171/3→51/1':
         '別例との違い: S16 は、T16 に入っても残り 3、D16 に入っても残り 19 で、次のラウンドに上がれる残りになります。別例の S19 は、T19 に入ると BUST します。推奨は計画の続きのままです。',
@@ -157,19 +152,16 @@ describe('計画と別例の、シングルへ落ちたときの差（F4 / 2026-
   }, 30_000);
 
   it('得意ダブル・主目標の設定を変えても、同じ条件で動的に決まる', () => {
-    const midway = ['299/3→242/2', '302/3→248/2', '306/3→249/2'];
     expect([...insuranceNotes({ fallbackPreferredDoubles: ['D16'] }).keys()]).toEqual([
       '171/3→51/1',
       '172/3→52/1',
       '180/3→60/1',
       '252/2→195/1',
-      ...midway,
     ]);
     // 主目標 T19 では計画そのものが変わるので、最終投の対象も変わる。
     expect([...insuranceNotes({ mainTarget: 'T19' }).keys()]).toEqual([
       '174/3→60/1',
       '252/2→195/1',
-      ...midway,
     ]);
   }, 30_000);
 

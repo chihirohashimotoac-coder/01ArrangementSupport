@@ -449,6 +449,11 @@ export function rankSetupRoutes(
     (a, b) => b.score - a.score || b.mainPrefix - a.mainPrefix || a.key.localeCompare(b.key),
   );
 
+  if (!allowUnsafe && darts === DARTS_PER_VISIT) {
+    const recovering = slots.filter(keepsTenpaiThroughSecondDart(remaining, slots[0].darts));
+    if (recovering.length > 0) slots = recovering;
+  }
+
   const best = slots[0].score;
   const detailed: RankedSetupRoute[] = [];
   const seen = new Set<string>();
@@ -497,6 +502,35 @@ export function rankSetupRoutes(
 
   rankingCache.set(cacheKey, detailed);
   return detailed.slice(0, limit);
+}
+
+/**
+ * 3 本持ちの第 1 候補が、2 投目のトリプルのシングル落ちでテンパイを失うときに、代わりに選ぶルートの条件
+ * （docs/APPROVALS.md A-38）。第 1 候補の 2 投目に問題が無ければ、どのルートも満たさない。
+ *
+ *   - 1 投目は第 1 候補と同じ
+ *   - 2 投目は、シングルへ落ちてもテンパイを作れるトリプル
+ *   - 3 投目は BULL 以外のダブルを使わず、同じナンバーのトリプルでもテンパイが残るならシングルを直接狙わない
+ */
+function keepsTenpaiThroughSecondDart(
+  remaining: number,
+  [first, second]: readonly Dart[],
+): (route: { readonly darts: readonly Dart[]; readonly leave: number }) => boolean {
+  const left = remaining - first.score;
+  const survivesSingle = (dart: Dart) =>
+    dart.kind === 'triple' && isSingleMissTenpaiSafe(left, dart, DARTS_PER_VISIT - 1);
+  if (second.kind !== 'triple' || survivesSingle(second)) return () => false;
+
+  return ({ darts: [d1, d2, d3], leave }) => {
+    if (d1.id !== first.id || !survivesSingle(d2)) return false;
+    if (d3.kind === 'double') return false; // D-BULL は kind が 'bull'
+    const leaveOnTriple = leave - 2 * d3.score;
+    return !(
+      d3.kind === 'single' &&
+      leaveOnTriple >= MIN_CHECKOUT &&
+      evaluateLeave(leaveOnTriple).checkoutable
+    );
+  };
 }
 
 /** SETUP_WHY_NOT_MAIN_TARGET の文を組み立てるときの、使わない項目の既定値。 */

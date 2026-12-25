@@ -25,6 +25,17 @@ export interface VersionHistoryEntry {
 /** 新しい順。先頭が現在の版。 */
 export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
   {
+    label: 'v1.10.3 SETUP 299・302・306 の組み立ての見直し',
+    date: '2026-12-25',
+    summary:
+      'SETUP の 299・302・306 を 3 本で始めるときのおすすめを、2 投目がシングルに落ちてもテンパイを狙える組み立てに変えました。ほかの残り点のおすすめ、シングルに落ちたあとの案内、保存済みの設定と学習履歴は変えていません。',
+    changes: [
+      '299 は T19 → T18 → T18、302 は T18 → T18 → T20、306 は T19 → T19 → D-BULL をおすすめします。',
+      'CALLER の選手も、この 3 つの残り点では新しい候補から打ち方を選びます。更新前に中断した CALLER の試合は再開できません。',
+    ],
+    current: true,
+  },
+  {
     label: 'v1.10.2 計画と振り返りの基準の違い・PPR の数え方の説明',
     date: '2026-12-25',
     summary:
@@ -34,7 +45,6 @@ export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
       'SIMULATION の振り返りで、計画どおりに投げた狙いが「もっと良い狙いあり」などになったときは、計画の続きであることと、判断の基準が違うことを添えます。',
       'SIMULATION の PPR と最初の 9 投の PPR は、実際に投げた本数で割る「実投数ベース・3投換算」であることを、設定・結果・用語の説明に明記しました。CALLER の 3DA との数え方の違いも載せています。',
     ],
-    current: true,
   },
   {
     label: 'v1.10.1 TRAINING の出題と採点の修正',
