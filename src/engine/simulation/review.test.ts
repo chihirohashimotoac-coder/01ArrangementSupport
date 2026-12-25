@@ -1478,6 +1478,20 @@ describe('GAME REVIEW の集計', () => {
     expect([summary.totalDarts, summary.ppr, summary.first9Ppr]).toEqual([2, 60, 60]);
   });
 
+  it('9 投目を含むビジットが 10 投目で BUST したら、9 投目の得点も First9 に入れない（F5）', () => {
+    let game = createGame({ ...PERFECT, startScore: 121 }, 1);
+    // 1〜3 投目で 60 点。残り 61 の T20 は BUST（1 残し）なので、4〜8 投目は 1 投ずつ 5 ビジット。
+    game = throwMany(game, ['segment-s20-outer', 'segment-s20-outer', 'segment-s20-outer']);
+    game = advanceRound(submitScore(game, 60));
+    for (let visit = 0; visit < 5; visit += 1) game = advanceRound(throwAt(game, 'segment-t20'));
+    // 9 投目 S20（残り 41）、10 投目 T20 で BUST。
+    game = advanceRound(throwMany(game, ['segment-s20-outer', 'segment-t20']));
+    const { summary } = buildGameReview(game);
+    expect(summary.totalDarts).toBe(10);
+    expect(summary.first9Ppr).toBeCloseTo((60 / 9) * 3, 9);
+    expect(summary.ppr).toBeCloseTo((60 / 10) * 3, 9);
+  });
+
   it('CALCULATION MISS の回数を数え、そのラウンドへ印を残す', () => {
     let game = createGame({ ...PERFECT, startScore: 180 }, 1);
     game = throwMany(game, ['segment-t20', 'segment-t20', 'segment-s20-outer']);

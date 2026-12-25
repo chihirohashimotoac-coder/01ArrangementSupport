@@ -453,6 +453,7 @@ function countVerdicts(rounds: readonly RoundReview[]): Record<ThrowVerdict, num
 /**
  * 計画（実戦入力がビジット開始時に出す推奨 / A-32）どおりの投に添える、判断基準の違いの説明。
  * そのビジットのここまでの狙いと着弾、そしてこの投の狙いが、すべて計画と一致したときだけ返す。
+ * ゲーム中の設定は保存していないので、計画は振り返りと同じ「いまの設定」で求め、文にもそう書く。
  */
 function planNoteJaOf(
   round: RoundRecord,
@@ -460,7 +461,6 @@ function planNoteJaOf(
   options: ReviewOptions,
 ): string | null {
   if (index === 0) return null;
-  // 実戦入力と同じ設定で、ビジット開始時の計画を求める。
   const plan = recommendedDartIdsOf(
     suggestFor(round.leftBefore, DARTS_PER_VISIT - (round.throws[0].dartNumber - 1), {
       mainTarget: options.mainTarget,
@@ -473,7 +473,7 @@ function planNoteJaOf(
     .every((item, i) => item.intendedDartId === plan[i] && item.actualDartId === plan[i]);
   if (!followed) return null;
   return (
-    `実戦入力がビジット開始時に出す計画（${plan.map(displayTargetId).join(' → ')}）の続きです。` +
+    `いまの設定（得意ダブル・SETUP の主目標）で、実戦入力がビジット開始時に出す計画（${plan.map(displayTargetId).join(' → ')}）の続きです。` +
     '計画は、狙いどおりに入っているあいだ開始時の案を続けます。振り返りは 1 投ごとに、' +
     'そのときの残りと本数だけで比べ直すので、判断の基準が違います。'
   );

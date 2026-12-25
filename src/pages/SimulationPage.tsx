@@ -475,8 +475,12 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
                 </dd>
               </dl>
               <p className="simulation__help-criterion">
-                <strong>設定目安</strong>: ふだん 501 が何投で終わるかで選びます
-                （PPR = 501 ÷ 投数 × 3）。{PPR_BASIS_JA}
+                <strong>FIRST 9 の設定目安</strong>: 最初に投げた 9 本の得点の合計で選びます
+                （PPR = 合計 ÷ 9 × 3）。
+              </p>
+              <p className="simulation__help-criterion">
+                <strong>AVERAGE の設定目安</strong>: ふだん 501 が何投で終わるかで選びます
+                （PPR = 501 ÷ 投数 × 3。下の表）。{PPR_BASIS_JA}
               </p>
               <ul className="simulation__help-rows" data-testid="sim-help-ppr-rows">
                 {PPR_GUIDE_ROWS.map((row) => (

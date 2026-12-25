@@ -65,13 +65,18 @@ describe('計画どおりの投に添える説明', () => {
     const [first, second] = reviewVisit(302, ['T18', 'T20', 'S18']);
     expect(first.planNoteJa).toBeUndefined();
     expect(second.verdict).toBe('BETTER_OPTION_AVAILABLE');
+    // 振り返りは、開いたときの設定で計画を求める。当時の計画だったとは言い切らない。
+    expect(second.planNoteJa).toContain('いまの設定（得意ダブル・SETUP の主目標）');
     expect(second.planNoteJa).toContain('計画（T18 → T20 → S18）の続き');
     expect(second.planNoteJa).toContain('判断の基準が違います');
   });
 
   it('前の投が計画から外れていたら添えない（着弾・狙いのどちらでも）', () => {
-    // 1 投目が S18 に入った。
-    expect(reviewVisit(302, ['T18', 'T20'], ['S18', 'T20'])[1].planNoteJa).toBeUndefined();
+    // 299 の計画 T19 → T19 → S18 で、1 投目が S19 に落ちた。2 投目の評価は下がるが、計画の続きではない。
+    const missed = reviewVisit(299, ['T19', 'T19'], ['S19', 'T19'])[1];
+    expect(missed.verdict).toBe('SETUP_MISTAKE');
+    expect(missed.planNoteJa).toBeUndefined();
+    expect(reviewVisit(299, ['T19', 'T19'])[1].planNoteJa).toBeDefined();
     // T20 を狙って、たまたま計画の T18 に入った。
     expect(reviewVisit(302, ['T20', 'T20'], ['T18', 'T20'])[1].planNoteJa).toBeUndefined();
     // 2 投目の狙いが計画と違う。
@@ -80,6 +85,24 @@ describe('計画どおりの投に添える説明', () => {
 
   it('その投の着弾が外れても、狙いが計画どおりなら添える（評価するのは狙いだけ）', () => {
     expect(reviewVisit(302, ['T18', 'T20'], ['T18', 'S20'])[1].planNoteJa).toBeDefined();
+    // 112 の計画 T20 → S20 → D16 で、S20 を狙った投が T20 に入って BUST した。
+    expect(reviewVisit(112, ['T20', 'S20'], ['T20', 'T20'])[1].planNoteJa).toBeDefined();
+  });
+
+  it('計画の無い残り 351 以上から始めたビジットには添えない', () => {
+    const second = reviewVisit(380, ['T20', 'S1'])[1];
+    expect(second.verdict).toBe('NOT_EVALUATED');
+    expect(second.planNoteJa).toBeUndefined();
+  });
+
+  it('得意ダブルの設定で計画が変われば、注記もその計画に合わせる（159 の D20）', () => {
+    const aims = ['T20', 'S20', 'T13'];
+    const [plain, preferred] = [{}, { preferredDoubles: ['D20'] }].map(
+      (options) => reviewVisit(159, aims, aims, 3, options)[1],
+    );
+    expect(plain.verdict).toBe(preferred.verdict);
+    expect(plain.planNoteJa).toBeUndefined();
+    expect(preferred.planNoteJa).toContain('計画（T20 → S20 → T13）の続き');
   });
 
   it('計画は、実戦入力と同じ主目標の設定で求める', () => {
