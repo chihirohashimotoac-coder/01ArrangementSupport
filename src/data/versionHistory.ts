@@ -25,6 +25,18 @@ export interface VersionHistoryEntry {
 /** 新しい順。先頭が現在の版。 */
 export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
   {
+    label: 'v1.10.2 計画と振り返りの基準の違い・PPR の数え方の説明',
+    date: '2026-12-25',
+    summary:
+      '計画の続きと別例が違う理由、SIMULATION の振り返りと計画の基準の違い、PPR の数え方の説明を追加しました。推奨ルート・順位・振り返りの判定・PPR の計算・保存済みのデータは変えていません。',
+    changes: [
+      '実戦入力で計画の続きと別例が違い、外れたときにテンパイを残せるかどうかに差があるときは、その理由を表示します（例: 302 で T18 に入ったあと、172 で T20・T20 と入ったあと）。',
+      'SIMULATION の振り返りで、計画どおりに投げた狙いが「もっと良い狙いあり」などになったときは、計画の続きであることと、判断の基準が違うことを添えます。',
+      'SIMULATION の PPR と最初の 9 投の PPR は、実際に投げた本数で割る「実投数ベース・3投換算」であることを、設定・結果・用語の説明に明記しました。CALLER の 3DA との数え方の違いも載せています。',
+    ],
+    current: true,
+  },
+  {
     label: 'v1.10.1 TRAINING の出題と採点の修正',
     date: '2026-12-25',
     summary:
@@ -35,7 +47,6 @@ export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
       'トリプルに入ると BUST するナンバーを「どちらに入っても上がれる」と説明していた誤りを直し、正解に数えないようにしました。',
       '途中のトレーニングは、更新後も同じ問題から再開できます。これまでの学習履歴の正誤は書き換えません。',
     ],
-    current: true,
   },
   {
     label: 'v1.10.0 CALLER モードの追加（コーラー練習）',

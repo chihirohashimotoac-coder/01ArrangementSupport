@@ -8,7 +8,7 @@ import { findDart, parseRoute } from '../../domain/dart';
 import { MAX_CHECKOUT, MAX_SETUP_REMAINING } from '../../domain/checkoutRules';
 import { suggestFor } from './suggest';
 import { createReferenceVisit, createVisit, recordThrow, undoThrow, type VisitState } from './visit';
-import { followVisitPlan, recommendedDartIdsOf } from './visitPlan';
+import { followVisitPlan, recommendedDartIdsOf, visitPlanInsuranceNoteJa } from './visitPlan';
 
 const throwAll = (visit: VisitState, ids: readonly string[]) =>
   ids.reduce((state, id) => recordThrow(state, findDart(id)!), visit);
@@ -115,5 +115,65 @@ describe('全件', () => {
       }
     }
     expect(violations).toEqual([]);
+  });
+});
+
+describe('計画と別例の、シングルへ落ちたときの差（F4 / 2026-12-25 監査）', () => {
+  /** 計画どおりに進めたとき、差の説明が出る場面をすべて集める。 */
+  function insuranceNotes(options: Parameters<typeof followVisitPlan>[1]) {
+    const notes = new Map<string, string>();
+    for (let start = 2; start <= MAX_SETUP_REMAINING; start += 1) {
+      for (const darts of [3, 2] as const) {
+        const plan = recommendedDartIdsOf(suggestFor(start, darts, options)) ?? [];
+        let visit = createReferenceVisit(start, darts);
+        for (const id of plan.slice(0, -1)) {
+          visit = recordThrow(visit, findDart(id)!);
+          const note = visitPlanInsuranceNoteJa(visit, followVisitPlan(visit, options));
+          if (note !== null) notes.set(`${start}/${darts}→${visit.remaining}/${visit.dartsLeft}`, note);
+        }
+      }
+    }
+    return notes;
+  }
+
+  it('全開始点で、差があるのは 299・302・306 の 2 投目と、最終投の 4 件だけ。残りと可否が計算と一致する', () => {
+    expect(Object.fromEntries(insuranceNotes({}))).toEqual({
+      '299/3→242/2':
+        '別例が違う理由: T19 は、S19 に落ちると残り 223・1 本になり、このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。T18 なら、S18 に落ちても残り 224・1 本で作れます。推奨は計画の続きのままです。',
+      '302/3→248/2':
+        '別例が違う理由: T20 は、S20 に落ちると残り 228・1 本になり、このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。T18 なら、S18 に落ちても残り 230・1 本で作れます。推奨は計画の続きのままです。',
+      '306/3→249/2':
+        '別例が違う理由: T20 は、S20 に落ちると残り 229・1 本になり、このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。T19 なら、S19 に落ちても残り 230・1 本で作れます。推奨は計画の続きのままです。',
+      // 最終投は、縦にずれたとき（T → S、D → S・盤外、S → T・D）の残りで比べる。
+      '171/3→51/1':
+        '別例との違い: S16 は、T16 に入っても残り 3、D16 に入っても残り 19 で、次のラウンドに上がれる残りになります。別例の S19 は、T19 に入ると BUST します。推奨は計画の続きのままです。',
+      '172/3→52/1':
+        '別例との違い: S16 は、T16 に入っても残り 4、D16 に入っても残り 20 で、次のラウンドに上がれる残りになります。別例の S20 は、T20 に入ると BUST します。推奨は計画の続きのままです。',
+      '180/3→60/1':
+        '別例との違い: S19 は、T19 に入っても残り 3、D19 に入っても残り 22 で、次のラウンドに上がれる残りになります。別例の S20 は、T20 に入ると BUST します。推奨は計画の続きのままです。',
+      '252/2→195/1':
+        '別例が違う理由: T19 は、S19 に入ると残り 176 で、次のラウンドに上がれる残りになりません。別例の D-BULL は、S-BULL に入っても残り 170 で、次のラウンドに上がれる残りになります。推奨は計画の続きのままです。',
+    });
+  }, 30_000);
+
+  it('得意ダブル・主目標の設定を変えても、同じ条件で動的に決まる', () => {
+    const midway = ['299/3→242/2', '302/3→248/2', '306/3→249/2'];
+    expect([...insuranceNotes({ fallbackPreferredDoubles: ['D16'] }).keys()]).toEqual([
+      '171/3→51/1',
+      '172/3→52/1',
+      '180/3→60/1',
+      '252/2→195/1',
+      ...midway,
+    ]);
+    // 主目標 T19 では計画そのものが変わるので、最終投の対象も変わる。
+    expect([...insuranceNotes({ mainTarget: 'T19' }).keys()]).toEqual([
+      '174/3→60/1',
+      '252/2→195/1',
+      ...midway,
+    ]);
+  }, 30_000);
+
+  it('計画の続きが無ければ出さない', () => {
+    expect(visitPlanInsuranceNoteJa(createVisit(302), null)).toBeNull();
   });
 });

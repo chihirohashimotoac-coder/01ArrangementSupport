@@ -19,7 +19,7 @@ import { analyzeAimArea } from '../engine/aimArea/aimArea';
 import { selectMyRoute } from '../engine/ranking/checkoutRanking';
 import { practicalLastDartReasonViews } from '../engine/simulation/lastDartChoice';
 import type { VisitState } from '../engine/recovery/visit';
-import { followVisitPlan } from '../engine/recovery/visitPlan';
+import { followVisitPlan, visitPlanInsuranceNoteJa } from '../engine/recovery/visitPlan';
 import { useVisit } from '../hooks/useVisit';
 import { usePreferences } from '../hooks/usePreferences';
 import { ENTRY_BAR_RESERVE_REM, entryScrollOffset } from './entryBarLayout';
@@ -377,6 +377,7 @@ export function PracticePage({
     [selectedRoute, visit, suggestOptions, suggestion],
   );
   const planDiverges = planFollow !== null && planFollow.alternativeDartIds !== null;
+  const planInsuranceNote = visitPlanInsuranceNoteJa(visit, planFollow);
 
   /**
    * MY ROUTE は得意ダブルを優先し、基準ルート加点を外して並べ替える。
@@ -874,6 +875,11 @@ export function PracticePage({
                 onDartFocus={focusDefaultDart}
                 focusedDartId={focusedDartId}
               />
+              {planInsuranceNote !== null && (
+                <p className="practice__line-example-text" data-testid="plan-insurance-note">
+                  {planInsuranceNote}
+                </p>
+              )}
             </section>
           )}
 

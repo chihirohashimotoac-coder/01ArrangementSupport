@@ -13,6 +13,7 @@ import {
   FIRST9_HELP_JA,
   MAX_MISS_CRITERION_JA,
   MAX_MISS_GUIDE,
+  PPR_BASIS_JA,
   PPR_GUIDE_ROWS,
   SETTINGS_HELP_SUMMARY_JA,
 } from '../engine/simulation/settingsGuide';
@@ -419,7 +420,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
           </fieldset>
 
           <fieldset className="simulation__field">
-            <legend>プレイヤー能力（501 基準の実戦 PPR）</legend>
+            <legend>プレイヤー能力（501 基準の PPR・実投数ベース・3投換算）</legend>
             <label className="simulation__slider">
               <span>
                 FIRST 9 PPR
@@ -474,8 +475,12 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
                 </dd>
               </dl>
               <p className="simulation__help-criterion">
-                <strong>設定目安</strong>: ふだん 501 が何投で終わるかで選びます
-                （PPR = 501 ÷ 投数 × 3）。
+                <strong>FIRST 9 の設定目安</strong>: 最初に投げた 9 本の得点の合計で選びます
+                （PPR = 合計 ÷ 9 × 3）。
+              </p>
+              <p className="simulation__help-criterion">
+                <strong>AVERAGE の設定目安</strong>: ふだん 501 が何投で終わるかで選びます
+                （PPR = 501 ÷ 投数 × 3。下の表）。{PPR_BASIS_JA}
               </p>
               <ul className="simulation__help-rows" data-testid="sim-help-ppr-rows">
                 {PPR_GUIDE_ROWS.map((row) => (
@@ -833,7 +838,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
                 <dd data-testid="sim-summary-darts">{review.summary.totalDarts}</dd>
               </div>
               <div>
-                <dt>PPR（3投平均）</dt>
+                <dt>PPR（実投数ベース・3投換算）</dt>
                 <dd data-testid="sim-summary-ppr">{review.summary.ppr.toFixed(2)}</dd>
               </div>
               <div>
@@ -846,7 +851,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
               </div>
             </dl>
             <p className="simulation__result-sub">
-              最初の9投のPPR{' '}
+              最初の9投のPPR（実投数ベース・3投換算）{' '}
               <strong data-testid="sim-summary-first9">{review.summary.first9Ppr.toFixed(2)}</strong>
               {review.summary.totalDarts < 9 && `（${review.summary.totalDarts} 投で平均）`}
             </p>
@@ -1045,6 +1050,14 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
                                 </details>
                               </>
                             )}
+                            {throwReview.planNoteJa !== undefined && (
+                              <p
+                                className="simulation__review-explain"
+                                data-testid={`sim-plan-${throwReview.record.dartIndex}`}
+                              >
+                                {throwReview.planNoteJa}
+                              </p>
+                            )}
                             {IMPROVEMENT_PRIORITY[throwReview.verdict] !== undefined && (
                               <ReviewSuggestions
                                 suggestions={suggestionsOf(throwReview)}
@@ -1123,6 +1136,11 @@ function HighlightThrow({
         </span>
       </p>
       <p className="simulation__review-explain">{review.noteJa}</p>
+      {review.planNoteJa !== undefined && (
+        <p className="simulation__review-explain" data-testid={`${testId}-plan`}>
+          {review.planNoteJa}
+        </p>
+      )}
       {showAlternative && focus.suggestions !== null && (
         <ReviewSuggestions suggestions={focus.suggestions} testId={`${testId}-alt`} />
       )}

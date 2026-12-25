@@ -2011,6 +2011,39 @@ describe('1-6 狙いどおりに入っているあいだは計画を続ける（
   });
 });
 
+describe('F4: 計画と別例の差を説明する', () => {
+  it('302 で T18 に入ったら、別例が違う理由を出す（見出しと推奨は変えない）', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openSetupWith(user, '302');
+    await openRecovery(user);
+    await user.click(screen.getByTestId('segment-t18'));
+    expect(screen.getByTestId('plan-heading')).toHaveTextContent('計画の続き（推奨）');
+    expect(screen.getByTestId('plan-insurance-note')).toHaveTextContent('S20 に落ちると残り 228・1 本');
+    expect(screen.getByRole('heading', { name: /別例（推奨ではありません）/ })).toBeInTheDocument();
+  });
+
+  it('最終投でも、ミスしたときの残りに差があれば示す（172 で T20 → T20 のあと）', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openSetupWith(user, '172');
+    await openRecovery(user);
+    await user.click(screen.getByTestId('segment-t20'));
+    await user.click(screen.getByTestId('segment-t20'));
+    expect(screen.getByTestId('plan-insurance-note')).toHaveTextContent('別例の S20 は、T20 に入ると BUST します');
+  });
+
+  it('実質的な差が無い別例（107 で T19 のあと）には理由を出さない', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openCheckoutWith(user, '107');
+    await openRecovery(user);
+    await user.click(screen.getByTestId('segment-t19'));
+    expect(screen.getByTestId('plan-route')).toBeInTheDocument();
+    expect(screen.queryByTestId('plan-insurance-note')).toBeNull();
+  });
+});
+
 describe('監査フェーズ 2 / 2-9: SETUP から 170 以下になったときの補足', () => {
   it('250 → T20・T20・S20 で 110 になったら、補足を CHECKOUT 側の文言にする', async () => {
     const user = userEvent.setup();
