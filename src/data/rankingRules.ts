@@ -160,6 +160,8 @@ export const SETUP_REASON_WEIGHTS: Readonly<Record<SetupReasonCode, number>> = {
   SETUP_LAST_DART_MISS_KEEPS_TENPAI: 40,
   /** 表示のみ（BEST の 1 投目が主目標でない理由の説明。監査フェーズ 2 / 2-2）。順位には効かない。 */
   SETUP_WHY_NOT_MAIN_TARGET: 0,
+  /** 表示のみ（2 投目以降を変えた理由の説明。A-38）。順位には効かない。 */
+  SETUP_SECOND_DART_RECOVERS: 0,
 };
 
 /**

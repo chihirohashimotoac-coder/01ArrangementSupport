@@ -126,6 +126,22 @@ export interface ReasonContext {
   readonly standardRouteText?: string | null;
   /** 主目標と BEST の 1 投目の比較（SETUP_WHY_NOT_MAIN_TARGET 用）。 */
   readonly mainTargetComparison?: MainTargetComparison | null;
+  /** 2 投目以降を変える前後の比較（SETUP_SECOND_DART_RECOVERS 用）。 */
+  readonly secondDartChange?: SecondDartChange | null;
+}
+
+/** 2 投目のシングル落ちに備えて 2 投目以降を変えたとき（A-38）の、変更前後の 2 投目とシングル落ちの残り。 */
+export interface SecondDartChange {
+  readonly before: SecondDartOption;
+  readonly after: SecondDartOption;
+}
+
+interface SecondDartOption {
+  readonly routeText: string;
+  readonly leave: number;
+  readonly secondText: string;
+  readonly secondMissText: string;
+  readonly secondMissLeave: number;
 }
 
 /**
@@ -537,6 +553,19 @@ const SETUP_TEMPLATES: Record<SetupReasonCode, ReasonTemplate> = {
       ctx.mainTargetComparison
         ? whyNotMainTargetJa(ctx.mainTargetComparison)
         : { summary: '主目標から始めるより評価が高い入り方です。', detail: null },
+  },
+  SETUP_SECOND_DART_RECOVERS: {
+    polarity: 'positive',
+    label: '2 投目の選び方',
+    render: ({ secondDartChange: change }) =>
+      change
+        ? {
+            summary:
+              `2 投目に ${change.before.secondText} を狙うと、${change.before.secondMissText} に落ちたとき残り ${change.before.secondMissLeave}・あと 1 本でテンパイを作れません。` +
+              `${change.after.secondText} なら、${change.after.secondMissText} に落ちても残り ${change.after.secondMissLeave}・あと 1 本で作れます。`,
+            detail: `だから、${change.before.routeText}（${change.before.leave} 残し）ではなく、${change.after.routeText}（${change.after.leave} 残し）を計画にしています。`,
+          }
+        : { summary: '2 投目がシングルに落ちてもテンパイを作れる組み立てです。', detail: null },
   },
   SETUP_LAST_DART_MISS_KEEPS_TENPAI: {
     polarity: 'positive',

@@ -101,6 +101,8 @@ export const SETUP_REASON_CODES = [
    * 同じナンバーのシングルへ落ちたとき、テンパイを作れるかを比べる（表示のみ。監査フェーズ 2 / 2-2）。
    */
   'SETUP_WHY_NOT_MAIN_TARGET',
+  /** 2 投目のシングル落ちに備えて、2 投目以降を変えた理由（表示のみ。docs/APPROVALS.md A-38）。 */
+  'SETUP_SECOND_DART_RECOVERS',
 ] as const;
 
 export type SetupReasonCode = (typeof SETUP_REASON_CODES)[number];

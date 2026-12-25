@@ -945,7 +945,7 @@ describe('v1.2 UX（答えを先に見せる）', () => {
       .getAllByRole('button', { name: /投目/ })
       .map((chip) => chip.getAttribute('data-dart'));
     expect(chips[0]).toBe('T18');
-    expect(best.textContent).toContain('残り 170');
+    expect(best.textContent).toContain('残り 134');
     // 監査フェーズ 2 / 2-2: BEST の要約は、T18 から入る理由（T20 → S20 との比較）。
     expect(best.textContent).toContain('T20 を狙って S20 に入ると、残り 282・あと 2 本ではテンパイを作れません。');
     expect(best.textContent).toContain('T18 を狙って S18 に入っても、残り 284・あと 2 本でまだテンパイを作るチャンスが残ります。');
@@ -1519,9 +1519,9 @@ describe('v1.3.1 CHECKOUT 不能時の NEXT VISIT', () => {
  *     OTHER     T19 → T12 → D12
  *     57 / 2 本  STANDARD S17 → D20
  *   SETUP 302
- *     BEST      T20 → T20 → S18
- *     OTHER     T20 → T20 → S15
- *     242 / 2 本 BEST S18 → T18 ／ 245 / 2 本 BEST T20 → S18
+ *     BEST      T18 → T18 → T20
+ *     OTHER     T18 → T18 → T11
+ *     242 / 2 本 BEST T18 → S18 ／ 245 / 2 本 BEST T18 → T18
  */
 describe('v1.3.3 選んだルートを実戦入力へ引き継ぐ', () => {
   function setPreferredDoubles(doubles: readonly string[]) {
@@ -1601,7 +1601,7 @@ describe('v1.3.3 選んだルートを実戦入力へ引き継ぐ', () => {
     await openSetupWith(user, '302');
     await openRecovery(user);
 
-    expect(highlightedDarts()).toEqual(['S18', 'T18', 'T20'].sort());
+    expect(highlightedDarts()).toEqual(['T18', 'T20']);
     await user.click(screen.getByTestId('segment-t20'));
     // 242 / 2 本の BEST。
     expect(nextRoute()).toEqual(['T18', 'S18']);
@@ -1720,21 +1720,21 @@ describe('v1.3.3 選んだルートを実戦入力へ引き継ぐ', () => {
     render(<App />);
     await openSetupWith(user, '302');
 
-    await user.click(chipOf(screen.getByTestId('setup-T18-T18-D17'), 1));
-    expect(highlightedDarts()).toEqual(['D17', 'T18'].sort());
+    await user.click(chipOf(screen.getByTestId('setup-T18-T18-T11'), 1));
+    expect(highlightedDarts()).toEqual(['T11', 'T18']);
 
     await user.click(screen.getByTestId('segment-t18'));
-    // 248 / 2 本の BEST は T18 → T18 だが、選んだ続き（T18 → D17）を案内する。
-    expect(nextRoute()).toEqual(['T18', 'D17']);
+    // 248 / 2 本の BEST は T18 → T18 だが、選んだ続き（T18 → T11）を案内する。
+    expect(nextRoute()).toEqual(['T18', 'T11']);
     await user.click(screen.getByTestId('segment-t18'));
-    expect(nextRoute()).toEqual(['D17']);
+    expect(nextRoute()).toEqual(['T11']);
   });
 
   it('SETUP の OTHER ROUTE で外したら、現在の BEST へ自動で戻る', async () => {
     const user = userEvent.setup();
     render(<App />);
     await openSetupWith(user, '302');
-    await user.click(chipOf(screen.getByTestId('setup-T18-T18-D17'), 1));
+    await user.click(chipOf(screen.getByTestId('setup-T18-T18-T11'), 1));
 
     // T18 の予定に対して T19。302 - 57 = 245 / 2 本の BEST へ戻る。
     await user.click(screen.getByTestId('segment-t19'));
@@ -1762,11 +1762,11 @@ describe('v1.3.3 選んだルートを実戦入力へ引き継ぐ', () => {
     render(<App />);
     await openSetupWith(user, '302');
 
-    await user.click(chipOf(screen.getByTestId('setup-T18-T18-D17'), 1));
-    expect(highlightedDarts()).toEqual(['D17', 'T18'].sort());
+    await user.click(chipOf(screen.getByTestId('setup-T18-T18-T11'), 1));
+    expect(highlightedDarts()).toEqual(['T11', 'T18']);
 
     await user.click(chipOf(screen.getByTestId('standard-route'), 1));
-    expect(highlightedDarts()).toEqual(['S18', 'T18', 'T20'].sort());
+    expect(highlightedDarts()).toEqual(['T18', 'T20']);
   });
 
   it('1 投入力したあとでも、いまの残りに出ているルートを選べる', async () => {
@@ -2012,14 +2012,15 @@ describe('1-6 狙いどおりに入っているあいだは計画を続ける（
 });
 
 describe('F4: 計画と別例の差を説明する', () => {
-  it('302 で T18 に入ったら、別例が違う理由を出す（見出しと推奨は変えない）', async () => {
+  it('302 で T18 に入ったあとは 2 投目もシングル落ちに耐えるので、理由を出さない（A-38。別例は残る）', async () => {
     const user = userEvent.setup();
     render(<App />);
     await openSetupWith(user, '302');
     await openRecovery(user);
     await user.click(screen.getByTestId('segment-t18'));
     expect(screen.getByTestId('plan-heading')).toHaveTextContent('計画の続き（推奨）');
-    expect(screen.getByTestId('plan-insurance-note')).toHaveTextContent('S20 に落ちると残り 228・1 本');
+    expect(screen.getByTestId('plan-route')).toHaveTextContent('T18 → T18 → T20 の続き');
+    expect(screen.queryByTestId('plan-insurance-note')).toBeNull();
     expect(screen.getByRole('heading', { name: /別例（推奨ではありません）/ })).toBeInTheDocument();
   });
 

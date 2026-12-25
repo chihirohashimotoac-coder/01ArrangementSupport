@@ -99,11 +99,11 @@ function verifyReproduction(): void {
   for (let r = 171; r <= 350; r += 1) {
     for (let d = 1; d <= 3; d += 1) {
       const engine = rankSetupRoutes(r, d).slice(0, 5);
-      const trial = setupState(r, d, SETUP_OPTION_A).leaders;
-      const n = Math.min(engine.length, trial.length);
+      const trial = setupState(r, d, SETUP_ENGINE).leaders;
       const same =
-        n > 0 &&
-        engine.slice(0, n).every(
+        engine.length > 0 &&
+        engine.length === trial.length &&
+        engine.every(
           (route, i) => route.key === trial[i].key && Math.abs(route.score - trial[i].score) <= 1e-9,
         );
       if (!same) setupMismatch += 1;
@@ -117,7 +117,7 @@ function verifyReproduction(): void {
   if (checkoutMismatch + myRouteMismatch + setupMismatch > 0 || !weightsMatch) failures += 1;
   line('## 0. 実装後のエンジンと、承認した案の試算の照合');
   line();
-  line('承認（2026-11-01、Q1〜Q8 すべて提案どおり）後は、CHECKOUT は `CHECKOUT_FLAGS_V2`、SETUP は案 A の試算と、');
+  line('承認（2026-11-01、Q1〜Q8 すべて提案どおり）後は、CHECKOUT は `CHECKOUT_FLAGS_V2`、SETUP は案 A に A-38（2 投目のシングル落ち、2026-12-25 承認）を足した試算と、');
   line('実装後のエンジンを全件照合する。承認前の照合（フラグをすべて外した試算 = 当時のエンジン）も食い違い 0 件だった。');
   line();
   line('| 対象 | 照合した状態 | 食い違い |');
@@ -127,7 +127,7 @@ function verifyReproduction(): void {
   line(`| SETUP 上位 5 件とスコア（171〜350 × 1〜3 本・総当たり） | 540 | ${setupMismatch} |`);
   line(`| 承認した重みと \`src/data/rankingRules.ts\` | 3 | ${weightsMatch ? 0 : 1} |`);
   line();
-  line('以下の「修正前」は試算のフラグを外した値（v1 の規則）、「修正後」は承認した案の値で、修正後はエンジンの出力と一致する。');
+  line('以下の「修正前」は試算のフラグを外した値（v1 の規則）、「修正後」は承認した案の値で、修正後はエンジンの出力と一致する（SETUP の 299・302・306 / 3 本は、のちの A-38 で変わったため除く）。');
   line();
 }
 
@@ -482,6 +482,8 @@ export const SETUP_OPTION_A: SetupV2Flags = {
   lastDartMissBonus: 40,
   mainTargetTieBreak: true,
 };
+/** 実装後のエンジン = 案 A + A-38（2026-12-25 承認）。差分表の「案 A」は 2026-11-01 の承認時のまま。 */
+const SETUP_ENGINE: SetupV2Flags = { ...SETUP_OPTION_A, secondDartRecovery: true };
 const SETUP_OPTION_B: SetupV2Flags = { ...SETUP_OPTION_A, thinTargetWeight: -12 };
 const SETUP_OPTION_C: SetupV2Flags = { ...SETUP_OPTION_A, lastDartNeighbor: 10 };
 

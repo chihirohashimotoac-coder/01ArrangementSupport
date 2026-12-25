@@ -460,7 +460,11 @@ test('LEFT プリセットは廃止されている（CHECKOUT / SETUP）', async
   await expect(page.locator('.score-input__presets')).toHaveCount(0);
 
   await page.getByTestId('score-input').fill('302');
-  await expect(page.getByTestId('standard-route')).toContainText('S18');
+  const chips = page.getByTestId('standard-route').getByRole('button', { name: /投目/ });
+  await expect(chips).toHaveCount(3);
+  for (const [index, dart] of ['T18', 'T18', 'T20'].entries()) {
+    await expect(chips.nth(index)).toHaveAttribute('data-dart', dart);
+  }
 });
 
 test('v1.2: 答えが先、盤面は「実際の着弾を入力」で開く', async ({ page }) => {

@@ -9,7 +9,7 @@
  *   Phase B: 上位だけ日本語の理由文を生成する
  * これにより 62^3 の総当たりでも体感遅延が出ない。
  */
-import { findDart, formatRoute, routeKey, type Dart } from '../../domain/dart';
+import { THROWABLE_DARTS, findDart, formatRoute, routeKey, type Dart } from '../../domain/dart';
 import {
   DARTS_PER_VISIT,
   MAX_SETUP_REMAINING,
@@ -449,6 +449,17 @@ export function rankSetupRoutes(
     (a, b) => b.score - a.score || b.mainPrefix - a.mainPrefix || a.key.localeCompare(b.key),
   );
 
+  const planned = slots;
+  const recovering =
+    allowUnsafe || darts !== DARTS_PER_VISIT
+      ? []
+      : secondDartRecoveryRoutes(remaining, slots[0].darts).map((route): Slot => {
+          const { score, scored, leave } = scoreSetupRoute(remaining, route, darts, mainTarget);
+          return { darts: route, total: scored, leave, score, key: routeKey(route), mainPrefix: 0 };
+        });
+  // 1 投目はどれも同じで、2 投目以降の主目標の本数では並べない（同点は表記順）。
+  if (recovering.length > 0) slots = recovering.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+
   const best = slots[0].score;
   const detailed: RankedSetupRoute[] = [];
   const seen = new Set<string>();
@@ -476,31 +487,89 @@ export function rankSetupRoutes(
    * エンジンの計算（isSingleMissTenpaiSafe）で比べ、文章は data/explanations.ts で組み立てる。表示のみで順位は変えない。
    */
   if (detailed.length > 0 && darts >= 2) {
-    const comparison = mainTargetComparisonOf(remaining, darts, mainTarget, detailed);
-    if (comparison !== null) {
-      const rendered = renderSetupReason('SETUP_WHY_NOT_MAIN_TARGET', {
-        ...WHY_NOT_MAIN_CONTEXT,
-        remaining: detailed[0].leave,
-        mainTargetComparison: comparison,
-      });
-      const reason: SetupReason = {
-        code: 'SETUP_WHY_NOT_MAIN_TARGET',
-        weight: SETUP_REASON_WEIGHTS.SETUP_WHY_NOT_MAIN_TARGET,
-        polarity: rendered.polarity,
-        label: rendered.label,
-        summary: rendered.summary,
-        detail: rendered.detail,
-      };
-      detailed[0] = { ...detailed[0], reasons: [reason, ...detailed[0].reasons] };
-    }
+    // 1 投目は A-38 で絞る前の候補で決まるので、理由もその候補で比べる。
+    const comparison = mainTargetComparisonOf(
+      remaining,
+      darts,
+      mainTarget,
+      recovering.length > 0 ? planned : detailed,
+    );
+    const notes = [
+      comparison && displayReason('SETUP_WHY_NOT_MAIN_TARGET', detailed[0].leave, { mainTargetComparison: comparison }),
+      recovering.length > 0 &&
+        displayReason('SETUP_SECOND_DART_RECOVERS', detailed[0].leave, {
+          secondDartChange: {
+            before: secondDartOptionOf(remaining, planned[0]),
+            after: secondDartOptionOf(remaining, detailed[0]),
+          },
+        }),
+    ].filter((note) => !!note);
+    detailed[0] = { ...detailed[0], reasons: [...notes, ...detailed[0].reasons] };
   }
 
   rankingCache.set(cacheKey, detailed);
   return detailed.slice(0, limit);
 }
 
-/** SETUP_WHY_NOT_MAIN_TARGET の文を組み立てるときの、使わない項目の既定値。 */
-const WHY_NOT_MAIN_CONTEXT: ReasonContext = {
+/**
+ * 3 本持ちの第 1 候補が、2 投目のトリプルのシングル落ちでテンパイを失うときに、代わりに選ぶルート
+ * （docs/APPROVALS.md A-38）。第 1 候補の 2 投目に問題が無いか、代わりが無ければ空。
+ *
+ *   - 1 投目は第 1 候補と同じ
+ *   - 2 投目は、シングルへ落ちてもテンパイを作れるトリプル
+ *   - 3 投目は BULL 以外のダブルを使わず、同じナンバーのトリプルでもテンパイが残るならシングルを直接狙わない
+ */
+function secondDartRecoveryRoutes(
+  remaining: number,
+  [first, second]: readonly Dart[],
+): (readonly Dart[])[] {
+  const left = remaining - first.score;
+  const survivesSingle = (dart: Dart) =>
+    dart.kind === 'triple' && isSingleMissTenpaiSafe(left, dart, DARTS_PER_VISIT - 1);
+  if (second.kind !== 'triple' || survivesSingle(second)) return [];
+
+  const leavesTenpai = (leave: number) => leave >= MIN_CHECKOUT && evaluateLeave(leave).checkoutable;
+  return THROWABLE_DARTS.filter(survivesSingle).flatMap((next) =>
+    THROWABLE_DARTS.filter((last) => {
+      const leave = left - next.score - last.score;
+      if (last.kind === 'double' || !leavesTenpai(leave)) return false; // D-BULL は kind が 'bull'
+      return last.kind !== 'single' || !leavesTenpai(leave - 2 * last.score);
+    }).map((last) => [first, next, last]),
+  );
+}
+
+/** 2 投目がトリプルのルートの、2 投目とシングル落ちの残り（SETUP_SECOND_DART_RECOVERS 用）。 */
+function secondDartOptionOf(remaining: number, { darts, leave }: Pick<RankedSetupRoute, 'darts' | 'leave'>) {
+  const [first, second] = darts;
+  const miss = singleMissDartOf(second)!;
+  return {
+    routeText: formatRoute(darts),
+    leave,
+    secondText: formatRoute([second]),
+    secondMissText: formatRoute([miss]),
+    secondMissLeave: remaining - first.score - miss.score,
+  };
+}
+
+/** BEST にだけ添える、表示専用（重み 0）の理由。 */
+function displayReason(
+  code: 'SETUP_WHY_NOT_MAIN_TARGET' | 'SETUP_SECOND_DART_RECOVERS',
+  leave: number,
+  context: Partial<ReasonContext>,
+): SetupReason {
+  const rendered = renderSetupReason(code, { ...DISPLAY_REASON_CONTEXT, remaining: leave, ...context });
+  return {
+    code,
+    weight: SETUP_REASON_WEIGHTS[code],
+    polarity: rendered.polarity,
+    label: rendered.label,
+    summary: rendered.summary,
+    detail: rendered.detail,
+  };
+}
+
+/** 表示専用の理由の文を組み立てるときの、使わない項目の既定値。 */
+const DISPLAY_REASON_CONTEXT: ReasonContext = {
   remaining: 0,
   dartsAvailable: DARTS_PER_VISIT,
   routeText: '',
@@ -526,7 +595,7 @@ function mainTargetComparisonOf(
   remaining: number,
   darts: number,
   mainTarget: string,
-  ranked: readonly RankedSetupRoute[],
+  ranked: readonly Pick<RankedSetupRoute, 'darts' | 'leave'>[],
 ): MainTargetComparison | null {
   const best = ranked[0];
   const bestFirst = best.darts[0];
@@ -552,7 +621,7 @@ function mainTargetComparisonOf(
     bestMissTenpai: canReachTenpai(bestMissLeave, darts - 1),
     dartsAfterMiss: darts - 1,
     bestLeave: best.leave,
-    mainBestRouteText: mainBest?.routeText ?? null,
+    mainBestRouteText: mainBest === null ? null : formatRoute(mainBest.darts),
     mainBestLeave: mainBest?.leave ?? null,
   };
 }

@@ -476,14 +476,14 @@ const harness = {
 
   /**
    * Phase 4: アプリの保存先（CALLER_DB_NAME）へ、長い試合の終わった履歴を count 件入れる（消さずに足す）。
-   * 1 件はいちばん低い実力の 2 人・Bo9 を visits 件まで実際に確定して作り、残りはその行と明細を別の id で複製する。
+   * 1 件はいちばん低い実力の 2 人・Bo9 を visits 件まで実際に確定して作り（その件数まで決着しない乱数の種を使う）、残りはその行と明細を別の id で複製する。
    */
   seedLongHistories: async (count: number, visits: number) => {
     const store = new IndexedDbCallerStore(CALLER_DB_NAME);
     const low = CALLER_PRESETS[0];
     const ability = { first9: low.first9, average: low.average };
     const settings = { ...CONTRACT_SETTINGS, players: 2 as const, bestOf: 9 as const, abilities: [ability, ability], presetIds: [low.id, low.id] };
-    let s = beginVisit(createSession(settings, 11, 'seed', 0));
+    let s = beginVisit(createSession(settings, 23, 'seed', 0));
     let made = 0;
     try {
       await store.saveSnapshot(s, -1);

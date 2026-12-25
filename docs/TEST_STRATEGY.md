@@ -139,7 +139,7 @@ Excel の「OK」は信用しません。さらに「—（不成立）」が本
 | 着弾モデル v3（1〜9 投目と後半の σ、全組み合わせで有限・0 以上、単調性、届かない Average の扱い） | `src/engine/simulation/accuracy.test.ts`、`src/App.simulation.test.tsx` |
 
 試算（`scripts/lib/tacticsV2Trial.ts`）と実装後のエンジンの一致は `npm run audit:tactics-v2` で照合する
-（CHECKOUT は全ルートの並び・推奨度・スコア・理由コード、SETUP は 540 状態の第 1 候補）。
+（CHECKOUT は全ルートの並び・推奨度・スコア・理由コード、SETUP は 540 状態の上位 5 件の件数・並び・スコア）。
 
 ### S-BULL 231〜235 / 271〜275
 
