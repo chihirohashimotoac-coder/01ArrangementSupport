@@ -23,7 +23,7 @@ import {
   type SetupAdjustmentCandidate,
 } from './setupQuestions';
 import { gradeAnswer } from './grade';
-import { buildFeedback } from './feedback';
+import { buildFeedback, recommendedAnswerOf } from './feedback';
 import type { TrainingQuestion } from './model';
 
 const FULL_RANGE = { min: 171, max: 350 };
@@ -167,7 +167,8 @@ describe('SETUP 1 投調整の候補 invariant', () => {
         violations.push(`${label}: arithmetic`);
       }
       const question = buildSetupAdjustmentQuestion(candidate, 0);
-      const graded = gradeAnswer(question, [candidate.recommended]);
+      // candidate.recommended は出題の分類用。採点は、画面に出す模範解答で確かめる。
+      const graded = gradeAnswer(question, recommendedAnswerOf(question));
       if (!graded.ruleValid || !graded.learningCorrect) violations.push(`${label}: grader`);
     }
     expect(candidates.length).toBeGreaterThan(0);

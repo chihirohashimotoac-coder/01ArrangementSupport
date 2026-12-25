@@ -164,6 +164,30 @@ function settingsSummaryOf(settings: TrainingSettings): string {
 const scrollBehavior = (): ScrollBehavior =>
   (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false) ? 'auto' : 'smooth';
 
+/**
+ * 採点済みの問題を再開したとき、回答したときの採点（学習履歴）と、いまの基準の採点が違うなら知らせる。
+ * 途中経過には採点結果を保存していないので、更新で基準が変わると画面と履歴が食い違うため。
+ */
+function regradedNoteOf(
+  question: TrainingQuestion,
+  answer: readonly string[],
+  graded: GradeResult,
+): string | null {
+  const record = [...loadHistory().records].reverse().find(
+    (item) =>
+      item.format === question.format &&
+      item.problemKey === question.problemKey &&
+      item.answer.join() === answer.join(),
+  );
+  if (record === undefined) {
+    return '回答したときの採点の記録が見つからないため、上の判定と下の結果は、いまの基準で採点し直した参考表示です。';
+  }
+  if (record.learningCorrect === graded.learningCorrect && record.grade === graded.grade) return null;
+  return `回答したときの採点は「${record.learningCorrect ? '正解' : '不正解'}（推奨度 ${
+    record.grade ?? '—'
+  }）」で、学習履歴はそのまま残ります。上の判定と下の結果は、いまの基準で採点し直した参考表示です。`;
+}
+
 export function TrainingPage({ onContextChange, onSessionActiveChange }: TrainingPageProps = {}) {
   const [settings, setSettings] = useState<TrainingSettings>(DEFAULT_TRAINING_SETTINGS);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -171,6 +195,7 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
   const [answer, setAnswer] = useState<Dart[]>([]);
   const [result, setResult] = useState<GradeResult | null>(null);
   const [feedback, setFeedback] = useState<TrainingFeedback | null>(null);
+  const [regradedNote, setRegradedNote] = useState<string | null>(null);
   const [history, setHistory] = useState<TrainingHistory>(() => loadHistory());
   const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -222,6 +247,7 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
     setAnswer([]);
     setResult(null);
     setFeedback(null);
+    setRegradedNote(null);
     startedAt.current = performance.now();
     setRemainingSeconds(nextSettings.timeLimitSeconds);
   }, []);
@@ -303,6 +329,7 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
     setAnswer([]);
     setResult(null);
     setFeedback(null);
+    setRegradedNote(null);
     startedAt.current = performance.now();
     setRemainingSeconds(session?.settings.timeLimitSeconds ?? null);
     scrollToStage.current = true;
@@ -333,6 +360,7 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
         const graded = gradeAnswer(current, answerDarts);
         setResult(graded);
         setFeedback(buildFeedback(current, answerDarts, graded));
+        setRegradedNote(regradedNoteOf(current, saved.answer, graded));
       } else {
         setResult(null);
         setFeedback(null);
@@ -840,6 +868,11 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
               >
                 {feedback.verdictJa}
               </p>
+              {regradedNote !== null && (
+                <p className="training__difference" data-testid="training-regraded">
+                  {regradedNote}
+                </p>
+              )}
 
               {/* 2. あなたの回答 / 3. その結果 */}
               <div className="training__compare">
@@ -892,8 +925,19 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
               {result.setupEvaluation && (
                 <RouteCard
                   testId="training-answer-route"
-                  badge={result.assumesTriple === true ? 'トリプルに入った場合' : 'あなたの回答'}
-                  grade={result.setupEvaluation.grade}
+                  badge={
+                    question.format !== 'setup-adjustment'
+                      ? 'あなたの回答'
+                      : result.assumesTriple === true
+                        ? 'トリプルに入った場合'
+                        : 'シングルに入った場合'
+                  }
+                  // 1 投調整の推奨度はナンバー全体の採点。片方の着弾だけの評価とは食い違うことがある。
+                  grade={
+                    question.format === 'setup-adjustment' && result.grade !== null
+                      ? result.grade
+                      : result.setupEvaluation.grade
+                  }
                   dartIds={result.setupEvaluation.darts.map((dart) => dart.id)}
                   meta={`取得 ${result.setupEvaluation.scored} 点 → 残り ${result.setupEvaluation.leave}（${
                     LEAVE_TIER_LABEL[result.setupEvaluation.leaveTier]
@@ -920,7 +964,7 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
                   dartIds={result.bestSetup.darts.map((dart) => dart.id)}
                   meta={`${
                     question.format === 'setup-adjustment' &&
-                    requiresTripleAdjustment(question.currentRemaining)
+                    result.bestSetup.darts[0].kind === 'triple'
                       ? 'トリプルに入った場合: '
                       : ''
                   }取得 ${result.bestSetup.scored} 点 → 残り ${result.bestSetup.leave}`}

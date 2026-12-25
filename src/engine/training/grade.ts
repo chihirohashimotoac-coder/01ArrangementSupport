@@ -11,7 +11,7 @@
  * ruleValid = true / learningCorrect = false とする。
  * 主 UI の正答率は learningCorrect で数える（本仕様 8 節）。
  */
-import { displayDartId, formatRoute, isFinishingDart, routeTotal, type Dart } from '../../domain/dart';
+import { displayDartId, formatRoute, isFinishingDart, requireDart, routeTotal, type Dart } from '../../domain/dart';
 import { applyDart } from '../../domain/checkoutRules';
 import type { RouteGrade } from '../../data/rankingRules';
 import {
@@ -268,6 +268,8 @@ function gradeSetupAdjustmentAnswer(
   if (answer.length > 1) return invalid('TOO_MANY_DARTS', answer);
 
   const dart = answer[0];
+  // 回答はナンバー。MISS・ブルのようにナンバーを持たない入力は、選ばれていないのと同じに扱う。
+  if (dart.baseNumber === null) return invalid('EMPTY', answer);
   const current = question.currentRemaining;
   const applied = applyDart(current, dart);
   if (applied.outcome !== 'continue') return invalid('BUST', answer);
@@ -279,7 +281,7 @@ function gradeSetupAdjustmentAnswer(
   const acceptance = adjustmentAcceptanceOf(current, dart);
   const learningCorrect = acceptance !== null;
   const assumesTriple = acceptance === 'triple';
-  const evaluated = assumesTriple ? [safeLandingsOf(current, dart)[0].dart] : answer;
+  const evaluated = assumesTriple ? [requireDart(`T${dart.baseNumber}`)] : answer;
   const leave = current - evaluated[0].score;
   // 片側だけ上がれるナンバーは SINGLE_MISS（トリプルが Bust する場合も含む。説明文は着弾ごとに書く）。
   const failureCode: FailureCode | null = learningCorrect
@@ -308,7 +310,7 @@ function gradeSetupAdjustmentAnswer(
     setupEvaluation: evaluation,
     bestCheckout: null,
     bestSetup: best ?? null,
-    answerText: assumesTriple ? `${dart.baseNumber ?? 'ブル'}（トリプルに入った場合）` : formatRoute(answer),
+    answerText: assumesTriple ? `${dart.baseNumber}（トリプルに入った場合）` : formatRoute(answer),
     finishDouble: null,
     leave,
     leaveVerdict: leaveVerdictOf(leave),

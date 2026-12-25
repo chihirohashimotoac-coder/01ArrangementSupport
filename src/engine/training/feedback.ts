@@ -276,7 +276,7 @@ export function buildFeedback(
       ? '—'
       : firstDartOutcomeJa(recommendedOption, dartsAfterMiss)
     : isSetup && recommendedVerdict !== null
-      ? `${needsTriple ? 'トリプルに入った場合は' : ''}${describeLeaveJa(recommendedLeave, recommendedVerdict)}`
+      ? `${recommended[0]?.kind === 'triple' ? 'トリプルに入った場合: ' : ''}${describeLeaveJa(recommendedLeave, recommendedVerdict)}`
       : '上がりが成立します。';
 
   let differenceJa: string;

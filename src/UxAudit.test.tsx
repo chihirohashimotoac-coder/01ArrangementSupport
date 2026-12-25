@@ -28,7 +28,7 @@ import {
   parseSimulationSession,
   parseTrainingSession,
 } from './storage/sessionResume';
-import { loadHistory } from './storage/trainingHistory';
+import { appendRecord, loadHistory, type TrainingRecord } from './storage/trainingHistory';
 
 afterEach(() => {
   resetUpdateStore();
@@ -103,6 +103,8 @@ describe('U-H3 進行中の TRAINING を一時保存して再開する', () => {
     expect(screen.getByTestId('status-left').textContent).toBe(prompt);
     expect(screen.getByTestId('answer-0')).toHaveTextContent('T20');
     expect(screen.getByTestId('training-result')).toBeInTheDocument();
+    // 採点の基準が変わっていなければ、採点し直しの注記は出さない。
+    expect(screen.queryByTestId('training-regraded')).toBeNull();
     expect(screen.getByTestId('stat-attempts')).toHaveTextContent('1');
   });
 
@@ -158,10 +160,65 @@ describe('U-H3 進行中の TRAINING を一時保存して再開する', () => {
     });
   });
 
-  it('更新前の採点済みの途中経過: 同じ問題の結果を出し直し、履歴へは記録しない', async () => {
+  /** 更新前（b3195fd）のコードが、この問題と回答で残す記録。 */
+  const recordBeforeUpdate: TrainingRecord = {
+    id: 'q-5-1',
+    at: 1,
+    kind: 'setup',
+    format: 'setup-adjustment',
+    problemKey: 'setup|v2|adjust|start=324|ctx=T19,T19|current=210|darts=1',
+    difficulty: 'medium',
+    primaryCategory: null,
+    learningTags: [],
+    startRemaining: 324,
+    currentRemaining: 210,
+    contextualThrows: [],
+    dartsAvailable: 1,
+    answer: ['S20'],
+    ruleValid: true,
+    learningCorrect: false,
+    grade: 'C',
+    failureCode: 'LEAVE_ABOVE_CHECKOUT_RANGE',
+    finishDouble: null,
+    elapsedMs: 1000,
+  };
+
+  it('更新前の採点済みの途中経過: 当時の採点を示し、いまの結果は参考表示にする。履歴は変えない', async () => {
+    appendRecord(recordBeforeUpdate);
+    const before = loadHistory();
     await resume(true);
     expect(screen.getByTestId('training-result')).toBeInTheDocument();
+    const note = screen.getByTestId('training-regraded');
+    expect(note).toHaveTextContent('回答したときの採点は「不正解（推奨度 C）」');
+    expect(note).toHaveTextContent('参考表示');
+    expect(loadHistory()).toEqual(before);
+  });
+
+  it('採点済みの途中経過で、当時の記録が残っていなければ、いまの基準での参考表示だと示す', async () => {
+    await resume(true);
+    expect(screen.getByTestId('training-regraded')).toHaveTextContent('いまの基準');
     expect(loadHistory().records).toHaveLength(0);
+  });
+
+  it('T が Bust する番号の回答カードは、採点と同じ推奨度 C で、シングルの場合だと示す', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(
+      TRAINING_SESSION_KEY,
+      JSON.stringify({
+        ...savedBeforeUpdate(false),
+        settings: { ...savedBeforeUpdate(false).settings, setupRange: { min: 171, max: 181 } },
+        index: 8,
+      }),
+    );
+    render(<App />);
+    await user.click(screen.getByTestId('nav-training'));
+    await user.click(screen.getByTestId('training-resume-apply'));
+    expect(screen.getByTestId('training-context-current')).toHaveTextContent('59');
+    await user.click(screen.getByTestId('training-submit'));
+    expect(screen.getByTestId('training-verdict')).toHaveTextContent('T20 に入ると Bust');
+    const card = screen.getByTestId('training-answer-route');
+    expect(card).toHaveTextContent('シングルに入った場合');
+    expect(card.textContent).toMatch(/推奨度\s*C/);
   });
 
   it('「破棄する」で保存を消す', async () => {

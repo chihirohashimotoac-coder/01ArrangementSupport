@@ -69,6 +69,21 @@ describe('F1 最小再現', () => {
   });
 });
 
+describe('F1 トリプルの仮定と番号以外の入力（監査 1 回目）', () => {
+  it('通常問題でも、おすすめが T なら残りに「トリプルに入った場合」と添える', () => {
+    const { feedback } = answer(91, 20);
+    expect(feedback.recommendedDartIds).toEqual(['T20']);
+    expect(feedback.recommendedOutcomeJa).toMatch(/^トリプルに入った場合/);
+  });
+
+  it('番号を持たない回答（MISS / SB / D-BULL）は採点の対象にしない', () => {
+    for (const id of ['MISS', 'SB', 'BULL']) {
+      const result = gradeAnswer(question(find(193)), [requireDart(id)]);
+      expect([id, result.ruleValid, result.learningCorrect]).toEqual([id, false, false]);
+    }
+  });
+});
+
 describe('F1 全候補', () => {
   it('1,318 候補 × 20 番号: 正誤が独立計算と一致し、正解が必ず 1 つ以上ある', () => {
     const wrong: string[] = [];
@@ -132,13 +147,21 @@ describe('F1 出題は変えない（更新前の中断データが別の問題�
     for (const [min, max] of RANGES) {
       for (const mode of ['setup', 'mixed'] as const) {
         for (let seed = 1; seed <= 6; seed += 1) {
-          const settings = { ...DEFAULT_TRAINING_SETTINGS, mode, setupRange: { min, max }, reviewWeakFirst: seed % 2 === 0 };
+          // 件数は settings.questionCount が優先される。10 問と 30 問の両方を通す。
+          const questionCount = seed % 3 === 0 ? 30 : 10;
+          const settings = {
+            ...DEFAULT_TRAINING_SETTINGS,
+            mode,
+            setupRange: { min, max },
+            questionCount,
+            reviewWeakFirst: seed % 2 === 0,
+          };
           const questions = generateQuestions({
             settings,
             seed,
-            count: seed % 3 === 0 ? 30 : 10,
             reviewTargets: seed % 2 === 0 ? [min, max, 121] : [],
           });
+          expect(questions).toHaveLength(questionCount);
           for (const q of questions) {
             hash.update(
               `${q.id}|${q.problemKey}|${q.difficulty}|${q.primaryCategory}|${q.learningTags.join(',')}|${q.trivial}\n`,
@@ -147,7 +170,7 @@ describe('F1 出題は変えない（更新前の中断データが別の問題�
         }
       }
     }
-    expect(hash.digest('hex')).toBe('ba0fd4d283eae6802dbf1af3cae00c8cfc729689126ae357eba4a59fff39062f');
+    expect(hash.digest('hex')).toBe('6dc4838a2c4902e1dee192b88436bd3c8c05d6315462755d794081545a0b0501');
   });
 
   it('既定範囲の 58 問 × 20 番号 = 1,160 回答の正誤・推奨度・模範解答が更新前と同じ', () => {
@@ -158,13 +181,13 @@ describe('F1 出題は変えない（更新前の中断データが別の問題�
       hash.update(`${q.id}|${q.promptJa}|${q.expectedAnswer.join()}|${recommendedAnswerOf(q)[0].id}\n`);
       for (const n of AIM_NUMBERS) {
         const result = gradeAnswer(q, [single(n)]);
-        const { verdictJa, answerText, answerOutcomeJa, recommendedOutcomeJa, differenceJa } = buildFeedback(q, [single(n)], result);
+        const { verdictJa, answerText, answerOutcomeJa, differenceJa } = buildFeedback(q, [single(n)], result);
         hash.update(
-          [n, result.learningCorrect, result.grade, result.failureCode, result.leave, verdictJa, answerText, answerOutcomeJa, recommendedOutcomeJa, differenceJa].join('|') + '\n',
+          [n, result.learningCorrect, result.grade, result.failureCode, result.leave, verdictJa, answerText, answerOutcomeJa, differenceJa].join('|') + '\n',
         );
       }
     }
     expect(decision).toHaveLength(58);
-    expect(hash.digest('hex')).toBe('8fabd4f1406222358837cc073989548e4d3e1c587665439ae626202ffeb1523f');
+    expect(hash.digest('hex')).toBe('ae2ea8794de19b8ffa0d1fd0b26df5ff73abbb821df1e6f94729521ed127ee07');
   });
 });

@@ -225,8 +225,10 @@ export function safeLandingsOf(current: number, dart: Dart): readonly Adjustment
 export type AdjustmentAcceptance = 'both' | 'triple' | null;
 
 export function adjustmentAcceptanceOf(current: number, dart: Dart): AdjustmentAcceptance {
+  if (dart.baseNumber === null) return null;
   if (unsafeLandingsOf(current, dart).length === 0) return 'both';
-  return requiresTripleAdjustment(current) && safeLandingsOf(current, dart).length > 0
+  return requiresTripleAdjustment(current) &&
+    leaveVerdictOf(current - dart.baseNumber * 3) === 'checkoutable'
     ? 'triple'
     : null;
 }
@@ -250,9 +252,8 @@ export function acceptedAimNumbersOf(current: number): readonly number[] {
  */
 export function answerableAdjustment(current: number): Dart | null {
   const found = rankSetupRoutes(current, 1).find(({ darts: [dart], leave }) =>
-    dart.baseNumber !== null &&
+    dart.kind !== 'double' &&
     leaveVerdictOf(leave) === 'checkoutable' &&
-    wedgeDartsOf(dart.baseNumber).some((item) => item.id === dart.id) &&
     adjustmentAcceptanceOf(current, dart) !== null,
   );
   return found?.darts[0] ?? null;
