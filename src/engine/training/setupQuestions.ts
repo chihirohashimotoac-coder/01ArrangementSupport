@@ -95,7 +95,11 @@ export function hasGoodAdjustment(current: number): boolean {
 }
 
 /**
- * 1 投調整の推奨解答。
+ * 出題の分類（カテゴリ・難易度・学習タグ）に使う、ランキング上の代表の 1 投。
+ *
+ * **模範解答ではない**（模範解答は `answerableAdjustment()`）。D-BULL や外側ダブルのように、
+ * 画面の番号入力では答えられない的も返す。ここを変えると出題列が変わり、保存済みの seed から
+ * 再開したときに別の問題になるため、値を変えないこと。
  *
  * 並びは通常 Practice と同じランキング（`rankSetupRoutes`）のまま。
  * そのうえで、**シングル面に入っても上がれるナンバー**があるなら、その中の
@@ -195,11 +199,11 @@ export function aimClassOfDart(current: number, dart: Dart): AimClass {
   return aimClassOfDarts(current, wedgeDartsOfDart(dart));
 }
 
-/** そのウェッジで「次のラウンドで上がれない」着弾（採点の説明に使う）。 */
+/** そのウェッジで「次のラウンドで上がれない」着弾（Bust を含む。採点の説明に使う）。 */
 export function unsafeLandingsOf(current: number, dart: Dart): readonly AdjustmentOutcome[] {
   return wedgeDartsOfDart(dart)
     .map((item) => ({ dart: item, leave: current - item.score, verdict: leaveVerdictOf(current - item.score) }))
-    .filter((outcome) => outcome.verdict !== 'checkoutable' && outcome.verdict !== 'bust');
+    .filter((outcome) => outcome.verdict !== 'checkoutable');
 }
 
 /** そのウェッジで「次のラウンドで上がれる」着弾。 */
@@ -209,7 +213,53 @@ export function safeLandingsOf(current: number, dart: Dart): readonly Adjustment
     .filter((outcome) => outcome.verdict === 'checkoutable');
 }
 
-/** シングル面でもトリプル面でも上がれる残りになるナンバー。 */
+/**
+ * 回答の判定（採点・模範解答・別解・説明のすべてがこれを使う）。
+ *
+ *   both   … S・T のどちらに入っても、次のラウンドで上がれる（Bust は「上がれない」に数える）
+ *   triple … T に入ったときだけ上がれる。S・T とも良い番号が 1 つも無い残りでだけ正解になる
+ *   null   … 正解ではない
+ *
+ * `aimClassOf()` は出題の選別専用で、Bust を数えない。採点には使わない。
+ */
+export type AdjustmentAcceptance = 'both' | 'triple' | null;
+
+export function adjustmentAcceptanceOf(current: number, dart: Dart): AdjustmentAcceptance {
+  if (dart.baseNumber === null) return null;
+  if (unsafeLandingsOf(current, dart).length === 0) return 'both';
+  return requiresTripleAdjustment(current) &&
+    leaveVerdictOf(current - dart.baseNumber * 3) === 'checkoutable'
+    ? 'triple'
+    : null;
+}
+
+/** S・T とも良いナンバーが無く、トリプルに入ったときだけ上がれる残りか。 */
+export function requiresTripleAdjustment(current: number): boolean {
+  return !AIM_NUMBERS.some((aimNumber) =>
+    wedgeDartsOf(aimNumber).every((dart) => leaveVerdictOf(current - dart.score) === 'checkoutable'),
+  );
+}
+
+/** 正解になるナンバー。 */
+export function acceptedAimNumbersOf(current: number): readonly number[] {
+  return AIM_NUMBERS.filter(
+    (aimNumber) => adjustmentAcceptanceOf(current, requireDart(`S${aimNumber}`)) !== null,
+  );
+}
+
+/**
+ * 1 投調整の模範解答。ランキング順のまま、画面のナンバー入力で答えられて正解になる最上位を選ぶ。
+ */
+export function answerableAdjustment(current: number): Dart | null {
+  const found = rankSetupRoutes(current, 1).find(({ darts: [dart], leave }) =>
+    dart.kind !== 'double' &&
+    leaveVerdictOf(leave) === 'checkoutable' &&
+    adjustmentAcceptanceOf(current, dart) !== null,
+  );
+  return found?.darts[0] ?? null;
+}
+
+/** シングル面でもトリプル面でも上がれる残りになるナンバー（出題の選別専用。Bust は数えない）。 */
 export function safeAimNumbersOf(current: number): readonly number[] {
   return AIM_NUMBERS.filter((aimNumber) => aimClassOf(current, aimNumber) === 'safe');
 }

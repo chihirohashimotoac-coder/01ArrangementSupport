@@ -5,7 +5,7 @@
  * 判定そのものは engine が行い、ここでは表示用の日本語だけを組み立てる。
  */
 import { findDart, displayDartId } from '../domain/dart';
-import type { LeaveVerdict } from '../engine/training/setupQuestions';
+import type { AdjustmentAcceptance, LeaveVerdict } from '../engine/training/setupQuestions';
 
 export const LEAVE_VERDICT_LABEL_JA: Readonly<Record<LeaveVerdict, string>> = {
   checkoutable: '次のラウンドで上がれます',
@@ -37,27 +37,33 @@ export interface SetupDifferenceInput {
   readonly answerDartId: string | null;
   /** 回答したナンバーに入ったときの 2 つの着弾（シングル面・トリプル面）。 */
   readonly answerLandings: readonly WedgeLanding[];
-  readonly answerSafe: boolean;
+  /** 回答が正解になる理由（正解でなければ null）。 */
+  readonly answerAcceptance: AdjustmentAcceptance;
   readonly recommendedDartId: string;
   readonly recommendedLandings: readonly WedgeLanding[];
-  readonly recommendedLeave: number;
+  readonly recommendedAcceptance: 'both' | 'triple';
 }
 
-function landingTextJa(landing: WedgeLanding): string {
+/** 「S20 なら 162（ノーテン）」。Bust する着弾に残りは書かない（計算上は負の数や 1 になる）。 */
+export function landingTextJa(landing: WedgeLanding): string {
+  if (landing.verdict === 'bust') return `${displayDartId(landing.dartId)} なら Bust`;
   const suffix =
     landing.verdict === 'checkoutable'
       ? ''
       : landing.verdict === 'bogey'
         ? '（ノーテン）'
-        : landing.verdict === 'above-range'
-          ? '（170 超え）'
-          : '（Bust）';
+        : '（170 超え）';
   return `${displayDartId(landing.dartId)} なら ${landing.leave}${suffix}`;
 }
 
 function wedgeTextJa(landings: readonly WedgeLanding[]): string {
   return landings.map(landingTextJa).join('、');
 }
+
+const ACCEPTANCE_JA = {
+  both: 'どちらに入っても上がれます',
+  triple: 'トリプルに入ったときに上がれます',
+} as const;
 
 /**
  * SETUP 1 投調整で「なぜそのナンバーなのか」を 1 文にする。
@@ -68,10 +74,9 @@ function wedgeTextJa(landings: readonly WedgeLanding[]): string {
  */
 export function setupDifferenceJa(input: SetupDifferenceInput): string {
   const recommendedTarget = targetNumberOf(input.recommendedDartId) ?? input.recommendedDartId;
-  const recommendedText =
-    input.recommendedLandings.length > 0
-      ? `${recommendedTarget} なら ${wedgeTextJa(input.recommendedLandings)} と、どちらに入っても上がれます`
-      : `${recommendedTarget} なら ${input.recommendedLeave} が残ります`;
+  const recommendedText = `${recommendedTarget} なら ${wedgeTextJa(input.recommendedLandings)} ${
+    input.recommendedAcceptance === 'both' ? 'と' : 'で'
+  }、${ACCEPTANCE_JA[input.recommendedAcceptance]}`;
 
   if (input.answerDartId === null || input.answerLandings.length === 0) {
     return `${recommendedText}。`;
@@ -79,8 +84,8 @@ export function setupDifferenceJa(input: SetupDifferenceInput): string {
 
   const answerTarget = targetNumberOf(input.answerDartId) ?? input.answerDartId;
   if (answerTarget === recommendedTarget) return `${recommendedText}。`;
-  if (input.answerSafe) {
-    return `${answerTarget} は ${wedgeTextJa(input.answerLandings)} で、どちらに入っても上がれます。${recommendedText}。`;
+  if (input.answerAcceptance !== null) {
+    return `${answerTarget} は ${wedgeTextJa(input.answerLandings)} で、${ACCEPTANCE_JA[input.answerAcceptance]}。${recommendedText}。`;
   }
   return `${answerTarget} は ${wedgeTextJa(input.answerLandings)}。${recommendedText}。`;
 }
