@@ -449,6 +449,8 @@ export interface SetupV2Flags {
   readonly thinTargetWeight: number;
   /** 1-3: 同点なら主目標から始まる（主目標が先頭に続く本数が多い）ルートを先にする。 */
   readonly mainTargetTieBreak: boolean;
+  /** A-38（2026-12-25 承認）: 3 本持ちの計画の 2 投目もシングル落ちに耐えるルートへ絞る。 */
+  readonly secondDartRecovery?: boolean;
 }
 
 export const SETUP_FLAGS_OFF: SetupV2Flags = {
@@ -671,7 +673,38 @@ export function rankSetupTrial(
     return true;
   };
   let best = -Infinity;
-  for (let n = 0; n < set.count; n += 1) if (inPool(n) && scores[n] > best) best = scores[n];
+  let bestN = -1;
+  for (let n = 0; n < set.count; n += 1) {
+    if (!inPool(n) || scores[n] < best) continue;
+    // 同点は主目標が先頭に続く本数で選ぶ（第 1 候補の 2 投目を見るため）。
+    if (scores[n] === best && set.mainPrefix[n] <= set.mainPrefix[bestN]) continue;
+    best = scores[n];
+    bestN = n;
+  }
+  if (flags.secondDartRecovery === true && dartsAvailable === 3) {
+    const [first, second] = dartsOf(set, bestN);
+    const left = remaining - first.score;
+    // 本体の判定関数を使わず、シングルへ落ちたあとの 1 本で作れるテンパイを総当たりで数える。
+    const survives = (dart: Dart) =>
+      dart.kind === 'triple' &&
+      THROWABLE_DARTS.some((next) => isTenpaiLeave(left - dart.score / 3 - next.score));
+    if (second.kind === 'triple' && !survives(second)) {
+      const recovering: number[] = [];
+      for (let n = 0; n < set.count; n += 1) {
+        const [d1, d2, d3] = dartsOf(set, n);
+        const leave = remaining - set.total[n];
+        if (d1.id !== first.id || !survives(d2) || d3.kind === 'double' || !isTenpaiLeave(leave)) continue;
+        if (d3.kind === 'single' && isTenpaiLeave(leave - 2 * d3.score)) continue;
+        recovering.push(n);
+      }
+      if (recovering.length > 0) {
+        const kept = new Set(recovering);
+        for (let n = 0; n < set.count; n += 1) if (tiers[n] !== 0) tiers[n] = kept.has(n) ? 1 : 4;
+        bestTier = 1;
+        best = Math.max(...recovering.map((n) => scores[n]));
+      }
+    }
+  }
 
   // 上位 5 件だけを並べる（スコアの閾値で絞ってから並べ替える）。
   const candidates: { n: number; key: string }[] = [];

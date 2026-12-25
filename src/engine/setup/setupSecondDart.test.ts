@@ -21,6 +21,22 @@ describe('A-38: 2 投目のシングル落ち', () => {
     expect(MAIN_TARGETS.filter((target) => planOf(remaining, 3, target) !== plan)).toEqual([]);
   }, 30_000);
 
+  it('候補は、条件を満たす全組み合わせから点数順に出す（上位件数で絞る前に選ぶ）', () => {
+    const keys = suggestFor(299, 3, { mainTarget: 'T19' }).setupRoutes.map((route) => route.key);
+    expect(keys).toHaveLength(39);
+    expect(keys).toContain('T19-T12-T15');
+    // シングル直接狙い・BULL 以外のダブルは入らない。
+    expect(keys.filter((key) => key === 'T19-T18-S18' || /-D\d+$/.test(key))).toEqual([]);
+  });
+
+  it('1 投目の理由は、シングル落ちの比較が当てはまるときだけ出す', () => {
+    const reasonOf = (mainTarget: string) =>
+      suggestFor(299, 3, { mainTarget }).setupRoutes[0].reasons.find((r) => r.code === 'SETUP_WHY_NOT_MAIN_TARGET');
+    expect(reasonOf('T20')?.summary).toContain('S20 に入ると、残り 279・あと 2 本ではテンパイを作れません');
+    // T12 も S12 からテンパイを作れる。残しは 161 → 134 で、「上がりやすい残しを優先」とは言えない。
+    expect(reasonOf('T12')).toBeUndefined();
+  });
+
   it.each([
     [280, 2, 'T20-T20'], // 299 で S19
     [284, 2, 'T20-T20'], // 302 で S18
