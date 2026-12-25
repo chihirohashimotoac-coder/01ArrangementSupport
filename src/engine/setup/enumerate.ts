@@ -493,24 +493,18 @@ export function rankSetupRoutes(
       darts,
       mainTarget,
       recovering.length > 0 ? planned : detailed,
-      detailed[0],
     );
-    if (comparison !== null) {
-      const rendered = renderSetupReason('SETUP_WHY_NOT_MAIN_TARGET', {
-        ...WHY_NOT_MAIN_CONTEXT,
-        remaining: detailed[0].leave,
-        mainTargetComparison: comparison,
-      });
-      const reason: SetupReason = {
-        code: 'SETUP_WHY_NOT_MAIN_TARGET',
-        weight: SETUP_REASON_WEIGHTS.SETUP_WHY_NOT_MAIN_TARGET,
-        polarity: rendered.polarity,
-        label: rendered.label,
-        summary: rendered.summary,
-        detail: rendered.detail,
-      };
-      detailed[0] = { ...detailed[0], reasons: [reason, ...detailed[0].reasons] };
-    }
+    const notes = [
+      comparison && displayReason('SETUP_WHY_NOT_MAIN_TARGET', detailed[0].leave, { mainTargetComparison: comparison }),
+      recovering.length > 0 &&
+        displayReason('SETUP_SECOND_DART_RECOVERS', detailed[0].leave, {
+          secondDartChange: {
+            before: secondDartOptionOf(remaining, planned[0]),
+            after: secondDartOptionOf(remaining, detailed[0]),
+          },
+        }),
+    ].filter((note) => !!note);
+    detailed[0] = { ...detailed[0], reasons: [...notes, ...detailed[0].reasons] };
   }
 
   rankingCache.set(cacheKey, detailed);
@@ -544,8 +538,38 @@ function secondDartRecoveryRoutes(
   );
 }
 
-/** SETUP_WHY_NOT_MAIN_TARGET の文を組み立てるときの、使わない項目の既定値。 */
-const WHY_NOT_MAIN_CONTEXT: ReasonContext = {
+/** 2 投目がトリプルのルートの、2 投目とシングル落ちの残り（SETUP_SECOND_DART_RECOVERS 用）。 */
+function secondDartOptionOf(remaining: number, { darts, leave }: Pick<RankedSetupRoute, 'darts' | 'leave'>) {
+  const [first, second] = darts;
+  const miss = singleMissDartOf(second)!;
+  return {
+    routeText: formatRoute(darts),
+    leave,
+    secondText: formatRoute([second]),
+    secondMissText: formatRoute([miss]),
+    secondMissLeave: remaining - first.score - miss.score,
+  };
+}
+
+/** BEST にだけ添える、表示専用（重み 0）の理由。 */
+function displayReason(
+  code: 'SETUP_WHY_NOT_MAIN_TARGET' | 'SETUP_SECOND_DART_RECOVERS',
+  leave: number,
+  context: Partial<ReasonContext>,
+): SetupReason {
+  const rendered = renderSetupReason(code, { ...DISPLAY_REASON_CONTEXT, remaining: leave, ...context });
+  return {
+    code,
+    weight: SETUP_REASON_WEIGHTS[code],
+    polarity: rendered.polarity,
+    label: rendered.label,
+    summary: rendered.summary,
+    detail: rendered.detail,
+  };
+}
+
+/** 表示専用の理由の文を組み立てるときの、使わない項目の既定値。 */
+const DISPLAY_REASON_CONTEXT: ReasonContext = {
   remaining: 0,
   dartsAvailable: DARTS_PER_VISIT,
   routeText: '',
@@ -571,8 +595,7 @@ function mainTargetComparisonOf(
   remaining: number,
   darts: number,
   mainTarget: string,
-  ranked: readonly Pick<RankedSetupRoute, 'key' | 'darts' | 'leave'>[],
-  shown: RankedSetupRoute,
+  ranked: readonly Pick<RankedSetupRoute, 'darts' | 'leave'>[],
 ): MainTargetComparison | null {
   const best = ranked[0];
   const bestFirst = best.darts[0];
@@ -587,8 +610,6 @@ function mainTargetComparisonOf(
   const bestMissLeave = remaining - bestMiss.score;
   if (mainMissLeave < MIN_CHECKOUT || bestMissLeave < MIN_CHECKOUT) return null;
   const mainBest = ranked.find((route) => route.darts[0].id === main.id) ?? null;
-  const secondLeave = remaining - bestFirst.score;
-  const secondMiss = best.key === shown.key ? null : missOf(best.darts[1]);
   return {
     mainText: formatRoute([main]),
     mainMissText: formatRoute([mainMiss]),
@@ -602,16 +623,6 @@ function mainTargetComparisonOf(
     bestLeave: best.leave,
     mainBestRouteText: mainBest === null ? null : formatRoute(mainBest.darts),
     mainBestLeave: mainBest?.leave ?? null,
-    revised:
-      secondMiss === null
-        ? null
-        : {
-            fromRouteText: formatRoute(best.darts),
-            secondMissText: formatRoute([secondMiss]),
-            secondMissLeave: secondLeave - secondMiss.score,
-            toRouteText: shown.routeText,
-            toLeave: shown.leave,
-          },
   };
 }
 

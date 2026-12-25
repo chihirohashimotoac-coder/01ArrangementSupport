@@ -165,6 +165,21 @@ describe('計画と別例の、シングルへ落ちたときの差（F4 / 2026-
     ]);
   }, 30_000);
 
+  it('残り 2 本で、計画の 2 投目だけがシングル落ちに耐えないなら理由を出す', () => {
+    // A-38 のあと、いまの推奨には出てこない形なので、変更前の 302 の計画を直接渡して確かめる。
+    const visit = throwAll(createVisit(302), ['T18']);
+    const follow = (rest: string[], alternative: string[]) => ({
+      planDartIds: ['T18', ...rest],
+      remainingDartIds: rest,
+      alternativeDartIds: alternative,
+    });
+    expect(visitPlanInsuranceNoteJa(visit, follow(['T20', 'S18'], ['T18', 'T18']))).toBe(
+      '別例が違う理由: T20 は、S20 に落ちると残り 228・1 本になり、このラウンドではテンパイ（次のラウンドに 3 本以内で上がれる残り）を作れません。T18 なら、S18 に落ちても残り 230・1 本で作れます。推奨は計画の続きのままです。',
+    );
+    // 計画の側が耐えるなら出さない。
+    expect(visitPlanInsuranceNoteJa(visit, follow(['T18', 'T18'], ['T20', 'S18']))).toBeNull();
+  });
+
   it('計画の続きが無ければ出さない', () => {
     expect(visitPlanInsuranceNoteJa(createVisit(302), null)).toBeNull();
   });

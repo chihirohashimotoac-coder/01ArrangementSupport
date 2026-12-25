@@ -29,15 +29,29 @@ describe('A-38: 2 投目のシングル落ち', () => {
     expect(keys.filter((key) => key === 'T19-T18-S18' || /-D\d+$/.test(key))).toEqual([]);
   });
 
-  it('1 投目の理由は絞り込む前の候補で比べ、2 投目以降を変えた理由も添える', () => {
-    const reasonOf = (mainTarget: string) =>
-      suggestFor(299, 3, { mainTarget }).setupRoutes[0].reasons.find((r) => r.code === 'SETUP_WHY_NOT_MAIN_TARGET');
-    expect(reasonOf('T20')?.summary).toContain('S20 に入ると、残り 279・あと 2 本ではテンパイを作れません');
-    // T15 も S15 からテンパイを作れるので、残しで比べる。1 投目を決めた T19 → T19 → S18 は 167 残し。
-    const detail = reasonOf('T15')?.detail;
-    expect(detail).toContain('は 134 残しで、T19 から入ると 167 残しになります');
-    expect(detail).toContain('ただし T19 → T19 → S18 は、2 投目が S19 に落ちると残り 223・あと 1 本でテンパイを作れません');
-    expect(detail).toContain('T19 → T18 → T18（134 残し）にしています');
+  it('BEST に、2 投目を変えた理由を出す（既定の主目標でも、1 投目が主目標と同じでも）', () => {
+    const reasonsOf = (remaining: number, mainTarget: string) =>
+      suggestFor(remaining, 3, { mainTarget }).setupRoutes[0].reasons;
+    const second = (remaining: number, mainTarget = 'T20') =>
+      reasonsOf(remaining, mainTarget).find((r) => r.code === 'SETUP_SECOND_DART_RECOVERS');
+    expect(second(299)?.summary).toBe(
+      '2 投目に T19 を狙うと、S19 に落ちたとき残り 223・あと 1 本でテンパイを作れません。T18 なら、S18 に落ちても残り 224・あと 1 本で作れます。',
+    );
+    expect(second(302)?.summary).toBe(
+      '2 投目に T20 を狙うと、S20 に落ちたとき残り 228・あと 1 本でテンパイを作れません。T18 なら、S18 に落ちても残り 230・あと 1 本で作れます。',
+    );
+    expect(second(302)?.detail).toBe(
+      'だから、T18 → T20 → S18（170 残し）ではなく、T18 → T18 → T20（134 残し）を計画にしています。',
+    );
+    expect(second(306)?.summary).toBe(
+      '2 投目に T20 を狙うと、S20 に落ちたとき残り 229・あと 1 本でテンパイを作れません。T19 なら、S19 に落ちても残り 230・あと 1 本で作れます。',
+    );
+    // 1 投目が主目標と同じなら、1 投目の理由は無く、2 投目の理由だけが先頭に来る。
+    expect(reasonsOf(299, 'T19')[0].code).toBe('SETUP_SECOND_DART_RECOVERS');
+    // 1 投目の理由は、1 投目を実際に決めた候補（T19 → T19 → S18 の 167 残し）で比べる。
+    expect(reasonsOf(299, 'T15')[0].detail).toContain('は 134 残しで、T19 から入ると 167 残しになります');
+    // 2 投目以降を変えていない残りには出さない。
+    expect(second(303)).toBeUndefined();
   });
 
   it.each([

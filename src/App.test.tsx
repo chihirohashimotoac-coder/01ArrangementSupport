@@ -1521,7 +1521,7 @@ describe('v1.3.1 CHECKOUT 不能時の NEXT VISIT', () => {
  *   SETUP 302
  *     BEST      T18 → T18 → T20
  *     OTHER     T18 → T18 → T11
- *     242 / 2 本 BEST S18 → T18 ／ 245 / 2 本 BEST T20 → S18
+ *     242 / 2 本 BEST T18 → S18 ／ 245 / 2 本 BEST T18 → T18
  */
 describe('v1.3.3 選んだルートを実戦入力へ引き継ぐ', () => {
   function setPreferredDoubles(doubles: readonly string[]) {
