@@ -2023,6 +2023,16 @@ describe('F4: 計画と別例の差を説明する', () => {
     expect(screen.getByRole('heading', { name: /別例（推奨ではありません）/ })).toBeInTheDocument();
   });
 
+  it('最終投でも、ミスしたときの残りに差があれば示す（172 で T20 → T20 のあと）', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openSetupWith(user, '172');
+    await openRecovery(user);
+    await user.click(screen.getByTestId('segment-t20'));
+    await user.click(screen.getByTestId('segment-t20'));
+    expect(screen.getByTestId('plan-insurance-note')).toHaveTextContent('別例の S20 は、T20 に入ると BUST します');
+  });
+
   it('実質的な差が無い別例（107 で T19 のあと）には理由を出さない', async () => {
     const user = userEvent.setup();
     render(<App />);
