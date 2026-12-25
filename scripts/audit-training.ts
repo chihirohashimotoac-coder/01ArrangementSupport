@@ -13,6 +13,7 @@ import { isBogey, isCheckoutable, isLegalCheckoutRoute } from '../src/domain/che
 import {
   DEFAULT_TRAINING_SETTINGS,
   buildPools,
+  buildSetupAdjustmentQuestion,
   type TrainingSettings,
 } from '../src/engine/training/questions';
 import {
@@ -25,6 +26,7 @@ import {
 import type { SetupCategory } from '../src/engine/training/model';
 import { gradeAnswer } from '../src/engine/training/grade';
 import { recommendedAnswerOf } from '../src/engine/training/feedback';
+import { AIM_NUMBERS } from '../src/engine/training/setupQuestions';
 import { contextKeyOf, type TrainingKind, type TrainingQuestion } from '../src/engine/training/model';
 
 const PREMIUM_LEAVES = [160, 161, 164, 167, 170] as const;
@@ -894,6 +896,34 @@ function ratio(counter: Counter, key: string, total: number): number {
   return total === 0 ? 0 : (counter[key] ?? 0) / total;
 }
 
+/**
+ * 画面の番号入力だけで正解できない 1 投調整を数える（2026-12-25 監査 F1）。
+ *
+ * 画面は 1〜20 のナンバーを S 面の Dart にして渡すので、内部の区画（D-BULL など）では採点しない。
+ * 範囲を 1 点に固定したときの pool（該当が無いときの復帰先を含む）を、開始点すべてで調べる。
+ */
+function auditScreenAnswerability(): { questions: number; unanswerable: number; modelAnswer: number } {
+  const total = { questions: 0, unanswerable: 0, modelAnswer: 0 };
+  for (let start = 171; start <= 350; start += 1) {
+    const pools = buildPools({
+      ...DEFAULT_TRAINING_SETTINGS,
+      mode: 'setup',
+      setupRange: { min: start, max: start },
+    });
+    for (const [index, candidate] of pools.setupAdjustment.entries()) {
+      const question = buildSetupAdjustmentQuestion(candidate, index);
+      const correct = AIM_NUMBERS.filter(
+        (aim) => gradeAnswer(question, [requireDart(`S${aim}`)]).learningCorrect,
+      );
+      total.questions += 1;
+      if (correct.length === 0) total.unanswerable += 1;
+      const aim = recommendedAnswerOf(question)[0]?.baseNumber ?? null;
+      if (aim === null || !correct.includes(aim)) total.modelAnswer += 1;
+    }
+  }
+  return total;
+}
+
 function main(): void {
   const args = process.argv.slice(2);
   const perModeIndex = args.indexOf('--per-mode');
@@ -912,6 +942,13 @@ function main(): void {
 
   const failures: string[] = [];
   const warnings: string[] = [];
+
+  const screen = auditScreenAnswerability();
+  console.log(
+    `画面の番号入力での解答可能性: ${screen.questions} 問 / 正解なし ${screen.unanswerable} / 模範解答が不正解 ${screen.modelAnswer}`,
+  );
+  if (screen.unanswerable !== 0) failures.push(`1 投調整: 番号入力で正解できない = ${screen.unanswerable}`);
+  if (screen.modelAnswer !== 0) failures.push(`1 投調整: 模範解答が番号入力で不正解 = ${screen.modelAnswer}`);
 
   for (const audit of audits) {
     console.log(`\n=== ${audit.mode} ===`);

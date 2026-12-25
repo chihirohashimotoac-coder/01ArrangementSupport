@@ -26,10 +26,10 @@ import {
   type RankedSetupRoute,
 } from '../setup/enumerate';
 import {
-  aimClassOfDart,
+  adjustmentAcceptanceOf,
+  answerableAdjustment,
   findFirstDartOption,
   leaveVerdictOf,
-  safeAimNumbersOf,
   safeLandingsOf,
   setupFirstDartOptions,
   unsafeLandingsOf,
@@ -85,6 +85,11 @@ export interface GradeResult {
   /** SETUP で回答後に残る点。 */
   readonly leave: number | null;
   readonly leaveVerdict: LeaveVerdict | null;
+  /**
+   * 推奨度・残り・理由を「トリプルに入った場合」で評価したか（SETUP 1 投調整で、トリプルでしか
+   * 上がれる残りを作れないとき）。実際の着弾ではないので、画面では必ずその旨を添える。
+   */
+  readonly assumesTriple?: boolean;
 }
 
 const FAILURE_MESSAGES: Record<FailureCode, string> = {
@@ -267,29 +272,26 @@ function gradeSetupAdjustmentAnswer(
   const applied = applyDart(current, dart);
   if (applied.outcome !== 'continue') return invalid('BUST', answer);
 
-  const leave = applied.remainingAfter;
-  const leaveVerdict = leaveVerdictOf(leave);
-  const aimClass = aimClassOfDart(current, dart);
-
   /*
-   * 安全なナンバーが 1 つも無い残り（190 以上など、どのシングル面でも 170 を
-   * 超える場面）では、存在しない安全さを要求しない。
-   * その場合だけ、従来どおり「実際に作った残りが上がれるか」で採点する。
+   * S・T とも良いナンバーが 1 つも無い残り（191 以上の一部）では、存在しない安全さを要求しない。
+   * トリプルに入ったときに上がれるナンバーを正解とし、評価もその着弾で行う。
    */
-  const safeExists = safeAimNumbersOf(current).length > 0;
-  const learningCorrect = safeExists ? aimClass === 'safe' : leaveVerdict === 'checkoutable';
+  const acceptance = adjustmentAcceptanceOf(current, dart);
+  const learningCorrect = acceptance !== null;
+  const assumesTriple = acceptance === 'triple';
+  const evaluated = assumesTriple ? [safeLandingsOf(current, dart)[0].dart] : answer;
+  const leave = current - evaluated[0].score;
+  // 片側だけ上がれるナンバーは SINGLE_MISS（トリプルが Bust する場合も含む。説明文は着弾ごとに書く）。
   const failureCode: FailureCode | null = learningCorrect
     ? null
-    : !safeExists
-      ? leaveVerdict === 'above-range'
-        ? 'LEAVE_ABOVE_CHECKOUT_RANGE'
-        : 'LEAVES_BOGEY'
-      : aimClass === 'partial'
-        ? 'ADJUST_WEDGE_SINGLE_MISS'
-        : 'ADJUST_WEDGE_DEAD';
+    : safeLandingsOf(current, dart).length > 0
+      ? 'ADJUST_WEDGE_SINGLE_MISS'
+      : 'ADJUST_WEDGE_DEAD';
 
-  const evaluation = evaluateSetupRoute(current, 1, answer);
-  const ranked = rankSetupRoutes(current, 1, { maxRoutes: 1 });
+  const evaluation = evaluateSetupRoute(current, 1, evaluated);
+  // 「おすすめの理由」は、画面に出す模範解答そのものの理由にする。
+  const recommended = answerableAdjustment(current);
+  const best = rankSetupRoutes(current, 1).find((route) => route.darts[0].id === recommended?.id);
 
   return {
     // ルール上は合法に投げられている。
@@ -299,19 +301,18 @@ function gradeSetupAdjustmentAnswer(
     failureMessageJa:
       failureCode === null
         ? null
-        : safeExists
-          ? adjustmentFailureMessageJa(current, dart)
-          : FAILURE_MESSAGES[failureCode],
+        : adjustmentFailureMessageJa(current, dart),
     // 判定と推奨度を食い違わせない。安全でないナンバーは推奨度も C。
     grade: learningCorrect ? (evaluation?.grade ?? 'C') : 'C',
     checkoutEvaluation: null,
     setupEvaluation: evaluation,
     bestCheckout: null,
-    bestSetup: ranked.length > 0 ? ranked[0] : null,
-    answerText: formatRoute(answer),
+    bestSetup: best ?? null,
+    answerText: assumesTriple ? `${dart.baseNumber ?? 'ブル'}（トリプルに入った場合）` : formatRoute(answer),
     finishDouble: null,
     leave,
-    leaveVerdict,
+    leaveVerdict: leaveVerdictOf(leave),
+    assumesTriple,
   };
 }
 
@@ -321,12 +322,8 @@ function adjustmentFailureMessageJa(current: number, dart: Dart): string {
   const unsafe = unsafeLandingsOf(current, dart);
   const safe = safeLandingsOf(current, dart);
   const describe = (outcome: { dart: Dart; leave: number; verdict: LeaveVerdict }): string => {
-    const reason =
-      outcome.verdict === 'bogey'
-        ? 'ノーテン'
-        : outcome.verdict === 'above-range'
-          ? '170 超え'
-          : 'Bust';
+    if (outcome.verdict === 'bust') return `${displayDartId(outcome.dart.id)} に入ると Bust`;
+    const reason = outcome.verdict === 'bogey' ? 'ノーテン' : '170 超え';
     return `${displayDartId(outcome.dart.id)} に入ると ${outcome.leave}（${reason}）`;
   };
   const unsafeText = unsafe.map(describe).join('、');

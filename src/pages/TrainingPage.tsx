@@ -22,6 +22,7 @@ import {
 import { generateQuestions, recentTailOf } from '../engine/training/sampling';
 import { gradeAnswer, type GradeResult } from '../engine/training/grade';
 import { buildFeedback, type TrainingFeedback } from '../engine/training/feedback';
+import { requiresTripleAdjustment } from '../engine/training/setupQuestions';
 import { analyzeAimArea } from '../engine/aimArea/aimArea';
 import { trainingCategoryLabel } from '../data/trainingCategoryLabels';
 import { LEAVE_TIER_LABEL } from '../data/leaveTierLabels';
@@ -817,7 +818,9 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
             {question.format === 'setup-first-dart'
               ? '1 投目に狙うナンバーのエリアをタップしてください。狙いどおりトリプルに入った場合と、同じナンバーのシングルへ落ちた場合の両方で採点します。'
               : question.format === 'setup-adjustment'
-                ? '最後の 1 投で狙うナンバーのエリアをタップしてください。トリプルに入った場合と、シングルに入った場合の両方で採点します。'
+                ? requiresTripleAdjustment(question.currentRemaining)
+                  ? '最後の 1 投で狙うナンバーのエリアをタップしてください。この問題は、トリプルに入った場合で採点します。'
+                  : '最後の 1 投で狙うナンバーのエリアをタップしてください。トリプルに入った場合と、シングルに入った場合の両方で採点します。'
                 : '狙う場所を順にタップしてください（「そこへ刺さった」ではなく「そこを狙う」という回答です）。'}
           </p>
 
@@ -889,7 +892,7 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
               {result.setupEvaluation && (
                 <RouteCard
                   testId="training-answer-route"
-                  badge="あなたの回答"
+                  badge={result.assumesTriple === true ? 'トリプルに入った場合' : 'あなたの回答'}
                   grade={result.setupEvaluation.grade}
                   dartIds={result.setupEvaluation.darts.map((dart) => dart.id)}
                   meta={`取得 ${result.setupEvaluation.scored} 点 → 残り ${result.setupEvaluation.leave}（${
@@ -915,7 +918,12 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
                   badge="おすすめの理由"
                   grade={result.bestSetup.grade}
                   dartIds={result.bestSetup.darts.map((dart) => dart.id)}
-                  meta={`取得 ${result.bestSetup.scored} 点 → 残り ${result.bestSetup.leave}`}
+                  meta={`${
+                    question.format === 'setup-adjustment' &&
+                    requiresTripleAdjustment(question.currentRemaining)
+                      ? 'トリプルに入った場合: '
+                      : ''
+                  }取得 ${result.bestSetup.scored} 点 → 残り ${result.bestSetup.leave}`}
                   reasons={result.bestSetup.reasons.map((reason) => ({ ...reason }))}
                 />
               )}

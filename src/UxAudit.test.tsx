@@ -28,6 +28,7 @@ import {
   parseSimulationSession,
   parseTrainingSession,
 } from './storage/sessionResume';
+import { loadHistory } from './storage/trainingHistory';
 
 afterEach(() => {
   resetUpdateStore();
@@ -103,6 +104,64 @@ describe('U-H3 進行中の TRAINING を一時保存して再開する', () => {
     expect(screen.getByTestId('answer-0')).toHaveTextContent('T20');
     expect(screen.getByTestId('training-result')).toBeInTheDocument();
     expect(screen.getByTestId('stat-attempts')).toHaveTextContent('1');
+  });
+
+  /*
+   * F1（2026-12-25）: 採点の直し方が変わっても、更新前（b3195fd）に保存した途中経過は同じ問題として開く。
+   * 期待する開始点・残りは、更新前のコードで同じ seed から出題した結果。
+   */
+  const savedBeforeUpdate = (answered: boolean) => ({
+    version: 1,
+    savedAt: 1,
+    settings: {
+      mode: 'setup',
+      checkoutRange: { min: 2, max: 170 },
+      setupRange: { min: 311, max: 350 },
+      questionCount: 10,
+      timeLimitSeconds: null,
+      reviewWeakFirst: false,
+    },
+    chunks: [{ seed: 7, count: 10, reviewTargets: [] }],
+    index: 4,
+    answer: ['S20'],
+    answered,
+    remainingSeconds: null,
+  });
+
+  async function resume(answered: boolean) {
+    window.localStorage.setItem(TRAINING_SESSION_KEY, JSON.stringify(savedBeforeUpdate(answered)));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByTestId('nav-training'));
+    await user.click(screen.getByTestId('training-resume-apply'));
+    expect(screen.getByTestId('training-context-start')).toHaveTextContent('324');
+    expect(screen.getByTestId('training-context-throws')).toHaveTextContent('T19 → T19');
+    expect(screen.getByTestId('training-context-current')).toHaveTextContent('210');
+    expect(screen.getByTestId('answer-0')).toHaveTextContent('20');
+    return user;
+  }
+
+  it('更新前の採点前の途中経過: 同じ問題に戻り、その問題の答えとして 1 件だけ記録する', async () => {
+    const user = await resume(false);
+    expect(screen.queryByTestId('training-result')).toBeNull();
+    await user.click(screen.getByTestId('training-submit'));
+    // 210 → T20 で 150。シングルでは 190 なので、トリプルに入った場合の評価だと示す。
+    expect(screen.getByTestId('training-verdict')).toHaveTextContent('正解（トリプルに入った場合の推奨度');
+    expect(screen.getByTestId('training-your-answer')).toHaveTextContent('20（トリプルに入った場合）');
+    expect(screen.getByTestId('training-answer-route')).toHaveTextContent('トリプルに入った場合');
+    const { records } = loadHistory();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      problemKey: 'setup|v2|adjust|start=324|ctx=T19,T19|current=210|darts=1',
+      answer: ['S20'],
+      learningCorrect: true,
+    });
+  });
+
+  it('更新前の採点済みの途中経過: 同じ問題の結果を出し直し、履歴へは記録しない', async () => {
+    await resume(true);
+    expect(screen.getByTestId('training-result')).toBeInTheDocument();
+    expect(loadHistory().records).toHaveLength(0);
   });
 
   it('「破棄する」で保存を消す', async () => {

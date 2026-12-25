@@ -37,6 +37,8 @@ import {
   type TrainingQuestion,
 } from './model';
 import {
+  answerableAdjustment,
+  requiresTripleAdjustment,
   setupAdjustmentCandidates,
   setupFirstDartCandidates,
   type SetupAdjustmentCandidate,
@@ -352,9 +354,13 @@ export function buildSetupAdjustmentQuestion(
     contextualThrows: candidate.contextualThrows,
     promptJa: `開始 ${candidate.startRemaining} 点。ここまで ${formatContext(
       candidate.contextualThrows,
-    )} で、現在 ${candidate.currentRemaining} 点。次のラウンドで上がれる残りにするには、最後の 1 投をどのナンバーへ狙いますか？シングルに外れる場合も考慮して選んでください。`,
+    )} で、現在 ${candidate.currentRemaining} 点。${
+      requiresTripleAdjustment(candidate.currentRemaining)
+        ? 'この残りでは、シングルにもトリプルにも対応できるナンバーがありません。トリプルに入ったときに、次のラウンドで上がれる残りになるナンバーを選んでください。'
+        : '次のラウンドで上がれる残りにするには、最後の 1 投をどのナンバーへ狙いますか？シングルに外れる場合も考慮して選んでください。'
+    }`,
     recovery: null,
-    expectedAnswer: [candidate.recommended.id],
+    expectedAnswer: [(answerableAdjustment(candidate.currentRemaining) ?? candidate.recommended).id],
     trivial: candidate.trivial,
   };
 }

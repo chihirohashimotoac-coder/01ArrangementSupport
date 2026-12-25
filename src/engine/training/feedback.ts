@@ -18,6 +18,7 @@ import {
   describeLeaveJa,
   firstDartDifferenceJa,
   firstDartMissOutcomeJa,
+  landingTextJa,
   setupDifferenceJa,
   setupFullDifferenceJa,
   type WedgeLanding,
@@ -25,12 +26,13 @@ import {
 import type { TrainingQuestion } from './model';
 import type { GradeResult } from './grade';
 import {
-  aimClassOfDart,
+  acceptedAimNumbersOf,
+  adjustmentAcceptanceOf,
+  answerableAdjustment,
   findFirstDartOption,
   leaveVerdictOf,
-  recommendedAdjustment,
   recommendedFullRoute,
-  safeAimNumbersOf,
+  requiresTripleAdjustment,
   setupFirstDartOptions,
   wedgeDartsOfDart,
   type LeaveVerdict,
@@ -78,7 +80,7 @@ export function recommendedAnswerOf(question: TrainingQuestion): readonly Dart[]
       return best ? [best.dart] : fallback;
     }
     if (question.format === 'setup-adjustment') {
-      const dart = recommendedAdjustment(question.currentRemaining);
+      const dart = answerableAdjustment(question.currentRemaining);
       return dart ? [dart] : fallback;
     }
     const route = recommendedFullRoute(question.startRemaining);
@@ -112,9 +114,9 @@ export function alternativeAdjustments(
   const current = question.currentRemaining;
   const recommendedNumber = requireDart(recommendedId === '' ? 'S20' : recommendedId).baseNumber;
   const texts: string[] = [];
-  for (const aimNumber of safeAimNumbersOf(current)) {
+  for (const aimNumber of acceptedAimNumbersOf(current)) {
     if (aimNumber === recommendedNumber) continue;
-    texts.push(`${aimNumber} → ${wedgeLandingsOf(current, `S${aimNumber}`).map((landing) => `${landing.dartId} なら ${landing.leave}`).join(' / ')}`);
+    texts.push(`${aimNumber} → ${wedgeLandingsOf(current, `S${aimNumber}`).map(landingTextJa).join(' / ')}`);
     if (texts.length >= limit) break;
   }
   return texts;
@@ -186,7 +188,11 @@ function firstDartOutcomeJa(option: SetupFirstDartOption, dartsAfterMiss: number
   });
 }
 
-function outcomeOfAnswer(question: TrainingQuestion, result: GradeResult): string {
+function outcomeOfAnswer(
+  question: TrainingQuestion,
+  answer: readonly Dart[],
+  result: GradeResult,
+): string {
   if (!result.ruleValid) return result.failureMessageJa ?? 'この回答は成立しません。';
   if (question.format === 'setup-first-dart') {
     const answerId = result.answerText;
@@ -197,15 +203,18 @@ function outcomeOfAnswer(question: TrainingQuestion, result: GradeResult): strin
     return firstDartOutcomeJa(option, question.visitDartsAvailable - 1);
   }
   if (question.format === 'setup-adjustment') {
-    const answerId = result.answerText;
-    const landings = wedgeLandingsOf(question.currentRemaining, answerId);
+    const landings = wedgeLandingsOf(question.currentRemaining, answer[0]?.id ?? '');
     if (landings.length === 0) {
       return result.leave === null || result.leaveVerdict === null
         ? '—'
         : describeLeaveJa(result.leave, result.leaveVerdict);
     }
     const text = landings
-      .map((landing) => `${landing.dartId} → 残り ${landing.leave}（${LEAVE_VERDICT_SHORT_JA[landing.verdict]}）`)
+      .map((landing) =>
+        landing.verdict === 'bust'
+          ? `${landing.dartId} → ${LEAVE_VERDICT_SHORT_JA.bust}`
+          : `${landing.dartId} → 残り ${landing.leave}（${LEAVE_VERDICT_SHORT_JA[landing.verdict]}）`,
+      )
       .join(' / ');
     return text;
   }
@@ -246,13 +255,15 @@ export function buildFeedback(
             ? '・基準と同等'
             : '';
   const verdictJa = result.learningCorrect
-    ? `正解（推奨度 ${result.grade ?? '—'}${gradeNote}）`
+    ? `正解（${result.assumesTriple === true ? 'トリプルに入った場合の' : ''}推奨度 ${result.grade ?? '—'}${gradeNote}）`
     : result.ruleValid
       ? // 硬い言い方をやわらげる（監査フェーズ 2 / 2-9）。以前は「ルール上は成立しますが、学習目的では不正解」。
         `投げ方としては成り立ちますが、今回のねらいとは違います。${result.failureMessageJa ?? ''}`
       : `この答えは成り立ちません。${result.failureMessageJa ?? ''}`;
 
   const isFirstDart = question.format === 'setup-first-dart';
+  const needsTriple =
+    question.format === 'setup-adjustment' && requiresTripleAdjustment(question.currentRemaining);
   const dartsAfterMiss = question.visitDartsAvailable - 1;
   const recommendedOption = isFirstDart ? recommendedFirstDartOption(question) : null;
   const answeredOption =
@@ -265,7 +276,7 @@ export function buildFeedback(
       ? '—'
       : firstDartOutcomeJa(recommendedOption, dartsAfterMiss)
     : isSetup && recommendedVerdict !== null
-      ? describeLeaveJa(recommendedLeave, recommendedVerdict)
+      ? `${needsTriple ? 'トリプルに入った場合は' : ''}${describeLeaveJa(recommendedLeave, recommendedVerdict)}`
       : '上がりが成立します。';
 
   let differenceJa: string;
@@ -283,15 +294,13 @@ export function buildFeedback(
     differenceJa = setupDifferenceJa({
       answerDartId: answerId,
       answerLandings: answerId === null ? [] : wedgeLandingsOf(question.currentRemaining, answerId),
-      answerSafe:
-        answerId !== null &&
-        aimClassOfDart(question.currentRemaining, requireDart(answerId)) === 'safe',
+      answerAcceptance:
+        answerId === null
+          ? null
+          : adjustmentAcceptanceOf(question.currentRemaining, requireDart(answerId)),
+      recommendedAcceptance: needsTriple ? 'triple' : 'both',
       recommendedDartId: recommended[0]?.id ?? '',
-      recommendedLandings:
-        recommended.length === 1
-          ? wedgeLandingsOf(question.currentRemaining, recommended[0].id)
-          : [],
-      recommendedLeave,
+      recommendedLandings: wedgeLandingsOf(question.currentRemaining, recommended[0]?.id ?? ''),
     });
   } else if (isSetup) {
     differenceJa = setupFullDifferenceJa(
@@ -315,7 +324,7 @@ export function buildFeedback(
     ruleValid: result.ruleValid,
     answerDartIds: answer.map((dart) => dart.id),
     answerText: result.answerText,
-    answerOutcomeJa: outcomeOfAnswer(question, result),
+    answerOutcomeJa: outcomeOfAnswer(question, answer, result),
     recommendedDartIds: recommended.map((dart) => dart.id),
     recommendedText,
     recommendedOutcomeJa,
