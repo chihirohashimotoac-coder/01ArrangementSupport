@@ -1,7 +1,7 @@
 /**
  * CALLER 校正表の独立評価の合否（自動生成・手編集禁止）。
  * 生成: npm run calibrate:caller（unverified に戻す）→ npm run audit:caller（評価結果を書く）。
- * 独立評価 2026-12-25T11:13:28.610Z: 1220/1220 条件合格、プリセット全合格。
+ * 独立評価 2026-12-25T11:36:09.520Z: 1220/1220 条件合格、プリセット全合格。
  *
  * - status が verified でなければ、どのセルも入力を許可しない（探索直後の表を合格扱いしない）。
  * - uncalibratedCells: 独立評価に合格していないセル [行区間, 節点区間]。入力を許可しない。
@@ -25,7 +25,7 @@ export const CALLER_CALIBRATION_GATE: CallerCalibrationGate = {
   status: 'verified',
   modelHash: '75034e670f60d42b6f5fbb3cc9383d099a91607f890a8bf953db2414d44e30ed',
   tableHash: '115d0dca84656b',
-  dependencyHash: '8ba9300469b1b0acc42b7af2762406b8287600b6a9e5476ae6b78a9281a0f218',
+  dependencyHash: 'bae2d8ad39b7681f11f0aeef5e2104e8d7451be8a1835da2ece3d66c87405aa1',
   evalSeeds: [3886350337, 3886350338],
   uncalibratedCells: [],
 };
