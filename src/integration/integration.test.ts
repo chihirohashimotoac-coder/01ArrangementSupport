@@ -96,6 +96,14 @@ describe('evaluateRound（既存エンジンとの一致）', () => {
     expect(bogey.improvementJa).not.toMatch(/ミス|GOOD|BAD/u);
   });
 
+  it.each([
+    [185, 60, '基準ルートで S-BULL を使う', '125 残りの基準ルート（S-BULL → T20 → D20）は S-BULL を使います。D-BULL は要りません。'],
+    [192, 60, '基準ルートで D-BULL を使う', '132 残りの基準ルート（S-BULL → T19 → D-BULL）は D-BULL を使います。D-BULL を使わない上がり方もあります。'],
+    [230, 60, '上がりに D-BULL が要る', '170 残りは、どの組み立てでも D-BULL が要ります（T20 → T20 → D-BULL）。'],
+  ])('%i から %i 点: BULL の案内は、必須のときだけ必須と書く', (start, scored, label, summary) => {
+    expect(evaluateRound(round(start, scored)).outcome!.reasons).toContainEqual(expect.objectContaining({ label, summary }));
+  });
+
   it('Bogey からの開始は NEXT VISIT の提案を推奨にする', () => {
     const result = evaluateRound(round(169, 9)); // 160
     expect(result.start).toMatchObject({ phase: 'bogey', checkoutChance: false, minDarts: null });

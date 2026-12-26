@@ -61,21 +61,27 @@ test('U-H3: 再読み込みしても TRAINING の同じ問題から再開でき�
 test.describe('U-H4: TRAINING を 1 画面で回す（360 × 780）', () => {
   test.use({ viewport: { width: 360, height: 780 } });
 
-  for (const mode of ['checkout', 'setup'] as const) {
-    test(`${mode}: 問題・盤面・回答欄が 1 画面に収まり、回答と次の問題で自動で移動する`, async ({ page }) => {
+  // SETUP の 53（302 → T20 → T20）と 154（229 → S20 → S20）は、問題文がいちばん長い 1 投調整から始まる seed。
+  // 出題は開始時刻で決まるので、時刻を固定して毎回同じ問題で確かめる。
+  for (const [mode, seed] of [['checkout', 1], ['setup', 53], ['setup', 154]] as const) {
+    test(`${mode}（seed ${seed}）: 問題・盤面・回答欄が 1 画面に収まり、回答と次の問題で自動で移動する`, async ({ page }) => {
+      await page.clock.setFixedTime(seed);
       await page.getByTestId('nav-training').click();
       await page.getByTestId(`training-mode-${mode}`).click();
       await page.getByTestId('start-training').click();
       await expect(page.getByTestId('training-settings-summary')).toBeVisible();
       await expect(page.getByTestId('start-training')).toHaveCount(0);
 
-      await expect
-        .poll(async () => {
-          const status = await page.locator('.training__stage .status-bar').evaluate((e) => e.getBoundingClientRect().top);
-          const answer = await page.locator('.training__answer').evaluate((e) => e.getBoundingClientRect().bottom);
-          return status >= -1 && answer <= 780;
-        })
-        .toBe(true);
+      if (mode === 'setup') await expect(page.getByTestId('training-adjustment-note')).toBeVisible();
+      // 開始時のスクロールが終わった同じ瞬間の、上端と下端を見る。
+      await expect(async () => {
+        const [top, bottom] = await page.locator('.training__stage').evaluate((stage) => [
+          stage.querySelector('.status-bar')!.getBoundingClientRect().top,
+          stage.querySelector('.training__answer')!.getBoundingClientRect().bottom,
+        ]);
+        expect(top).toBeGreaterThanOrEqual(-1);
+        expect(bottom).toBeLessThanOrEqual(780);
+      }).toPass({ timeout: 5000 });
 
       // SETUP は盤面のウェッジ、CHECKOUT は区画をタップする。
       await page.getByTestId(mode === 'setup' ? 'wedge-20' : 'segment-t20').first().click();

@@ -96,6 +96,7 @@ export function plannedRoutesOf(
   darts: number,
   mainTarget: string,
 ): readonly (readonly Dart[])[] | null {
+  if (!Number.isInteger(start)) return null;
   const routes = isScoringPlanState(start, darts, mainTarget) ? scoringRoutesOf(start, darts) : null;
   const standard = mainTarget === DEFAULT_SETUP_MAIN_TARGET ? lastDartStandardOf(start, darts) : null;
   if (standard === null) return routes;

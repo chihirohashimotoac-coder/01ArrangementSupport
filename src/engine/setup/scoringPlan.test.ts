@@ -10,7 +10,7 @@ import { suggestFor } from '../recovery/suggest';
 import { EXCEL_STANDARD_ROWS } from '../../data/standardCheckoutRoutes.generated';
 import { createReferenceVisit, createVisit, recordThrow, undoThrow, type VisitState } from '../recovery/visit';
 import { followVisitPlan, recommendedDartIdsOf } from '../recovery/visitPlan';
-import { rankByLeaveQuality, rankSetupRoutes, type RankedSetupRoute } from './enumerate';
+import { evaluateSetupRoute, rankByLeaveQuality, rankSetupRoutes, type RankedSetupRoute } from './enumerate';
 import { scoringRoutesOf } from './scoringPlan';
 
 const NUMBERS = Array.from({ length: 20 }, (_, i) => i + 1);
@@ -115,6 +115,13 @@ describe('SETUP 本線（指示書 §3）', () => {
       }
     }
     expect(wrong).toEqual([]);
+  });
+});
+
+describe('整数でない残り点', () => {
+  it.each([171.5, 230.5, Number.NaN])('%d は例外にせず、候補なしにする', (left) => {
+    expect(rankSetupRoutes(left, 3)).toEqual([]);
+    expect(() => evaluateSetupRoute(left, 3, ['T20', 'T20', 'T20'].map(requireDart))).not.toThrow();
   });
 });
 

@@ -823,4 +823,14 @@
   .training__stage {
     gap: var(--space-2);
   }
+
+  /* 幅 360px で「SETUP / LAST DART」の行と問題番号が 2 行に折り返すと、回答欄が画面の外へ出る。 */
+  .training__meta-row {
+    column-gap: var(--space-1);
+  }
+
+  .training__meta-row .training__format-note,
+  .training__meta-row .training__progress {
+    font-size: var(--text-xs);
+  }
 }
