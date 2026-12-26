@@ -395,7 +395,7 @@ BUST / CHECKOUT の印だけ。
 | 場面 | 候補一覧 | 尽くしているか | 一覧に無い狙い |
 | --- | --- | --- | --- |
 | CHECKOUT（上がれる） | `rankCheckoutRoutes` | **はい**（全ルートの列挙） | `ARRANGEMENT MISTAKE` と断定できる |
-| SETUP（171〜350） | `rankSetupRoutes` | いいえ（戦術のふるい＋件数上限） | 残り 2 本以上は 6-2-5 節の事実で判定。言い切れなければ `NOT EVALUATED`（おすすめだけ示す） |
+| SETUP（171〜350） | `rankSetupRoutes`（基本範囲は `docs/SETUP_THEORY.md` §12 のルートが先頭） | いいえ（戦術のふるい＋件数上限） | 残り 2 本以上は 6-2-5 節の事実で判定。言い切れなければ `NOT EVALUATED`（おすすめだけ示す） |
 | NEXT VISIT（上がれない） | `selectNextVisitProposals` | いいえ（最大 3 件の厳選） | `NOT EVALUATED`（同上） |
 
 あわせて、SETUP ランキングへ渡す候補数は**表示件数（既定 40）で切らない**。
