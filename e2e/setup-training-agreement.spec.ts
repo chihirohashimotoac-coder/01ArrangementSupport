@@ -16,6 +16,18 @@ async function setupNext(page: Page, start: string, throws: readonly string[]): 
     return (await page.getByTestId('standard-route').locator('[data-dart]').first().getAttribute('data-dart'))!;
   }
   await page.getByTestId('recovery-toggle').click();
+  await throwAll(page, throws);
+  return nextOf(page);
+}
+
+/** 盤面の下に出る、次に狙う的。残しの候補の一覧で出るときも、先頭が推奨。 */
+async function nextOf(page: Page): Promise<string> {
+  const route = page.getByTestId('recovery-next-route').locator('li');
+  const proposal = page.getByTestId('recovery-next-visit').locator('.next-target__proposal-route');
+  return (await route.or(proposal).first().textContent())!;
+}
+
+async function throwAll(page: Page, throws: readonly string[]) {
   // S-BULL は輪なので、中心（D-BULL）を避けて上寄りを押す。
   for (const id of throws) {
     const segment = page.getByTestId(segmentOf(id));
@@ -25,7 +37,6 @@ async function setupNext(page: Page, start: string, throws: readonly string[]): 
       await segment.click({ position: { x: box.width / 2, y: box.height * 0.15 } });
     }
   }
-  return (await page.getByTestId('recovery-next-route').locator('li').first().textContent())!;
 }
 
 /** 保存された履歴（古い順）。 */
@@ -115,3 +126,20 @@ test('間違えたあとの復習を含むセットでも、SETUP のおすす�
   const after = Number((await page.getByTestId('stat-accuracy').textContent())!.replace('%', ''));
   expect(after).toBeGreaterThan(before);
 });
+
+for (const [start, aim, segment, leave] of [
+  ['172', 'S20', 'segment-s20-outer', '32'],
+  ['181', 'T15', 'segment-t15', '16'],
+  ['202', 'D-BULL', 'segment-inner-bull', '32'],
+] as const) {
+  test(`${start}: T20 が 2 本入ったら NEXT と盤面は ${aim}。S20 に落ちたら計算し直し、Undo で戻る`, async ({ page }) => {
+    await setupNext(page, start, ['T20', 'S20']);
+    await expect(page.getByTestId('next-remaining')).toHaveText(String(Number(start) - 80));
+    await page.getByTestId('undo-button').click();
+    await throwAll(page, ['T20']);
+    expect(await nextOf(page)).toBe(aim);
+    await expect(page.getByTestId(segment)).toHaveAttribute('data-highlighted', 'true');
+    await page.getByTestId(segment).click();
+    await expect(page.getByTestId('next-remaining')).toHaveText(leave);
+  });
+}

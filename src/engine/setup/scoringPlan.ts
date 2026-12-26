@@ -6,13 +6,16 @@
  *   2. 1 が無ければ、入ったときにテンパイを作れる的のうち、いちばん点が高いもの（ダブルは使わない）
  *   3. 計画の最後の 1 投で残りが 170 以下なら、振り返りと同じ比較（A-22）で明確に上位の的があるとき、
  *      それに替える（docs/APPROVALS.md A-40）
+ *   4. 3 本 171〜220 で T20 が 2 本入る本線だけは、3 を使わず、最後の 1 投を
+ *      CHECKOUT（残り 3 本）の基準ルートの初手に合わせる（オーナー指示 2026-12-26）
  *
  * 見るのは「いま投げる 1 投」の 2 つの着弾だけ。その先のシングル落ちは、外れてから計算し直す。
  * 残り点ごとの例外表は持たない。
  */
-import { MAX_CHECKOUT, MIN_CHECKOUT } from '../../domain/checkoutRules';
+import { DARTS_PER_VISIT, MAX_CHECKOUT, MIN_CHECKOUT } from '../../domain/checkoutRules';
 import { THROWABLE_DARTS, requireDart, type Dart } from '../../domain/dart';
 import { DEFAULT_SETUP_MAIN_TARGET } from '../../data/rankingRules';
+import { getStandardRoute } from '../../data/standardCheckoutRoutes';
 import { practicalLastDartChoice } from '../simulation/lastDartChoice';
 import { evaluateLeave } from './leaveQuality';
 import { canReachTenpai, singleMissDartOf } from './tenpai';
@@ -54,6 +57,13 @@ function scoringAimsOf(left: number, darts: number): readonly Dart[] {
   return hits.length === 0 ? [] : [hits.reduce((best, dart) => (dart.score > best.score ? dart : best))];
 }
 
+/** 3 本 171〜220 の本線で、最後の 1 投に初手を使う CHECKOUT 基準ルート（T20 が 2 本入った残り）。範囲外は null。 */
+export function lastDartStandardOf(start: number, darts: number): readonly Dart[] | null {
+  return darts === DARTS_PER_VISIT && start > MAX_CHECKOUT && start <= 220
+    ? getStandardRoute(start - 2 * T20)!.darts
+    : null;
+}
+
 /** 計画の最後の 1 投（残り 170 以下）で、上の 3 によって的を替えるときの前と後。替えないなら null。 */
 export function lastDartUpgradeOf(left: number): { readonly from: Dart; readonly to: Dart } | null {
   if (left > MAX_CHECKOUT) return null;
@@ -75,4 +85,21 @@ export function scoringRoutesOf(left: number, darts: number): readonly (readonly
   return aimsOf(left, darts).flatMap((dart) =>
     scoringRoutesOf(left - dart.score, darts - 1).map((rest) => [dart, ...rest]),
   );
+}
+
+/**
+ * 残しの質の順位より前に置く計画。先頭が第 1 候補。対象外は null。
+ * 171〜181 / 3 本は基本範囲の外なので、置くのは上の 4 の本線だけ（続く候補は従来どおり）。
+ */
+export function plannedRoutesOf(
+  start: number,
+  darts: number,
+  mainTarget: string,
+): readonly (readonly Dart[])[] | null {
+  const routes = isScoringPlanState(start, darts, mainTarget) ? scoringRoutesOf(start, darts) : null;
+  const standard = mainTarget === DEFAULT_SETUP_MAIN_TARGET ? lastDartStandardOf(start, darts) : null;
+  if (standard === null) return routes;
+  const [main] = SCORING_TRIPLES;
+  const others = (routes ?? []).filter(([first, second]) => first !== main || second !== main);
+  return [[main, main, standard[0]], ...others];
 }

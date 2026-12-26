@@ -73,8 +73,8 @@ describe('A-38: 2 投目のシングル落ち', () => {
   });
 
   it.each([
-    // 基本範囲の 229 状態のうち 3 件を除いた残り 818 状態。値は変更前（ecca2db）のエンジンで作った。
-    ['T20', 818, '6a29ef69d978bbfababeefd4140b79a7a62723c05a0c357cd59423b2cd81e102'],
+    // 基本範囲の 229 状態（299・302・306 を含む）と 171〜181 / 3 本の 11 状態を除いた残り 807 状態。値は変更前（ecca2db）のエンジンで作った。
+    ['T20', 807, '3efa1e8240104e7236de439c83e419afc54db696f8af9fbcdc16f93e70d090f7'],
     ['T19', 1044, '24906441df1649d5c8e3038082e84dbceb3ce59b7237d326467441e48ff27a37'],
   ])('主目標 %s: 対象外の全 %i 状態の候補・順位・推奨度は変更前と同じ', (mainTarget, count, expected) => {
     let states = 0;
@@ -83,6 +83,8 @@ describe('A-38: 2 投目のシングル落ち', () => {
       for (const darts of [1, 2, 3]) {
         if (darts === 3 && CHANGED.includes(remaining)) continue;
         if (isScoringPlanState(remaining, darts, mainTarget)) continue;
+        // 171〜181 / 3 本は第 1 候補だけを基準ルートに揃えた（scoringPlan.test.ts が確かめる）。
+        if (mainTarget === 'T20' && darts === 3 && remaining > 170 && remaining <= 181) continue;
         states += 1;
         const s = suggestFor(remaining, darts, { mainTarget });
         const routes = [...s.checkoutRoutes, ...s.setupRoutes, ...s.nextVisitProposals.map((p) => p.route)];

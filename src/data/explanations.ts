@@ -143,6 +143,13 @@ export interface ScoringAim {
   readonly missLeave: number;
   /** この 1 投のあとに残る本数。 */
   readonly dartsAfter: number;
+  /** 計画の最後の 1 投を、CHECKOUT 基準ルートの初手に合わせたとき（3 本 171〜220）の基準ルート。それ以外は null。 */
+  readonly lastDartStandard: {
+    readonly left: number;
+    readonly routeText: string;
+    readonly aimText: string;
+    readonly leave: number;
+  } | null;
   /** 計画の最後の 1 投を、次のラウンドで上がりやすい的へ替えたとき（A-40）の前後。替えないなら null。 */
   readonly lastDart: {
     readonly aimText: string;
@@ -627,6 +634,9 @@ const SETUP_TEMPLATES: Record<SetupReasonCode, ReasonTemplate> = {
       if (!aim) return { summary: 'テンパイを作れる範囲で、いちばん点を削る狙いです。', detail: null };
       const detail =
         '1 投ごとに T20 → T19 → T18 の順で、トリプルでもシングルでもテンパイを作れる的を選びます。そういう的が無いときは、入ればテンパイを作れる、いちばん点の高い的を選びます。外れたら、その残りから計算し直します。' +
+        (aim.lastDartStandard === null
+          ? ''
+          : `最後の 1 投は、残り ${aim.lastDartStandard.left} の CHECKOUT 基準ルート（${aim.lastDartStandard.routeText}）と同じ ${aim.lastDartStandard.aimText} を狙います（入れば ${aim.lastDartStandard.leave} 残し）。`) +
         (aim.lastDart === null
           ? ''
           : `最後の 1 投は、${aim.lastDart.insteadOfText}（${aim.lastDart.insteadOfLeave} 残し）より次のラウンドで上がりやすい ${aim.lastDart.aimText}（${aim.lastDart.leave} 残し）を選びます。`);

@@ -40,6 +40,7 @@ import {
   wedgeDartsOfDart,
   type LeaveVerdict,
   type SetupFirstDartOption,
+  unsafeLandingsOf,
 } from './setupQuestions';
 
 const LEAVE_VERDICT_SHORT_JA: Readonly<Record<LeaveVerdict, string>> = {
@@ -303,7 +304,10 @@ export function buildFeedback(
     const mismatch =
       practice === null || isAnswerableAdjustment(question.currentRemaining, practice)
         ? ''
-        : practiceMismatchJa(practice.id);
+        : practiceMismatchJa(
+            practice.id,
+            unsafeLandingsOf(question.currentRemaining, practice).find(({ verdict }) => verdict === 'bust')?.dart.id ?? null,
+          );
     differenceJa = mismatch + setupDifferenceJa({
       answerDartId: answerId,
       answerLandings: answerId === null ? [] : wedgeLandingsOf(question.currentRemaining, answerId),

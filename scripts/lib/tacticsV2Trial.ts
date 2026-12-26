@@ -42,6 +42,7 @@ import {
 } from '../../src/data/rankingRules';
 import { missVariantsOf, neighborsOf } from '../../src/data/boardAdjacency';
 import { getStandardRoute } from '../../src/data/standardCheckoutRoutes';
+import { EXCEL_STANDARD_ROWS } from '../../src/data/standardCheckoutRoutes.generated';
 import { enumerateCheckoutRoutes, type CheckoutRoute } from '../../src/engine/checkout/enumerate';
 import { evaluateLeave } from '../../src/engine/setup/leaveQuality';
 import { difficultyOf, targetKeyOf } from '../../src/engine/setup/sequences';
@@ -776,7 +777,7 @@ function leaveStepTrial(leave: number): number {
  * 範囲外は null。先頭が推奨で、続きは同じ規則に沿う残りのルート。
  */
 export function scoringPlanTrial(remaining: number, darts: number): readonly string[] | null {
-  const range = [[], [171, 190], [171, 250], [182, 310]][darts];
+  const range = [[], [171, 190], [171, 250], [171, 310]][darts];
   if (remaining < range[0] || remaining > range[1]) return null;
   const reach = (left: number, n: number): boolean =>
     n === 0 ? isTenpaiLeave(left) : THROWABLE_DARTS.some((dart) => reach(left - dart.score, n - 1));
@@ -808,7 +809,12 @@ export function scoringPlanTrial(remaining: number, darts: number): readonly str
       walk(left - THROWABLE_DARTS.find((dart) => dart.id === id)!.score, n - 1).map((rest) => [id, ...rest]),
     );
   };
-  return walk(remaining, darts).map((ids) => ids.join('-'));
+  // 3 本 171〜220 の本線（オーナー指示 2026-12-26）: T20 が 2 本入ったあとは、基準ルート（Excel の行）の初手。
+  const standard =
+    darts === 3 && remaining <= 220 ? EXCEL_STANDARD_ROWS.find((row) => row.left === remaining - 120)!.standard[0] : null;
+  // 171〜181 / 3 本で先頭に置くのは本線だけ。
+  const keys = darts === 3 && remaining < 182 ? [] : walk(remaining, darts).map((ids) => ids.join('-'));
+  return standard === null ? keys : [`T20-T20-${standard}`, ...keys.filter((key) => !key.startsWith('T20-T20-'))];
 }
 
 /** シーケンス番号からルート文字列を作る（差分表の代表例用）。 */

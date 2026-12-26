@@ -46,7 +46,7 @@ import {
   lastDartMissKeepsTenpai,
   singleMissDartOf,
 } from './tenpai';
-import { isScoringPlanState, lastDartUpgradeOf, scoringRoutesOf } from './scoringPlan';
+import { isScoringPlanState, lastDartStandardOf, lastDartUpgradeOf, plannedRoutesOf } from './scoringPlan';
 
 export { canReachTenpai, isSingleMissTenpaiSafe, singleMissDartOf } from './tenpai';
 
@@ -269,21 +269,24 @@ export function rankSetupRoutes(
 ): readonly RankedSetupRoute[] {
   const darts = Math.min(Math.max(dartsAvailable, 0), DARTS_PER_VISIT);
   const mainTarget = options.mainTarget ?? DEFAULT_SETUP_MAIN_TARGET;
-  if (!isScoringPlanState(remaining, darts, mainTarget)) {
+  // 件数の指定があるとき（振り返り）は、残しの質の候補を内部上限まで入れる。本線は件数に数えない。
+  const byLeaveLimit = options.maxRoutes === undefined ? DEFAULT_MAX_ROUTES : DETAILED_LIMIT;
+  const cacheKey = `${remaining}/${darts}/${mainTarget}/${options.includeSingleMissUnsafe === true ? 'any' : 'safe'}/${byLeaveLimit}`;
+  const cached = planCache.get(cacheKey);
+  if (cached) return cached.slice(0, options.maxRoutes);
+  const plans = plannedRoutesOf(remaining, darts, mainTarget);
+  if (plans === null) {
     return rankByLeaveQuality(remaining, dartsAvailable, options);
   }
-  const cacheKey = `${remaining}/${darts}/${options.includeSingleMissUnsafe === true ? 'any' : 'safe'}`;
-  const cached = planCache.get(cacheKey);
-  const limit = options.maxRoutes ?? DEFAULT_MAX_ROUTES;
-  if (cached) return cached.slice(0, limit);
 
-  const planned = scoringRoutesOf(remaining, darts).map((route) => evaluateSetupRoute(remaining, darts, route)!);
+  const inPlanRange = isScoringPlanState(remaining, darts, mainTarget);
+  const planned = plans.map((route) => evaluateSetupRoute(remaining, darts, route)!);
   const plannedKeys = new Set(planned.map((route) => route.key));
-  const others = rankByLeaveQuality(remaining, darts, { ...options, maxRoutes: DETAILED_LIMIT })
+  const others = rankByLeaveQuality(remaining, darts, { ...options, maxRoutes: byLeaveLimit })
     .filter((route) => !plannedKeys.has(route.key))
     .map((route) => ({
       ...route,
-      grade: gradeBesidePlan(false, route.grade),
+      grade: inPlanRange ? gradeBesidePlan(false, route.grade) : route.grade,
       // 「BEST にした理由」は残しの質で選んだときの説明なので、本線の下では外す。
       reasons: route.reasons.filter(({ code }) => !BEST_ONLY_CODES.includes(code)),
     }));
@@ -295,7 +298,8 @@ export function rankSetupRoutes(
   const missLeave = remaining - singleMissDartOf(first)!.score;
   const main = findDart(mainTarget)!;
   const lastLeft = best.leave + best.darts[darts - 1].score;
-  const upgrade = lastDartUpgradeOf(lastLeft);
+  const standard = lastDartStandardOf(remaining, darts);
+  const upgrade = standard === null ? lastDartUpgradeOf(lastLeft) : null;
   ranked[0] = {
     ...best,
     reasons: [
@@ -309,6 +313,10 @@ export function rankSetupRoutes(
           hitLeave: remaining - first.score,
           missLeave,
           dartsAfter: darts - 1,
+          lastDartStandard:
+            standard === null
+              ? null
+              : { left: lastLeft, routeText: formatRoute(standard), aimText: formatRoute([standard[0]]), leave: best.leave },
           lastDart:
             upgrade === null
               ? null
@@ -332,7 +340,7 @@ export function rankSetupRoutes(
     ],
   };
   planCache.set(cacheKey, ranked);
-  return ranked.slice(0, limit);
+  return ranked.slice(0, options.maxRoutes);
 }
 
 /**
@@ -752,9 +760,10 @@ export function evaluateSetupRoute(
   const byLeave = gradeOf(evaluated.score, ranked[0]?.score ?? evaluated.score);
   const key = routeKey(darts);
   let grade = byLeave;
-  if (darts.length === available && isScoringPlanState(remaining, available, mainTarget)) {
-    const planned = scoringRoutesOf(remaining, available).map(routeKey);
-    grade = key === planned[0] ? 'S' : gradeBesidePlan(planned.includes(key), byLeave);
+  const planned = darts.length === available ? plannedRoutesOf(remaining, available, mainTarget)?.map(routeKey) : null;
+  if (planned != null) {
+    if (key === planned[0]) grade = 'S';
+    else if (isScoringPlanState(remaining, available, mainTarget)) grade = gradeBesidePlan(planned.includes(key), byLeave);
   }
 
   return {

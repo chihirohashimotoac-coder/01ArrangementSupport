@@ -46,7 +46,7 @@ import {
   type RankedSetupRoute,
 } from '../setup/enumerate';
 import { isTonTrap } from '../setup/leaveQuality';
-import { isScoringPlanState, scoringRoutesOf } from '../setup/scoringPlan';
+import { isScoringPlanState, plannedRoutesOf, scoringRoutesOf } from '../setup/scoringPlan';
 import { suggestFor } from '../recovery/suggest';
 import { createVisit, recordThrow } from '../recovery/visit';
 import { followVisitPlan, recommendedDartIdsOf } from '../recovery/visitPlan';
@@ -841,6 +841,8 @@ export function setupFirstDartOptions(start: number): readonly SetupFirstDartOpt
  * 示す必要があるため）。教材としての良し悪しは safe / grade が表す。
  */
 function bestRouteStartingWith(start: number, dart: Dart): RankedSetupRoute | null {
+  const planned = plannedRoutesOf(start, DARTS_PER_VISIT, DEFAULT_SETUP_MAIN_TARGET)?.find(([first]) => first.id === dart.id);
+  if (planned !== undefined) return evaluateSetupRoute(start, DARTS_PER_VISIT, planned);
   if (isScoringPlanState(start, DARTS_PER_VISIT)) {
     const rest = scoringRoutesOf(start - dart.score, DARTS_PER_VISIT - 1)[0];
     return rest === undefined ? null : evaluateSetupRoute(start, DARTS_PER_VISIT, [dart, ...rest]);

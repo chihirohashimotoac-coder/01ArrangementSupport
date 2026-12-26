@@ -126,6 +126,39 @@ describe('固定テスト（指示書 §4.2）', () => {
     expect(text).toContain('143');
   });
 
+  it.each([
+    [181, 61, 15, '残り 46', '残り 16'],
+    [182, 62, 10, '残り 52', '残り 32'],
+    [183, 63, 13, '残り 50', '残り 24'],
+  ])('%i から T20 が 2 本（残り %i）: 模範解答は SETUP と同じ %i で、着弾別の残りを書く', (start, current, n, single, triple) => {
+    const q = adjust(start, 'T20', 'T20');
+    expect(q.currentRemaining).toBe(current);
+    expect(practiceDartOf(q)).toBe(`T${n}`);
+    expect(modelOf(q)).toBe(n);
+    expect(correctNumbers(q)).toEqual(adjustNumbers(current));
+    const result = gradeAnswer(q, inputOf(q, n));
+    expect([result.learningCorrect, result.grade]).toEqual([true, 'S']);
+    const feedback = buildFeedback(q, inputOf(q, n), result);
+    expect(feedback.answerOutcomeJa).toContain(single);
+    expect(feedback.answerOutcomeJa).toContain(triple);
+    expect(JSON.stringify(feedback)).not.toContain('SETUP のおすすめは');
+  });
+
+  it.each([
+    [171, 51, 'S19', 'S19', 'T19 に入ると BUST する'],
+    [172, 52, 'S20', 'S20', 'T20 に入ると BUST する'],
+    [180, 60, 'S20', 'S20', 'T20 に入ると BUST する'],
+    [202, 82, 'BULL', 'D-BULL', '番号だけでは答えられない'],
+  ])('%i から T20 が 2 本（残り %i）: おすすめ %s は番号で正解にできないので、正解になる番号と理由を示す', (start, current, id, shown, reason) => {
+    const q = adjust(start, 'T20', 'T20');
+    expect(q.currentRemaining).toBe(current);
+    expect(practiceDartOf(q)).toBe(id);
+    expect(adjustNumbers(current)).toContain(modelOf(q));
+    expect(gradeAnswer(q, inputOf(q, modelOf(q)!)).learningCorrect).toBe(true);
+    const text = JSON.stringify(buildFeedback(q, inputOf(q, 1), gradeAnswer(q, inputOf(q, 1))));
+    expect(text).toContain(`SETUP のおすすめは ${shown} ですが、${reason}`);
+  });
+
   it('219: 正答番号が無く、新しい問題として出さない', () => {
     expect(correctNumbers(adjust(339, 'T20', 'T20'))).toEqual([]);
     expect(ADJUST.filter((q) => q.currentRemaining === 219)).toEqual([]);
@@ -172,8 +205,8 @@ describe('全出題候補 × 1〜20（指示書 §4.3）', () => {
     expect(ADJUST).toHaveLength(1318);
     expect(FIRST).toHaveLength(14);
     expect(graded).toBe(26_640);
-    // おすすめの番号が正解にならない例外。D-BULL は番号を持たず、60 の 20 は T20 が Bust する。
-    expect(replaced).toEqual({ '60 S20': 1, '192 BULL': 9, '195 BULL': 10, '210 BULL': 10 });
+    // おすすめの番号が正解にならない例外。D-BULL は番号を持たず、51 の 19・52 と 60 の 20 はトリプルが BUST する。
+    expect(replaced).toEqual({ '51 S19': 1, '52 S20': 1, '60 S20': 2, '82 BULL': 1, '192 BULL': 9, '195 BULL': 10, '210 BULL': 10 });
     expect(wrong).toEqual([]);
   });
 });

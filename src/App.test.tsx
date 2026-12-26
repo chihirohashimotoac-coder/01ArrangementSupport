@@ -2040,14 +2040,31 @@ describe('F4: 計画と別例の差を説明する', () => {
     expect(screen.getByRole('heading', { name: /別例（推奨ではありません）/ })).toBeInTheDocument();
   });
 
-  it('最終投でも、ミスしたときの残りに差があれば示す（172 で T20 → T20 のあと）', async () => {
+  it('最終投でも、ミスしたときの残りに差があれば示す（309 で T19 → T20 のあと）', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await openSetupWith(user, '172');
+    await openSetupWith(user, '309');
+    await openRecovery(user);
+    await user.click(screen.getByTestId('segment-t19'));
+    await user.click(screen.getByTestId('segment-t20'));
+    expect(screen.getByTestId('plan-insurance-note')).toHaveTextContent('別例の D-BULL は、S-BULL に入っても残り 167 で');
+  });
+
+  it.each([
+    ['172', 's20-outer', 'S20'],
+    ['181', 't15', 'T15'],
+    ['202', 'inner-bull', 'D-BULL'],
+  ])('%s で T20 が 2 本入ったあと、NEXT と盤面が CHECKOUT 基準ルートの初手を示す', async (left, segment, aim) => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openSetupWith(user, left);
     await openRecovery(user);
     await user.click(screen.getByTestId('segment-t20'));
     await user.click(screen.getByTestId('segment-t20'));
-    expect(screen.getByTestId('plan-insurance-note')).toHaveTextContent('別例の S20 は、T20 に入ると BUST します');
+    // 計画と再計算が同じなら「次ラウンドへの残し」の一覧、違えば計画の続きが NEXT に出る。どちらも先頭が推奨。
+    const next = screen.queryByTestId('recovery-next-route') ?? screen.getByTestId('recovery-next-visit');
+    expect(within(next).getAllByRole('listitem')[0]).toHaveTextContent(aim);
+    expect(screen.getByTestId(`segment-${segment}`)).toHaveAttribute('data-highlighted', 'true');
   });
 
   it('実質的な差が無い別例（107 で T19 のあと）には理由を出さない', async () => {

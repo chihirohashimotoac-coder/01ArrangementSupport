@@ -65,13 +65,15 @@ const ACCEPTANCE_JA = {
   triple: 'トリプルに入ったときに上がれます',
 } as const;
 
-/** 実戦のおすすめを、この問題の模範解答にできない理由。 */
-export function practiceMismatchJa(practiceDartId: string): string {
+/** 実戦のおすすめを、この問題の模範解答にできない理由。`bustDartId` は、同じ番号で BUST する着弾。 */
+export function practiceMismatchJa(practiceDartId: string, bustDartId: string | null): string {
   const dart = findDart(practiceDartId);
   const reason =
     dart?.baseNumber == null
       ? '番号だけでは答えられない'
-      : '同じ番号のシングルとトリプルの片方で、次のラウンドに上がれなくなる';
+      : bustDartId !== null
+        ? `${displayDartId(bustDartId)} に入ると BUST する`
+        : '同じ番号のシングルとトリプルの片方で、次のラウンドに上がれなくなる';
   return `SETUP のおすすめは ${displayDartId(practiceDartId)} ですが、${reason}ので、正解になる番号の中から選んでいます。`;
 }
 
