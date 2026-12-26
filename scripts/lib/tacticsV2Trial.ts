@@ -752,6 +752,15 @@ export function rankSetupTrial(
   return { top: leaders[0], leaders, grades };
 }
 
+/** 残しからダブルへ届くまでの段階（A-22）を、得点の計算だけで求める。0 = 直接ダブル … 4 = 上がれない。 */
+function leaveStepTrial(leave: number): number {
+  const double = (left: number) => left >= 2 && left <= 40 && left % 2 === 0;
+  if (!isTenpaiLeave(leave)) return 4;
+  if (double(leave)) return 0;
+  if (Array.from({ length: 20 }, (_, i) => leave - i - 1).some(double)) return 1;
+  return THROWABLE_DARTS.some((dart) => double(leave - dart.score) || leave - dart.score === 50) ? 2 : 3;
+}
+
 /**
  * 基本範囲（docs/SETUP_THEORY.md §12）の本線。本体の scoringPlan.ts を使わず、
  * 「残り n 本で届くテンパイがあるか」を総当たりで数えて同じ規則を組み立てる。
@@ -771,6 +780,20 @@ export function scoringPlanTrial(remaining: number, darts: number): readonly str
         .sort((a, b) => b.score - a.score)
         .slice(0, 1)
         .map((dart) => dart.id);
+    }
+    // 計画の最後の 1 投で残り 170 以下（A-40）: 命中・シングル落ちの両方で悪化せず、一方で良くなる的へ替える。
+    if (n === 1 && left <= MAX_CHECKOUT && aims.length > 0) {
+      const stepsOf = (id: string) => {
+        const dart = THROWABLE_DARTS.find((item) => item.id === id)!;
+        return [leaveStepTrial(left - dart.score), leaveStepTrial(left - dart.baseNumber!)];
+      };
+      const [hit, miss] = stepsOf(aims[0]);
+      const better = THROWABLE_DARTS.filter((dart) => dart.kind === 'triple' || dart.kind === 'single')
+        .filter((dart) => dart.baseNumber !== null)
+        .map((dart) => ({ dart, steps: stepsOf(dart.id) }))
+        .filter(({ steps: [h, m] }) => h <= hit && m <= miss && h + m < hit + miss)
+        .sort((a, b) => a.steps[0] - b.steps[0] || a.steps[1] - b.steps[1] || b.dart.score - a.dart.score);
+      if (better.length > 0) aims = [better[0].dart.id];
     }
     return aims.flatMap((id) =>
       walk(left - THROWABLE_DARTS.find((dart) => dart.id === id)!.score, n - 1).map((rest) => [id, ...rest]),

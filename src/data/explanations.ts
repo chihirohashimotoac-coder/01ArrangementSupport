@@ -143,6 +143,13 @@ export interface ScoringAim {
   readonly missLeave: number;
   /** この 1 投のあとに残る本数。 */
   readonly dartsAfter: number;
+  /** 計画の最後の 1 投を、次のラウンドで上がりやすい的へ替えたとき（A-40）の前後。替えないなら null。 */
+  readonly lastDart: {
+    readonly aimText: string;
+    readonly leave: number;
+    readonly insteadOfText: string;
+    readonly insteadOfLeave: number;
+  } | null;
   /** 最後の 1 本で、主目標を外した理由（主目標のままなら null）。 */
   readonly rejected: { readonly aimText: string; readonly missText: string; readonly missLeave: number } | null;
 }
@@ -619,7 +626,10 @@ const SETUP_TEMPLATES: Record<SetupReasonCode, ReasonTemplate> = {
     render: ({ scoringAim: aim }) => {
       if (!aim) return { summary: 'テンパイを作れる範囲で、いちばん点を削る狙いです。', detail: null };
       const detail =
-        '1 投ごとに T20 → T19 → T18 の順で、トリプルでもシングルでもテンパイを作れる的を選びます。外れたら、その残りから計算し直します。';
+        '1 投ごとに T20 → T19 → T18 の順で、トリプルでもシングルでもテンパイを作れる的を選びます。外れたら、その残りから計算し直します。' +
+        (aim.lastDart === null
+          ? ''
+          : `最後の 1 投は、${aim.lastDart.insteadOfText}（${aim.lastDart.insteadOfLeave} 残し）より次のラウンドで上がりやすい ${aim.lastDart.aimText}（${aim.lastDart.leave} 残し）を選びます。`);
       if (aim.dartsAfter > 0) {
         const after = (leave: number) => `残り ${leave}・あと ${aim.dartsAfter} 本`;
         return {

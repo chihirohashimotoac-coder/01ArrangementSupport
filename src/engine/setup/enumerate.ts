@@ -46,7 +46,7 @@ import {
   lastDartMissKeepsTenpai,
   singleMissDartOf,
 } from './tenpai';
-import { isScoringPlanState, scoringRoutesOf } from './scoringPlan';
+import { isScoringPlanState, lastDartUpgradeOf, scoringRoutesOf } from './scoringPlan';
 
 export { canReachTenpai, isSingleMissTenpaiSafe, singleMissDartOf } from './tenpai';
 
@@ -293,6 +293,8 @@ export function rankSetupRoutes(
   const [first] = best.darts;
   const missLeave = remaining - singleMissDartOf(first)!.score;
   const main = findDart(mainTarget)!;
+  const lastLeft = best.leave + best.darts[darts - 1].score;
+  const upgrade = lastDartUpgradeOf(lastLeft);
   ranked[0] = {
     ...best,
     reasons: [
@@ -306,6 +308,15 @@ export function rankSetupRoutes(
           hitLeave: remaining - first.score,
           missLeave,
           dartsAfter: darts - 1,
+          lastDart:
+            upgrade === null
+              ? null
+              : {
+                  aimText: formatRoute([upgrade.to]),
+                  leave: best.leave,
+                  insteadOfText: formatRoute([upgrade.from]),
+                  insteadOfLeave: lastLeft - upgrade.from.score,
+                },
           rejected:
             darts === 1 && first.id !== main.id
               ? {

@@ -18,9 +18,17 @@ const tenpai = (left: number) => left >= 2 && left <= 170 && !BOGEYS.includes(le
 const reach = (left: number, darts: number): boolean =>
   darts === 0 ? tenpai(left) : SCORES.some((score) => left - score >= 2 && reach(left - score, darts - 1));
 
+/** 計画の最後の 1 投が 170 以下のとき、T20 ではなくこのトリプルを狙う残り（A-40）。それ以外は T20 のまま。 */
+const LAST_DART_BELOW_170 = new Map<number, number>([
+  ...Array.from({ length: 18 }, (_, i) => [63 + 2 * i, 19] as const),
+  ...([[122, 18], [123, 19], [125, 18], [126, 19], [128, 18], [129, 19]] as const),
+]);
+
 /** 指示書 §2 の選び方。T20 → T19 → T18 で両方の着弾が生きる的、無ければ命中で生きる最大打点。 */
 function expectedPlan(left: number, darts: number): string[] {
   if (darts === 0) return [];
+  const last = darts === 1 ? LAST_DART_BELOW_170.get(left) : undefined;
+  if (last !== undefined) return [`T${last}`];
   const hits = NUMBERS.slice().reverse().filter((n) => reach(left - 3 * n, darts - 1));
   const n = [20, 19, 18].find((x) => hits.includes(x) && reach(left - x, darts - 1)) ?? hits[0];
   return [`T${n}`, ...expectedPlan(left - 3 * n, darts - 1)];
@@ -60,7 +68,7 @@ describe('SETUP 本線（指示書 §3）', () => {
     expect(leaveOf(miss, next)).toBe(missLeave);
   });
 
-  it('基本範囲の 229 状態は、独立計算の本線と一致し、表以外は全投 T20', () => {
+  it('基本範囲の 229 状態は、独立計算の本線と一致し、全投 T20 でないのは表の 51 状態', () => {
     const exceptions: string[] = [];
     const wrong: string[] = [];
     let count = 0;
@@ -78,7 +86,9 @@ describe('SETUP 本線（指示書 §3）', () => {
     expect(count).toBe(229);
     expect(wrong).toEqual([]);
     expect(exceptions).toEqual([
+      ...[...LAST_DART_BELOW_170.keys()].map((n) => n + 120).sort((x, y) => x - y).map((n) => `${n}/3`),
       ...[299, 302, 303, 305, 306, 308, 309].map((n) => `${n}/3`),
+      ...[182, 183, 185, 186, 188, 189].map((n) => `${n}/2`),
       ...[239, 242, 243, 245, 246, 248, 249].map((n) => `${n}/2`),
       ...[179, 182, 183, 185, 186, 188, 189].map((n) => `${n}/1`),
     ]);
@@ -97,6 +107,27 @@ describe('SETUP 本線（指示書 §3）', () => {
       }
     }
     expect(wrong).toEqual([]);
+  });
+});
+
+describe('計画の最後の 1 投（残り 170 以下。A-40）', () => {
+  it.each([
+    [217, 3, 'T20-T20-T19', 40],
+    [209, 3, 'T20-T20-T19', 32],
+    [183, 3, 'T20-T20-T19', 6],
+    [242, 3, 'T20-T20-T18', 68],
+    [189, 2, 'T20-T19', 72],
+    [219, 3, 'T20-T20-T20', 39],
+  ] as const)('%i / %i 本は %s で %i 残し', (left, darts, plan, leave) => {
+    expect(planOf(left, darts)).toBe(plan);
+    expect(leaveOf(left, plan)).toBe(leave);
+  });
+
+  it('変えたときだけ、変える前の的と残しを BEST の理由に書く', () => {
+    const detail = (left: number) =>
+      rankSetupRoutes(left, 3)[0].reasons.find(({ code }) => code === 'SETUP_MAX_SCORING')!.detail;
+    expect(detail(217)).toContain('最後の 1 投は、T20（37 残し）より次のラウンドで上がりやすい T19（40 残し）を選びます。');
+    expect(detail(219)).not.toContain('最後の 1 投');
   });
 });
 

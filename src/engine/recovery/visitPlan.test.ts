@@ -75,12 +75,12 @@ describe('計画の続き（SETUP）', () => {
     expect(follow?.alternativeDartIds).toEqual(['D17']);
   });
 
-  it('189 / 2 本 T20 → T20: 129 / 1 本（NEXT VISIT）へ入っても計画の T20 を続ける', () => {
-    expect(recommendedDartIdsOf(suggestFor(189, 2))).toEqual(['T20', 'T20']);
+  it('189 / 2 本 T20 → T19: 129 / 1 本（NEXT VISIT）へ入っても計画の T19 を続ける', () => {
+    expect(recommendedDartIdsOf(suggestFor(189, 2))).toEqual(['T20', 'T19']);
     const visit = throwAll(createReferenceVisit(189, 2), ['T20']);
     expect(visit.remaining).toBeLessThanOrEqual(MAX_CHECKOUT);
     const follow = followVisitPlan(visit);
-    expect(follow?.remainingDartIds).toEqual(['T20']);
+    expect(follow?.remainingDartIds).toEqual(['T19']);
     expect(follow?.alternativeDartIds).toEqual(recommendedDartIdsOf(suggestFor(129, 1)));
     expect(follow?.alternativeDartIds).toEqual(['S19']);
   });
