@@ -111,7 +111,7 @@ Excel の「OK」は信用しません。さらに「—（不成立）」が本
 - この差が `SINGLE_MISS_SAFE` / `SINGLE_MISS_LOSES_CHECKOUT` として理由コードに現れる
 - T20 始動は `SAFER_START_EXISTS` が付き、**C ランク**になる
 
-### SETUP の基本範囲と TRAINING の一致（承認待ち / `docs/SETUP_THEORY.md` §12）
+### SETUP の基本範囲と TRAINING の一致（A-39 / `docs/SETUP_THEORY.md` §12）
 
 - `scoringPlan.test.ts`: 229 状態すべてで、1 投ごとの選び方・途中の S 落ち後の再提案・テンパイ到達を、
   エンジンの補助関数を使わない照合用の計算と比べる。範囲の外の順位が変わらないことも確かめる
