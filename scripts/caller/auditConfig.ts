@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { deriveSeed } from '../../src/engine/caller/rng';
 
 /** 評価 seed と試行数。表を作り直したら、前回と違う新しい評価 seed で表全体を評価し直す。 */
-export const EVAL = { seeds: [0xe7a50001, 0xe7a50002], soloTrials: 2000, dualTrials: 1000, tolerance: 2 };
+export const EVAL = { seeds: [0xe7a60001, 0xe7a60002], soloTrials: 2000, dualTrials: 1000, tolerance: 2 };
 /** 1 つの評価 seed から作る試合 seed の数（単独・対戦・異実力対戦のうち最大）。 */
 export const EVAL_TRIALS = Math.max(EVAL.soloTrials, EVAL.dualTrials);
 
