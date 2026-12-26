@@ -269,7 +269,9 @@ export function rankSetupRoutes(
 ): readonly RankedSetupRoute[] {
   const darts = Math.min(Math.max(dartsAvailable, 0), DARTS_PER_VISIT);
   const mainTarget = options.mainTarget ?? DEFAULT_SETUP_MAIN_TARGET;
-  // 件数の指定があるとき（振り返り）は、残しの質の候補を内部上限まで入れる。本線は件数に数えない。
+  // 件数の指定が無いとき（画面・CALLER）は、本線に続けて残しの質の上位 40 件を並べる。本線は 40 件に数えない
+  // （全体を 40 件で切ると、233 の T19 → T19 → S19 のような従来の候補が押し出される）。
+  // 件数の指定があるとき（振り返り）は、残しの質の候補を内部上限まで入れてから、その件数で切る。
   const byLeaveLimit = options.maxRoutes === undefined ? DEFAULT_MAX_ROUTES : DETAILED_LIMIT;
   const cacheKey = `${remaining}/${darts}/${mainTarget}/${options.includeSingleMissUnsafe === true ? 'any' : 'safe'}/${byLeaveLimit}`;
   const cached = planCache.get(cacheKey);

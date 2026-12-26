@@ -11,6 +11,7 @@ import { EXCEL_STANDARD_ROWS } from '../../data/standardCheckoutRoutes.generated
 import { createReferenceVisit, createVisit, recordThrow, undoThrow, type VisitState } from '../recovery/visit';
 import { followVisitPlan, recommendedDartIdsOf } from '../recovery/visitPlan';
 import { rankByLeaveQuality, rankSetupRoutes, type RankedSetupRoute } from './enumerate';
+import { scoringRoutesOf } from './scoringPlan';
 
 const NUMBERS = Array.from({ length: 20 }, (_, i) => i + 1);
 const SCORES = [...new Set([0, 25, 50, ...NUMBERS.flatMap((n) => [n, 2 * n, 3 * n])])];
@@ -117,6 +118,19 @@ describe('SETUP 本線（指示書 §3）', () => {
   });
 });
 
+describe('既定の一覧の件数', () => {
+  it('計画のルートを先頭に足しても、残しの質で選ぶ従来の 40 件を 1 件も落とさない', () => {
+    const lost: string[] = [];
+    for (const [darts, min, max] of RANGE) {
+      for (let left = min; left <= max; left += 1) {
+        const keys = new Set(rankSetupRoutes(left, darts).map(({ key }) => key));
+        for (const { key } of rankByLeaveQuality(left, darts)) if (!keys.has(key)) lost.push(`${left}/${darts} ${key}`);
+      }
+    }
+    expect(lost).toEqual([]);
+  });
+});
+
 describe('計画の最後の 1 投（残り 170 以下。A-40）', () => {
   it.each([
     [217, 3, 'T20-T20-T19', 40],
@@ -162,6 +176,18 @@ describe('171〜220 / 3 本: 第 3 投は CHECKOUT 基準ルートの初手（�
       if (leave !== best.leave || !tenpai(leave)) wrong.push(`${left}: 命中後 ${leave}`);
     }
     expect(wrong).toEqual([]);
+  });
+
+  it('182〜220 も先頭だけを替え、原則に沿う続きのルートは順位も推奨度 A も保つ（188 の T20 → T20 → T19 など）', () => {
+    const wrong: string[] = [];
+    for (let left = 182; left <= 220; left += 1) {
+      const [best, ...others] = rankSetupRoutes(left, 3);
+      const expected = scoringRoutesOf(left, 3).map((route) => route.map((dart) => dart.id).join('-')).filter((key) => key !== best.key);
+      const actual = others.slice(0, expected.length);
+      if (actual.map(({ key }) => key).join() !== expected.join() || actual.some(({ grade }) => grade !== 'A')) wrong.push(`${left}`);
+    }
+    expect(wrong).toEqual([]);
+    expect(rankSetupRoutes(188, 3)[1]).toMatchObject({ key: 'T20-T20-T19', grade: 'A' });
   });
 
   it('171〜181 は先頭だけを替え、続く候補の順位・推奨度は残しの質のまま', () => {

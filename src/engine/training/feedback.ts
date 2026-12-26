@@ -236,9 +236,9 @@ export function buildFeedback(
   result: GradeResult,
 ): TrainingFeedback {
   const recommended = recommendedAnswerOf(question);
-  // 1 投調整は番号で答える。トリプルの評価は、T だけを答える問題に見えないよう番号で示す（回答欄と同じ）。
+  // 1 投調整は番号で答える。T や S だけを答える問題に見えないよう、番号で示す（回答欄と同じ）。
   const recommendedText =
-    question.format === 'setup-adjustment' && recommended[0]?.kind === 'triple'
+    question.format === 'setup-adjustment' && recommended[0]?.baseNumber != null
       ? String(recommended[0].baseNumber)
       : formatRoute(recommended);
   const recommendedScore = recommended.reduce((sum, dart) => sum + dart.score, 0);

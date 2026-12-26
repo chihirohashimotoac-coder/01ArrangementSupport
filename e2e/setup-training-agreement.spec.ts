@@ -3,6 +3,8 @@
  * 別ページの SETUP に、出題と同じ開始残り・着弾を入れて NEXT を読み、その番号を TRAINING で答える。
  */
 import { expect, test, type Page } from '@playwright/test';
+import { DEFAULT_TRAINING_SETTINGS } from '../src/engine/training/questions';
+import { generateQuestions } from '../src/engine/training/sampling';
 
 const segmentOf = (dartId: string) =>
   dartId === 'SB' ? 'segment-outer-bull' : `segment-${dartId.toLowerCase()}${dartId.startsWith('S') ? '-outer' : ''}`;
@@ -87,6 +89,9 @@ test('SETUP のおすすめを TRAINING（10 問 = 1 投調整 8・1 投目 2）
 
 test('間違えたあとの復習を含むセットでも、SETUP のおすすめで答えれば正解になり、履歴と正答率へ入る', async ({ page }) => {
   test.setTimeout(120_000);
+  // 出題の seed は開始時刻から決まるので、時刻を固定して 2 セットの出題を決める。
+  const [firstSeed, secondSeed] = [1, 2];
+  await page.clock.setFixedTime(firstSeed);
   await startSession(page);
   // 1 は、171 以上から 1 本でテンパイを作れる番号にならない。
   for (let index = 1; index <= 10; index += 1) {
@@ -100,6 +105,7 @@ test('間違えたあとの復習を含むセットでも、SETUP のおすす�
   expect(missed.length).toBeGreaterThan(0);
 
   // 苦手を優先する（既定）2 セット目を、SETUP のおすすめで答え直す。
+  await page.clock.setFixedTime(secondSeed);
   await startSession(page);
   for (let index = 1; index <= 10; index += 1) {
     const isAdjust = (await page.getByTestId('training-context').count()) > 0;
@@ -122,7 +128,14 @@ test('間違えたあとの復習を含むセットでも、SETUP のおすす�
   const second = (await historyOf(page)).slice(10);
   expect(second).toHaveLength(10);
   expect(second.filter((item) => !item.learningCorrect)).toEqual([]);
-  expect(second.filter((item) => missed.includes(item.problemKey)).length).toBeGreaterThan(0);
+  // 同じ seed で復習を切ると出ない問題だけを数える（たまたま重なった問題を復習と数えない）。
+  const withoutReview = generateQuestions({
+    settings: { ...DEFAULT_TRAINING_SETTINGS, mode: 'setup', reviewWeakFirst: false },
+    seed: secondSeed,
+    count: 10,
+  }).map((question) => question.problemKey);
+  const reviewed = second.filter((item) => missed.includes(item.problemKey) && !withoutReview.includes(item.problemKey));
+  expect(reviewed.length).toBeGreaterThan(0);
   const after = Number((await page.getByTestId('stat-accuracy').textContent())!.replace('%', ''));
   expect(after).toBeGreaterThan(before);
 });

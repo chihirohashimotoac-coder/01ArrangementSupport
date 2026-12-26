@@ -814,7 +814,7 @@ export function scoringPlanTrial(remaining: number, darts: number): readonly str
     darts === 3 && remaining <= 220 ? EXCEL_STANDARD_ROWS.find((row) => row.left === remaining - 120)!.standard[0] : null;
   // 171〜181 / 3 本で先頭に置くのは本線だけ。
   const keys = darts === 3 && remaining < 182 ? [] : walk(remaining, darts).map((ids) => ids.join('-'));
-  return standard === null ? keys : [`T20-T20-${standard}`, ...keys.filter((key) => !key.startsWith('T20-T20-'))];
+  return standard === null ? keys : [...new Set([`T20-T20-${standard}`, ...keys])];
 }
 
 /** シーケンス番号からルート文字列を作る（差分表の代表例用）。 */

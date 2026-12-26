@@ -190,6 +190,8 @@ describe('全出題候補 × 1〜20（指示書 §4.3）', () => {
         if (result.learningCorrect !== correct.includes(n)) wrong.push(`${q.problemKey}: ${n} の正誤`);
         if (feedback.learningCorrect !== result.learningCorrect) wrong.push(`${q.problemKey}: ${n} の表示`);
         if (requireDart(feedback.recommendedDartIds[0]).baseNumber !== model) wrong.push(`${q.problemKey}: ${n} の模範解答`);
+        // 答えるのは番号なので、シングルの推奨（180 → 60 の S19 など）も番号で示す。
+        if (!isFirst(q) && feedback.recommendedText !== String(model)) wrong.push(`${q.problemKey}: ${n} のおすすめの表示 ${feedback.recommendedText}`);
         if (n === model && result.grade !== 'S') wrong.push(`${q.problemKey}: 模範解答の推奨度 ${result.grade}`);
         for (const text of feedback.alternativeTexts) {
           const other = Number(/^T?(\d+)/.exec(text)?.[1]);

@@ -100,6 +100,6 @@ export function plannedRoutesOf(
   const standard = mainTarget === DEFAULT_SETUP_MAIN_TARGET ? lastDartStandardOf(start, darts) : null;
   if (standard === null) return routes;
   const [main] = SCORING_TRIPLES;
-  const others = (routes ?? []).filter(([first, second]) => first !== main || second !== main);
-  return [[main, main, standard[0]], ...others];
+  const best = [main, main, standard[0]];
+  return [best, ...(routes ?? []).filter((route) => route.some((dart, index) => dart.id !== best[index].id))];
 }
