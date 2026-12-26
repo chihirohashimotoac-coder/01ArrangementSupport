@@ -8,17 +8,19 @@ import type { CallerSettings } from '../src/engine/caller/contract';
 import type { CallerVisit } from '../src/engine/caller/match';
 import { answer, beginVisit, confirmVisit, continueLongLeg, createSession, nextLeg, revealNext } from '../src/engine/caller/session';
 
-/** getRandomValues の全バイトをこの値にする（Uint32 の seed は 0x41414141）。 */
-export const SEED_BYTE = 0x41;
 export const SEED = 0x41414141;
 
-export async function fixRandom(page: Page, seedByte = SEED_BYTE) {
-  await page.addInitScript((byte) => {
+/** 画面が引く Uint32 の seed が seed になるように、getRandomValues を固定する（4 バイトの繰り返し）。 */
+export async function fixRandom(page: Page, seed = SEED) {
+  await page.addInitScript((value) => {
     crypto.getRandomValues = <T extends ArrayBufferView | null>(array: T): T => {
-      if (array !== null) new Uint8Array(array.buffer, array.byteOffset, array.byteLength).fill(byte);
+      if (array !== null) {
+        const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+        for (let i = 0; i < bytes.length; i += 1) bytes[i] = value >>> (8 * (i % 4));
+      }
       return array;
     };
-  }, seedByte);
+  }, seed);
 }
 
 export function presetSettings(id: string, over: Partial<CallerSettings> = {}): CallerSettings {

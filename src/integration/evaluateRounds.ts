@@ -147,6 +147,7 @@ function outcomeOf(round: RoundInputV1): RoundOutcome {
     remaining: round.left,
     missRecoveryText: evaluation.standardRouteText,
     doubleReason: evaluation.finishDoubleText,
+    bullUse: evaluation.bullUse,
   };
   return {
     finished: false,

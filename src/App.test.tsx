@@ -957,6 +957,21 @@ describe('v1.2 UX（答えを先に見せる）', () => {
     expect(precedes(best, example)).toBe(true);
   });
 
+  it('269 / 271: TON の警告に固定の点数帯を書かず、いまのおすすめと残しを示す。得点を抑える書き下ろしは BEST に混ぜない', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openSetupWith(user, '269');
+    expect(document.body).toHaveTextContent(
+      'ちょうど 100 点を取ると 169 残りとなり、ノーテンになります。おすすめは T20 → T20 → T20（180 点で 89 残し）です。',
+    );
+    expect(document.body).not.toHaveTextContent('95〜105');
+
+    await user.clear(screen.getByTestId('score-input'));
+    await user.type(screen.getByTestId('score-input'), '271');
+    expect(screen.getByTestId('standard-route')).not.toHaveTextContent('T19 → S19');
+    expect(screen.getByTestId('setup-line-example')).toHaveTextContent('得点を抑えて残しを選ぶとき');
+  });
+
   it('S: TRAINING は採点後にだけ、結果の直下へ「次の問題」を出す', async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -1603,8 +1618,8 @@ describe('v1.3.3 選んだルートを実戦入力へ引き継ぐ', () => {
 
     expect(highlightedDarts()).toEqual(['T18', 'T20']);
     await user.click(screen.getByTestId('segment-t20'));
-    // 242 / 2 本の BEST。
-    expect(nextRoute()).toEqual(['T18', 'S18']);
+    // 242 / 2 本の BEST。最後も S18 を直接狙わず T18（S18 に落ちれば 170 残し）。
+    expect(nextRoute()).toEqual(['T18', 'T18']);
   });
 
   it('MY ROUTE のチップを押すだけで、盤面が開いてそのルートが次の狙いになる', async () => {
@@ -1736,9 +1751,9 @@ describe('v1.3.3 選んだルートを実戦入力へ引き継ぐ', () => {
     await openSetupWith(user, '302');
     await user.click(chipOf(screen.getByTestId('setup-T18-T18-T11'), 1));
 
-    // T18 の予定に対して T19。302 - 57 = 245 / 2 本の BEST へ戻る。
+    // T18 の予定に対して T19。302 - 57 = 245 / 2 本の BEST へ戻る（T18 のあと 191 からは T20 まで削れる）。
     await user.click(screen.getByTestId('segment-t19'));
-    expect(nextRoute()).toEqual(['T18', 'T18']);
+    expect(nextRoute()).toEqual(['T18', 'T20']);
   });
 
   it('別のルートのチップを押したら、確認なしでそちらへ切り替わる', async () => {
@@ -2012,26 +2027,44 @@ describe('1-6 狙いどおりに入っているあいだは計画を続ける（
 });
 
 describe('F4: 計画と別例の差を説明する', () => {
-  it('302 で T18 に入ったあとは 2 投目もシングル落ちに耐えるので、理由を出さない（A-38。別例は残る）', async () => {
+  // 302 は T18 のあとの再計算も計画と同じになり、別例が出なくなった。いまも別例の出る 309 で確かめる。
+  it('309 で T19 に入ったあとは、計画と別例にシングル落ちの差が無いので理由を出さない（別例は残る）', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await openSetupWith(user, '302');
+    await openSetupWith(user, '309');
     await openRecovery(user);
-    await user.click(screen.getByTestId('segment-t18'));
+    await user.click(screen.getByTestId('segment-t19'));
     expect(screen.getByTestId('plan-heading')).toHaveTextContent('計画の続き（推奨）');
-    expect(screen.getByTestId('plan-route')).toHaveTextContent('T18 → T18 → T20 の続き');
+    expect(screen.getByTestId('plan-route')).toHaveTextContent('T19 → T20 → T20 の続き');
     expect(screen.queryByTestId('plan-insurance-note')).toBeNull();
     expect(screen.getByRole('heading', { name: /別例（推奨ではありません）/ })).toBeInTheDocument();
   });
 
-  it('最終投でも、ミスしたときの残りに差があれば示す（172 で T20 → T20 のあと）', async () => {
+  it('最終投でも、ミスしたときの残りに差があれば示す（309 で T19 → T20 のあと）', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await openSetupWith(user, '172');
+    await openSetupWith(user, '309');
+    await openRecovery(user);
+    await user.click(screen.getByTestId('segment-t19'));
+    await user.click(screen.getByTestId('segment-t20'));
+    expect(screen.getByTestId('plan-insurance-note')).toHaveTextContent('別例の D-BULL は、S-BULL に入っても残り 167 で');
+  });
+
+  it.each([
+    ['172', 's20-outer', 'S20'],
+    ['181', 't15', 'T15'],
+    ['202', 'inner-bull', 'D-BULL'],
+  ])('%s で T20 が 2 本入ったあと、NEXT と盤面が CHECKOUT 基準ルートの初手を示す', async (left, segment, aim) => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openSetupWith(user, left);
     await openRecovery(user);
     await user.click(screen.getByTestId('segment-t20'));
     await user.click(screen.getByTestId('segment-t20'));
-    expect(screen.getByTestId('plan-insurance-note')).toHaveTextContent('別例の S20 は、T20 に入ると BUST します');
+    // 計画と再計算が同じなら「次ラウンドへの残し」の一覧、違えば計画の続きが NEXT に出る。どちらも先頭が推奨。
+    const next = screen.queryByTestId('recovery-next-route') ?? screen.getByTestId('recovery-next-visit');
+    expect(within(next).getAllByRole('listitem')[0]).toHaveTextContent(aim);
+    expect(screen.getByTestId(`segment-${segment}`)).toHaveAttribute('data-highlighted', 'true');
   });
 
   it('実質的な差が無い別例（107 で T19 のあと）には理由を出さない', async () => {

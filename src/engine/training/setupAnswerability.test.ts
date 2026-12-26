@@ -72,9 +72,10 @@ describe('F1 最小再現', () => {
 describe('F1 トリプルの仮定と番号以外の入力（監査 1 回目）', () => {
   it('通常問題でも、おすすめが T なら残りに「トリプルに入った場合」と添える', () => {
     const { feedback } = answer(91, 20);
-    expect(feedback.recommendedDartIds).toEqual(['T20']);
+    // 91 / 1 本の SETUP のおすすめと同じ T17（T17 なら 40）。
+    expect(feedback.recommendedDartIds).toEqual(['T17']);
     // 答えるのは番号なので、見出しも番号で示す。
-    expect(feedback.recommendedText).toBe('20');
+    expect(feedback.recommendedText).toBe('17');
     expect(feedback.recommendedOutcomeJa).toMatch(/^トリプルに入った場合/);
   });
 
@@ -180,21 +181,19 @@ describe('F1 出題は変えない（更新前の中断データが別の問題�
     expect(hash.digest('hex')).toBe('6dc4838a2c4902e1dee192b88436bd3c8c05d6315462755d794081545a0b0501');
   });
 
-  it('既定範囲の 58 問 × 20 番号 = 1,160 回答の正誤・推奨度・模範解答が更新前と同じ', () => {
+  // 模範解答と推奨度は SETUP の推奨に合わせて変わる（setupTrainingAgreement.test.ts で全候補を確かめる）。
+  it('全 1,318 候補 × 20 番号 = 26,360 回答の問題文・正誤・不正解の理由・残りが更新前と同じ', () => {
     const hash = createHash('sha256');
-    const decision = ALL.filter((candidate) => candidate.decisionRequired);
-    for (const candidate of decision) {
+    for (const candidate of ALL) {
       const q = question(candidate);
-      hash.update(`${q.id}|${q.promptJa}|${q.expectedAnswer.join()}|${recommendedAnswerOf(q)[0].id}\n`);
+      hash.update(`${q.id}|${q.promptJa}\n`);
       for (const n of AIM_NUMBERS) {
         const result = gradeAnswer(q, [single(n)]);
-        const { verdictJa, answerText, answerOutcomeJa, differenceJa } = buildFeedback(q, [single(n)], result);
-        hash.update(
-          [n, result.learningCorrect, result.grade, result.failureCode, result.leave, verdictJa, answerText, answerOutcomeJa, differenceJa].join('|') + '\n',
-        );
+        hash.update([n, result.learningCorrect, result.failureCode, result.leave, result.assumesTriple].join('|') + '\n');
       }
     }
-    expect(decision).toHaveLength(58);
-    expect(hash.digest('hex')).toBe('ae2ea8794de19b8ffa0d1fd0b26df5ff73abbb821df1e6f94729521ed127ee07');
+    // 更新前（ecca2db）で作った値。
+    expect(ALL.filter((candidate) => candidate.decisionRequired)).toHaveLength(58);
+    expect(hash.digest('hex')).toBe('f7a096b199a7528c3935f773d76abce672d790783bdda157d66f81b50aa1ff1c');
   });
 });

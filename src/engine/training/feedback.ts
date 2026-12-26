@@ -19,6 +19,7 @@ import {
   firstDartDifferenceJa,
   firstDartMissOutcomeJa,
   landingTextJa,
+  practiceMismatchJa,
   setupDifferenceJa,
   setupFullDifferenceJa,
   type WedgeLanding,
@@ -30,13 +31,16 @@ import {
   adjustmentAcceptanceOf,
   answerableAdjustment,
   findFirstDartOption,
+  isAnswerableAdjustment,
   leaveVerdictOf,
+  practiceDartOf,
   recommendedFullRoute,
   requiresTripleAdjustment,
   setupFirstDartOptions,
   wedgeDartsOfDart,
   type LeaveVerdict,
   type SetupFirstDartOption,
+  unsafeLandingsOf,
 } from './setupQuestions';
 
 const LEAVE_VERDICT_SHORT_JA: Readonly<Record<LeaveVerdict, string>> = {
@@ -80,7 +84,7 @@ export function recommendedAnswerOf(question: TrainingQuestion): readonly Dart[]
       return best ? [best.dart] : fallback;
     }
     if (question.format === 'setup-adjustment') {
-      const dart = answerableAdjustment(question.currentRemaining);
+      const dart = answerableAdjustment(question);
       return dart ? [dart] : fallback;
     }
     const route = recommendedFullRoute(question.startRemaining);
@@ -232,9 +236,9 @@ export function buildFeedback(
   result: GradeResult,
 ): TrainingFeedback {
   const recommended = recommendedAnswerOf(question);
-  // 1 投調整は番号で答える。トリプルの評価は、T だけを答える問題に見えないよう番号で示す（回答欄と同じ）。
+  // 1 投調整は番号で答える。T や S だけを答える問題に見えないよう、番号で示す（回答欄と同じ）。
   const recommendedText =
-    question.format === 'setup-adjustment' && recommended[0]?.kind === 'triple'
+    question.format === 'setup-adjustment' && recommended[0]?.baseNumber != null
       ? String(recommended[0].baseNumber)
       : formatRoute(recommended);
   const recommendedScore = recommended.reduce((sum, dart) => sum + dart.score, 0);
@@ -296,7 +300,15 @@ export function buildFeedback(
   } else if (isSetup && question.format === 'setup-adjustment') {
     // 番号を持たない入力（MISS・BULL）は採点の対象外なので、比較もしない。
     const answerId = answer.length === 1 && answer[0].baseNumber !== null ? answer[0].id : null;
-    differenceJa = setupDifferenceJa({
+    const practice = practiceDartOf(question);
+    const mismatch =
+      practice === null || isAnswerableAdjustment(question.currentRemaining, practice)
+        ? ''
+        : practiceMismatchJa(
+            practice.id,
+            unsafeLandingsOf(question.currentRemaining, practice).find(({ verdict }) => verdict === 'bust')?.dart.id ?? null,
+          );
+    differenceJa = mismatch + setupDifferenceJa({
       answerDartId: answerId,
       answerLandings: answerId === null ? [] : wedgeLandingsOf(question.currentRemaining, answerId),
       answerAcceptance:

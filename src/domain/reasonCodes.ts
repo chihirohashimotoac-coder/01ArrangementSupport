@@ -68,7 +68,7 @@ export const SETUP_REASON_CODES = [
   'LEAVES_TWO_DART_CHECKOUT',
   /** 残りの下一桁が 0 / 1 / 4 / 7（159〜170 帯の経験則）。 */
   'LEAVE_LAST_DIGIT_0147',
-  /** 残りの基準ルートが BULL を要求する。 */
+  /** 残りの基準ルートが BULL エリア（S-BULL / D-BULL）を使う。 */
   'LEAVE_REQUIRES_BULL',
   /** 残りの基準ルートが扱いやすいダブルで終わる。 */
   'LEAVE_GOOD_FINISH_DOUBLE',
@@ -103,6 +103,8 @@ export const SETUP_REASON_CODES = [
   'SETUP_WHY_NOT_MAIN_TARGET',
   /** 2 投目のシングル落ちに備えて、2 投目以降を変えた理由（表示のみ。docs/APPROVALS.md A-38）。 */
   'SETUP_SECOND_DART_RECOVERS',
+  /** 基本範囲の BEST を、1 投ごとの選び方で決めた理由（表示のみ。engine/setup/scoringPlan.ts）。 */
+  'SETUP_MAX_SCORING',
 ] as const;
 
 export type SetupReasonCode = (typeof SETUP_REASON_CODES)[number];

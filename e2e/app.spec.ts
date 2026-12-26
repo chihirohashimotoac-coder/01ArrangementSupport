@@ -113,6 +113,15 @@ test('129を2本から直接参照し、3本へ戻すと上がり候補へ切り
 });
 
 test('最後の1本では答えを実戦推奨の1つに絞り、参考はたたむ', async ({ page }) => {
+  // 既定の主目標 T20 では、ランキングの先頭と実戦推奨が T20 で一致し、答えは 1 つだけになる。
+  await openSetup(page, 178);
+  await page.getByRole('button', { name: '1本' }).click();
+  await expect(page.getByTestId('standard-route')).toContainText('T20 に入れば 118 残し、S20 に落ちても 158 残し');
+  await expect(page.getByTestId('practical-last-dart')).toHaveCount(0);
+
+  // 両者が分かれる主目標 T19 で、実戦推奨と参考の出し分けを確かめる。
+  await page.evaluate(() => localStorage.setItem('oas.preferences.v1', JSON.stringify({ version: 1, preferredDoubles: [], setupMainTarget: 'T19' })));
+  await page.reload();
   await openSetup(page, 178);
   await page.getByRole('button', { name: '1本' }).click();
   const practical178 = page.getByTestId('practical-last-dart');

@@ -37,12 +37,15 @@ const PERFECT: SimulationSettings = {
 };
 
 describe('最後の1本の実戦推奨とレビュー', () => {
-  it('178では基準S18と区別してT18を示し、両方の残りを計算する', () => {
+  // 178 は T20 も S20（158）もテンパイなので、18 へ振らずに T20 で削る（作業指示 2026-12-26 §3）。
+  it('178ではT20を示し、両方の残りを計算する。S18への代案は同じナンバーのT18のまま', () => {
     const suggestion = suggestFor(178, 1);
-    expect(suggestion.setupRoutes[0].darts[0].id).toBe('S18');
-    expect(suggestion.practicalLastDart?.dartId).toBe('T18');
-    expect(suggestion.practicalLastDart?.leaveOnHit).toBe(124);
-    expect(suggestion.practicalLastDart?.leaveOnSingleMiss).toBe(160);
+    expect(suggestion.setupRoutes[0].darts[0].id).toBe('T20');
+    // ランキングの先頭と実戦推奨が同じになったので、別枠の実戦推奨は出さず、BEST の理由に両方の残りを書く。
+    expect(suggestion.practicalLastDart).toBeNull();
+    expect(suggestion.setupRoutes[0].reasons[0].summary).toContain('T20 に入れば 118 残し');
+    expect(suggestion.setupRoutes[0].reasons[0].summary).toContain('S20 に落ちても 158 残し');
+    expect(reviewThrow(record(178, 'T20', 'S20', 3)).verdict).toBe('GOOD_DECISION');
     expect(reviewThrow(record(178, 'T18', 'S18', 3)).verdict).toBe('GOOD_DECISION');
     expect(reviewThrow(record(178, 'S18', 'S18', 3)).comparison?.dartIds[0]).toBe('T18');
   });
@@ -154,6 +157,14 @@ describe('評価するのは狙いだけ（着弾ミスと判断ミスを混同�
 
     const result = reviewThrow(record(171, 'T16', 'S16'));
     expect(result.verdict).toBe('GOOD_DECISION');
+  });
+
+  it('基本範囲でも、表示件数（40 件）で切って判定しない', () => {
+    // 171・2 本の T13 → T13 は推奨度 B だが、41 番目以降にある。
+    expect(rankSetupRoutes(171, 2).some((route) => route.darts[0].id === 'T13')).toBe(false);
+    const t13 = rankSetupRoutes(171, 2, { maxRoutes: 1000 }).filter((route) => route.darts[0].id === 'T13');
+    expect(t13.map((route) => route.grade)).toContain('B');
+    expect(reviewThrow(record(171, 'T13', 'S13', 2)).grade).toBe('B');
   });
 
   it('候補一覧に入っている S / A の 1 投目は、どの残りでも GOOD DECISION', () => {

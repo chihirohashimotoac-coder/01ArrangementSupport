@@ -90,19 +90,22 @@ describe('SETUP 1 投調整（226 / 必須ケース A）', () => {
     expect(result.learningCorrect).toBe(true);
   });
 
-  it('推奨解答は S19 → 167', () => {
+  // 狙いは SETUP の推奨と同じ T19。資料の S19 → 167 は、シングルに落ちたときの残りになる。
+  it('推奨解答は 19（T19 → 129、S19 に落ちても 167）', () => {
+    // candidate.recommended は出題の分類用（出題列を変えないため、残しの質の順位のまま）。
     expect(candidate.recommended.id).toBe('S19');
     expect(candidate.recommendedLeave).toBe(167);
-    expect(question.expectedAnswer).toEqual(['S19']);
+    expect(question.expectedAnswer).toEqual(['T19']);
   });
 
   it('feedback が「20 を続けると 166」「19 へずらすと 167」を伝える', () => {
     const answer = parseRoute(['S20']);
     const feedback = buildFeedback(question, answer, gradeAnswer(question, answer));
-    expect(feedback.recommendedDartIds).toEqual(['S19']);
-    expect(feedback.recommendedLeave).toBe(167);
+    expect(feedback.recommendedDartIds).toEqual(['T19']);
+    expect(feedback.recommendedLeave).toBe(129);
     expect(feedback.answerOutcomeJa).toContain('166');
-    expect(feedback.recommendedOutcomeJa).toContain('167');
+    expect(feedback.recommendedOutcomeJa).toContain('トリプルに入った場合: 残り 129');
+    expect(feedback.differenceJa).toContain('S19 なら 167');
     expect(feedback.differenceJa).toContain('166');
     expect(feedback.differenceJa).toContain('19');
   });
@@ -264,9 +267,9 @@ describe('ラスト 1 投の 3 投目調整（現在残りからの逆算）', (
       expect(shifted.ruleValid).toBe(true);
       expect(shifted.learningCorrect).toBe(true);
 
-      // 推奨解答そのものが「ずらす側」であること。
+      // 推奨解答そのものが「ずらす側」であること。狙いは同じナンバーのトリプル。
       expect(recommendedAdjustment(current)?.id).toBe(shift);
-      expect(question.expectedAnswer).toEqual([shift]);
+      expect(question.expectedAnswer).toEqual([shift.replace('S', 'T')]);
     },
   );
 
@@ -279,7 +282,7 @@ describe('ラスト 1 投の 3 投目調整（現在残りからの逆算）', (
     expect(kept.leave).toBe(leave);
     expect(kept.learningCorrect).toBe(true);
     expect(recommendedAdjustment(current)?.id).toBe('S20');
-    expect(question.expectedAnswer).toEqual(['S20']);
+    expect(question.expectedAnswer).toEqual(['T20']);
   });
 
   it('302〜309 と現在残りの対応が一致する', () => {
@@ -348,8 +351,8 @@ describe('ラスト 1 投の 3 投目調整（現在残りからの逆算）', (
       const feedback = buildFeedback(question, answer, gradeAnswer(question, answer));
 
       expect(feedback.answerOutcomeJa).toContain(String(keepLeave));
-      expect(feedback.recommendedDartIds).toEqual([shift]);
-      expect(feedback.recommendedOutcomeJa).toContain(String(shiftLeave));
+      expect(feedback.recommendedDartIds).toEqual([shift.replace('S', 'T')]);
+      expect(feedback.recommendedOutcomeJa).toContain('トリプルに入った場合');
       expect(feedback.differenceJa).toContain('20 は');
       expect(feedback.differenceJa).toContain(String(keepLeave));
       expect(feedback.differenceJa).toContain(shift.replace('S', ''));

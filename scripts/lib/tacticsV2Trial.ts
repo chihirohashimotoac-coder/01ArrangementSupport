@@ -42,6 +42,7 @@ import {
 } from '../../src/data/rankingRules';
 import { missVariantsOf, neighborsOf } from '../../src/data/boardAdjacency';
 import { getStandardRoute } from '../../src/data/standardCheckoutRoutes';
+import { EXCEL_STANDARD_ROWS } from '../../src/data/standardCheckoutRoutes.generated';
 import { enumerateCheckoutRoutes, type CheckoutRoute } from '../../src/engine/checkout/enumerate';
 import { evaluateLeave } from '../../src/engine/setup/leaveQuality';
 import { difficultyOf, targetKeyOf } from '../../src/engine/setup/sequences';
@@ -587,6 +588,8 @@ export interface SetupTrialState {
   readonly leaders: readonly SetupTrialTop[];
   /** 合法な全シーケンスの推奨度（シーケンス番号 → 'S'|'A'|'B'|'C'）。 */
   readonly grades: Uint8Array;
+  /** 上位 5 件と基本範囲の本線の、総当たりで計算したスコア。 */
+  readonly scoreOf: ReadonlyMap<string, number>;
 }
 
 const GRADE_CODES: readonly RouteGrade[] = ['S', 'A', 'B', 'C'];
@@ -749,7 +752,69 @@ export function rankSetupTrial(
     const gap = best - scores[n];
     grades[n] = gap <= GRADE_THRESHOLDS.S ? 0 : gap <= GRADE_THRESHOLDS.A ? 1 : gap <= GRADE_THRESHOLDS.B ? 2 : 3;
   }
-  return { top: leaders[0], leaders, grades };
+  const scoreOf = new Map(leaders.map((route) => [route.key, route.score]));
+  for (const key of scoringPlanTrial(remaining, dartsAvailable) ?? []) {
+    const n = key
+      .split('-')
+      .reduce((index, id) => index * DART_COUNT + THROWABLE_DARTS.findIndex((dart) => dart.id === id), 0);
+    scoreOf.set(key, scores[n]);
+  }
+  return { top: leaders[0], leaders, grades, scoreOf };
+}
+
+/** 残しからダブルへ届くまでの段階（A-22）を、得点の計算だけで求める。0 = 直接ダブル … 4 = 上がれない。 */
+function leaveStepTrial(leave: number): number {
+  const double = (left: number) => left >= 2 && left <= 40 && left % 2 === 0;
+  if (!isTenpaiLeave(leave)) return 4;
+  if (double(leave)) return 0;
+  if (Array.from({ length: 20 }, (_, i) => leave - i - 1).some(double)) return 1;
+  return THROWABLE_DARTS.some((dart) => double(leave - dart.score) || leave - dart.score === 50) ? 2 : 3;
+}
+
+/**
+ * 基本範囲（docs/SETUP_THEORY.md §12）の本線。本体の scoringPlan.ts を使わず、
+ * 「残り n 本で届くテンパイがあるか」を総当たりで数えて同じ規則を組み立てる。
+ * 範囲外は null。先頭が推奨で、続きは同じ規則に沿う残りのルート。
+ */
+export function scoringPlanTrial(remaining: number, darts: number): readonly string[] | null {
+  const range = [[], [171, 190], [171, 250], [171, 310]][darts];
+  if (remaining < range[0] || remaining > range[1]) return null;
+  const reach = (left: number, n: number): boolean =>
+    n === 0 ? isTenpaiLeave(left) : THROWABLE_DARTS.some((dart) => reach(left - dart.score, n - 1));
+  const walk = (left: number, n: number): string[][] => {
+    if (n === 0) return [[]];
+    const safe = [20, 19, 18].filter((x) => reach(left - 3 * x, n - 1) && reach(left - x, n - 1));
+    let aims = safe.map((x) => `T${x}`);
+    if (aims.length === 0) {
+      aims = THROWABLE_DARTS.filter((dart) => dart.kind !== 'double' && reach(left - dart.score, n - 1))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 1)
+        .map((dart) => dart.id);
+    }
+    // 計画の最後の 1 投で残り 170 以下（A-40）: 命中・シングル落ちの両方で悪化せず、一方で良くなる的へ替える。
+    if (n === 1 && left <= MAX_CHECKOUT && aims.length > 0) {
+      const stepsOf = (id: string) => {
+        const dart = THROWABLE_DARTS.find((item) => item.id === id)!;
+        return [leaveStepTrial(left - dart.score), leaveStepTrial(left - dart.baseNumber!)];
+      };
+      const [hit, miss] = stepsOf(aims[0]);
+      const better = THROWABLE_DARTS.filter((dart) => dart.kind === 'triple' || dart.kind === 'single')
+        .filter((dart) => dart.baseNumber !== null)
+        .map((dart) => ({ dart, steps: stepsOf(dart.id) }))
+        .filter(({ steps: [h, m] }) => h <= hit && m <= miss && h + m < hit + miss)
+        .sort((a, b) => a.steps[0] - b.steps[0] || a.steps[1] - b.steps[1] || b.dart.score - a.dart.score);
+      if (better.length > 0) aims = [better[0].dart.id];
+    }
+    return aims.flatMap((id) =>
+      walk(left - THROWABLE_DARTS.find((dart) => dart.id === id)!.score, n - 1).map((rest) => [id, ...rest]),
+    );
+  };
+  // 3 本 171〜220 の本線（A-41）: T20 が 2 本入ったあとは、基準ルート（Excel の行）の初手。
+  const standard =
+    darts === 3 && remaining <= 220 ? EXCEL_STANDARD_ROWS.find((row) => row.left === remaining - 120)!.standard[0] : null;
+  // 171〜181 / 3 本で先頭に置くのは本線だけ。
+  const keys = darts === 3 && remaining < 182 ? [] : walk(remaining, darts).map((ids) => ids.join('-'));
+  return standard === null ? keys : [...new Set([`T20-T20-${standard}`, ...keys])];
 }
 
 /** シーケンス番号からルート文字列を作る（差分表の代表例用）。 */

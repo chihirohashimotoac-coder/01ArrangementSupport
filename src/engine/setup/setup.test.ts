@@ -3,6 +3,7 @@ import {
   canReachTenpai,
   evaluateSetupRoute,
   isSingleMissTenpaiSafe,
+  rankByLeaveQuality,
   rankSetupRoutes,
   scoreSetupRoute,
   singleMissDartOf,
@@ -203,11 +204,13 @@ describe('資料 (5) 302〜309 の3投目調整', () => {
   );
 
   it.each(THIRD_DART_ADJUST_CASES)(
-    '$remaining: 残り 1 本の最上位候補が資料どおり S$documentedThirdDart になる',
+    // 作業指示 2026-12-26 §2・§3（docs/SETUP_THEORY.md §12）: 資料と同じナンバーのトリプルを狙い、シングルに落ちたときに資料の残りになる。
+    '$remaining: 残り 1 本は資料と同じ $documentedThirdDart を狙い、シングルなら資料どおりの残りになる',
     (testCase) => {
       const best = rankSetupRoutes(testCase.remaining - 120, 1, { maxRoutes: 1 })[0];
-      expect(best.darts[0].id).toBe(`S${testCase.documentedThirdDart}`);
-      expect(best.leave).toBe(testCase.documentedLeave);
+      expect(best.darts[0].id).toBe(`T${testCase.documentedThirdDart}`);
+      expect(testCase.remaining - 120 - singleMissDartOf(best.darts[0])!.score).toBe(testCase.documentedLeave);
+      expect(isCheckoutable(best.leave, DARTS_PER_VISIT)).toBe(true);
     },
   );
 
@@ -420,13 +423,13 @@ describe('v1.3.4 single-miss tenpai safety', () => {
     expect(best.darts[0].id).toBe('T20');
   });
 
-  it('残り 1 本ではこのふるいが効かず、資料どおりの 3 投目調整が残る', () => {
+  it('残り 1 本ではこのふるいが効かず、資料と同じナンバーへの 3 投目調整が残る', () => {
     // 外した時点でビジットが終わるので、どのルートも safe にならない。
     for (const id of ['T20', 'S20', 'T18']) {
       expect(isSingleMissTenpaiSafe(182, requireDart(id), 1)).toBe(false);
     }
-    // それでも 182 → S18（164 残し）という答えは変わらない。
-    expect(rankSetupRoutes(182, 1, { maxRoutes: 1 })[0].darts[0].id).toBe('S18');
+    // それでも 182 は 18 へ振る（T18 なら 128、S18 に落ちても資料どおり 164 残し）。
+    expect(rankSetupRoutes(182, 1, { maxRoutes: 1 })[0].darts[0].id).toBe('T18');
   });
 
   it('BULL エリアはこのモデルの対象外（安全と決めつけない）', () => {
@@ -553,25 +556,24 @@ describe('v1.3.7 第一ターゲットは「狙う得点用トリプル」', () 
    * この区別を取り違えて T20 を強制すると、承認済みの重みが良いと評価する
    * 残しを捨てることになるため、その差をここで固定しておく。
    */
-  it('T20 が安全でも、より良い残しを作れるトリプルがあればそちらを狙う', () => {
+  // 作業指示 2026-12-26 §2・§3（docs/SETUP_THEORY.md §12）: 160 などの残しを選ぶために得点を落とさない。
+  it('T20 が安全なら、160 を残せるトリプルがあっても T20 から最大限に削る', () => {
     const t20 = requireDart('T20');
     expect(isSingleMissTenpaiSafe(279, t20, DARTS_PER_VISIT)).toBe(true);
 
     const best = rankSetupRoutes(279, DARTS_PER_VISIT, { maxRoutes: 1 })[0];
-    // 1 投目は得点用トリプル（v1.3.7 の修正点）。ただし T20 とは限らない。
-    expect(best.darts[0].kind).toBe('triple');
-    expect(best.leave).toBe(160);
+    expect(best.key).toBe('T20-T20-T20');
+    expect(best.leave).toBe(99);
 
-    // T20 始動の最良ルートは 139 残しにしかならず、評価も下がる。
+    // 残しの質の点数では 160 残しが上でも、順位はその点数で決めない。
     const rest = rankSetupRoutes(279 - t20.score, DARTS_PER_VISIT - 1, {
       maxRoutes: 1,
       includeSingleMissUnsafe: true,
     })[0];
-    const forced = evaluateSetupRoute(279, DARTS_PER_VISIT, [t20, ...rest.darts], {
-      includeSingleMissUnsafe: true,
-    })!;
-    expect(forced.leave).toBe(139);
-    expect(best.score).toBeGreaterThan(forced.score);
+    expect(rest.darts.map((dart) => dart.id)).toEqual(['T20', 'T20']);
+    const [byLeave] = rankByLeaveQuality(279, DARTS_PER_VISIT, { maxRoutes: 1 });
+    expect(byLeave.leave).toBe(160);
+    expect(byLeave.score).toBeGreaterThan(best.score);
   });
 
   it('SETUP 171〜350 × 1〜3 本: 安全な得点用トリプルがあるなら S / D から始めない', () => {
@@ -633,8 +635,8 @@ describe('v1.3.7 第一ターゲットは「狙う得点用トリプル」', () 
     // 外した時点でビジットが終わるので、1 本の場面では safe が成立しない。
     for (const testCase of THIRD_DART_ADJUST_CASES) {
       const best = rankSetupRoutes(testCase.remaining - 120, 1, { maxRoutes: 1 })[0];
-      expect(best.darts[0].id).toBe(`S${testCase.documentedThirdDart}`);
-      expect(best.leave).toBe(testCase.documentedLeave);
+      expect(best.darts[0].id).toBe(`T${testCase.documentedThirdDart}`);
+      expect(testCase.remaining - 120 - singleMissDartOf(best.darts[0])!.score).toBe(testCase.documentedLeave);
     }
   });
 
@@ -692,11 +694,11 @@ describe('動画ケース: SETUP', () => {
     expect(isCheckoutable(164, DARTS_PER_VISIT)).toBe(true);
   });
 
-  it('V-303-3: T19 が入った 246 / 2 本からは 19 を続けて 170 を残す', () => {
+  it('V-303-3: T19 が入った 246 / 2 本からは 19 を続け、最後がシングルなら 170 が残る', () => {
     expect(303 - 57).toBe(246);
     const best = rankSetupRoutes(246, DARTS_PER_VISIT - 1, { maxRoutes: 1 })[0];
-    expect(best.darts.map((dart) => dart.id)).toEqual(['T19', 'S19']);
-    expect(best.leave).toBe(170);
+    expect(best.darts.map((dart) => dart.id)).toEqual(['T19', 'T19']);
+    expect(246 - 57 - singleMissDartOf(best.darts[1])!.score).toBe(170);
     // 動画の「T19 + S19 で計 76、3 投合計 133」。
     expect(57 + 19).toBe(76);
     expect(57 + 57 + 19).toBe(133);
@@ -742,14 +744,15 @@ describe('動画ケース: SETUP', () => {
     expect(271 - 100).toBe(171);
     expect(isCheckoutable(171, DARTS_PER_VISIT)).toBe(false);
 
-    // 268 の BEST は 91 残し。教材ルートを候補の先頭へは上げない（A-2）。
-    expect(rankSetupRoutes(268, DARTS_PER_VISIT, { maxRoutes: 1 })[0].leave).toBe(91);
+    // 268 の BEST は T20 × 3 の 88 残し。教材ルートを候補の先頭へは上げない（A-2）。
+    expect(rankSetupRoutes(268, DARTS_PER_VISIT, { maxRoutes: 1 })[0].leave).toBe(88);
   });
 
-  it('V-231-1: 231 の BEST は T20 → T20 → S20 で 91 残し', () => {
+  // 動画の T20 → T20 → S20（91 残し）は、3 投目がシングルに落ちた形として残る。
+  it('V-231-1: 231 の BEST は T20 → T20 → T20 で、最後がシングルなら動画と同じ 91 残し', () => {
     const best = rankSetupRoutes(231, DARTS_PER_VISIT, { maxRoutes: 1 })[0];
-    expect(best.darts.map((dart) => dart.id)).toEqual(['T20', 'T20', 'S20']);
-    expect(best.leave).toBe(91);
+    expect(best.darts.map((dart) => dart.id)).toEqual(['T20', 'T20', 'T20']);
+    expect(231 - 120 - singleMissDartOf(best.darts[2])!.score).toBe(91);
   });
 
   it('V-231-2: 231 の S20 → SB → SB は 70 点で 161 残しとして成立する', () => {
