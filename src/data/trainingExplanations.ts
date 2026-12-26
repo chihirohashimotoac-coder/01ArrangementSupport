@@ -65,6 +65,16 @@ const ACCEPTANCE_JA = {
   triple: 'トリプルに入ったときに上がれます',
 } as const;
 
+/** 実戦のおすすめを、この問題の模範解答にできない理由。 */
+export function practiceMismatchJa(practiceDartId: string): string {
+  const dart = findDart(practiceDartId);
+  const reason =
+    dart?.baseNumber == null || dart.kind === 'double'
+      ? '番号だけでは答えられない'
+      : '同じ番号のシングルとトリプルの片方で、次のラウンドに上がれなくなる';
+  return `SETUP のおすすめは ${displayDartId(practiceDartId)} ですが、${reason}ので、正解になる番号の中から選んでいます。`;
+}
+
 /**
  * SETUP 1 投調整で「なぜそのナンバーなのか」を 1 文にする。
  *

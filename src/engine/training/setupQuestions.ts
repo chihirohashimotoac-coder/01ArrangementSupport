@@ -40,11 +40,16 @@ import {
   canReachTenpai,
   evaluateSetupRoute,
   isSingleMissTenpaiSafe,
+  rankByLeaveQuality,
   rankSetupRoutes,
   singleMissDartOf,
   type RankedSetupRoute,
 } from '../setup/enumerate';
 import { isTonTrap } from '../setup/leaveQuality';
+import { isScoringPlanState, scoringRoutesOf } from '../setup/scoringPlan';
+import { suggestFor } from '../recovery/suggest';
+import { createVisit, recordThrow } from '../recovery/visit';
+import { followVisitPlan, recommendedDartIdsOf } from '../recovery/visitPlan';
 import {
   LEARNING_TAGS,
   firstDartConceptKeyOf,
@@ -52,6 +57,7 @@ import {
   type ContextualThrow,
   type SetupCategory,
   type TrainingDifficulty,
+  type TrainingQuestion,
 } from './model';
 
 /** 「次のラウンドで 3 本以内に上がれる残り」か。 */
@@ -101,7 +107,7 @@ export function hasGoodAdjustment(current: number): boolean {
  * 画面の番号入力では答えられない的も返す。ここを変えると出題列が変わり、保存済みの seed から
  * 再開したときに別の問題になるため、値を変えないこと。
  *
- * 並びは通常 Practice と同じランキング（`rankSetupRoutes`）のまま。
+ * 並びは残しの質の順位（`rankByLeaveQuality`）で、実戦の推奨（基本範囲の本線）とは別。
  * そのうえで、**シングル面に入っても上がれるナンバー**があるなら、その中の
  * 最上位を推奨にする（v1.3.5）。ラスト 1 投の調整は外れ方まで含めた選択なので、
  * 「狙いどおり入ればよい残り」だけで推奨を決めない。
@@ -110,7 +116,7 @@ export function hasGoodAdjustment(current: number): boolean {
  * 超える場面）では、これまでどおりランキング第 1 候補をそのまま使う。
  */
 export function recommendedAdjustment(current: number): Dart | null {
-  const ranked = rankSetupRoutes(current, 1).map((route) => route.darts[0]);
+  const ranked = rankByLeaveQuality(current, 1).map((route) => route.darts[0]);
   const reachable = ranked.filter(
     (dart): dart is Dart =>
       dart !== undefined && dart !== null && leaveVerdictOf(current - dart.score) === 'checkoutable',
@@ -247,14 +253,39 @@ export function acceptedAimNumbersOf(current: number): readonly number[] {
   );
 }
 
+/** 1 投調整の場面（開始残りと、実際に入った先行の投球）。 */
+export type AdjustmentScene = Pick<TrainingQuestion, 'startRemaining' | 'currentRemaining' | 'contextualThrows'>;
+
 /**
- * 1 投調整の模範解答。ランキング順のまま、画面のナンバー入力で答えられて正解になる最上位を選ぶ。
+ * 実戦入力（Practice）が、同じ開始残り・同じ着弾のあとに出すおすすめの 1 投。
+ * 狙いどおりに入っているあいだは計画の続き（A-32）、外れていれば再計算。
  */
-export function answerableAdjustment(current: number): Dart | null {
-  const found = rankSetupRoutes(current, 1).find(({ darts: [dart], leave }) =>
-    dart.kind !== 'double' &&
-    leaveVerdictOf(leave) === 'checkoutable' &&
-    adjustmentAcceptanceOf(current, dart) !== null,
+export function practiceDartOf(scene: AdjustmentScene): Dart | null {
+  const visit = scene.contextualThrows.reduce(
+    (state, { actualDartId }) => recordThrow(state, requireDart(actualDartId)),
+    createVisit(scene.startRemaining),
+  );
+  const ids = followVisitPlan(visit)?.remainingDartIds ??
+    recommendedDartIdsOf(suggestFor(scene.currentRemaining, visit.dartsLeft));
+  return ids === null || ids.length === 0 ? null : requireDart(ids[0]);
+}
+
+/** 画面のナンバー入力で答えられて、正解になる 1 投か。 */
+export function isAnswerableAdjustment(current: number, dart: Dart): boolean {
+  return dart.kind !== 'double' && adjustmentAcceptanceOf(current, dart) !== null;
+}
+
+/**
+ * 1 投調整の模範解答。実戦のおすすめが番号で答えられて正解になるなら、それ。
+ * そうでなければ、正解になる番号の中の順位の最上位（理由は feedback に書く）。
+ */
+export function answerableAdjustment(scene: AdjustmentScene): Dart | null {
+  const current = scene.currentRemaining;
+  const practice = practiceDartOf(scene);
+  if (practice !== null && isAnswerableAdjustment(current, practice)) return practice;
+  const found = rankSetupRoutes(current, 1).find(
+    ({ darts: [dart], leave }) =>
+      leaveVerdictOf(leave) === 'checkoutable' && isAnswerableAdjustment(current, dart),
   );
   return found?.darts[0] ?? null;
 }
@@ -788,7 +819,10 @@ export function setupFirstDartOptions(start: number): readonly SetupFirstDartOpt
   const bestSafeScore = drafts.find((draft) => draft.singleMissSafe)?.bestRoute.score ?? null;
   const options: SetupFirstDartOption[] = drafts.map((draft) => ({
     ...draft,
-    grade: gradeOfFirstDart(draft.singleMissSafe, draft.bestRoute.score, bestSafeScore),
+    grade:
+      draft.singleMissSafe && isScoringPlanState(start, DARTS_PER_VISIT)
+        ? draft.bestRoute.grade
+        : gradeOfFirstDart(draft.singleMissSafe, draft.bestRoute.score, bestSafeScore),
   }));
 
   firstDartOptionCache.set(start, options);
@@ -796,14 +830,27 @@ export function setupFirstDartOptions(start: number): readonly SetupFirstDartOpt
 }
 
 /**
- * その的から投げ始める最良ルート。
+ * その的から投げ始めるルート。
  *
- * 残りの 2 本は通常 Practice と同じ `rankSetupRoutes` に任せる。
+ * 基本範囲では、残りの 2 本も実戦の本線と同じ選び方（scoringPlan.ts）で続ける。
+ * それ以外の残り 2 本は、残しの質の順位（`rankByLeaveQuality`）に任せる。
  * シングル落ち耐性のふるいは外す（危険な的も「狙いどおり入ればどうなるか」を
  * 示す必要があるため）。教材としての良し悪しは safe / grade が表す。
  */
 function bestRouteStartingWith(start: number, dart: Dart): RankedSetupRoute | null {
-  const rest = rankSetupRoutes(start - dart.score, DARTS_PER_VISIT - 1, {
+  if (isScoringPlanState(start, DARTS_PER_VISIT)) {
+    const rest = scoringRoutesOf(start - dart.score, DARTS_PER_VISIT - 1)[0];
+    return rest === undefined ? null : evaluateSetupRoute(start, DARTS_PER_VISIT, [dart, ...rest]);
+  }
+  return leaveQualityRouteStartingWith(start, dart);
+}
+
+/**
+ * その的から、残しの質の順位で続けたルート。基本範囲では**学習タグ（leave-XXX）の分類専用**
+ * （変えると復習の出題列が変わり、保存済みの seed から別の問題になる）。
+ */
+function leaveQualityRouteStartingWith(start: number, dart: Dart): RankedSetupRoute | null {
+  const rest = rankByLeaveQuality(start - dart.score, DARTS_PER_VISIT - 1, {
     maxRoutes: 1,
     includeSingleMissUnsafe: true,
   })[0];
@@ -899,9 +946,8 @@ export function setupFirstDartCandidates(range: {
       LEARNING_TAGS.bogeyAvoidance,
       firstDartConceptKeyOf(start, recommended.dart.id),
     ]);
-    if (inPremiumBand(recommended.bestRoute.leave)) {
-      tags.add(`leave-${recommended.bestRoute.leave}`);
-    }
+    const taggedLeave = leaveQualityRouteStartingWith(start, recommended.dart)?.leave ?? 0;
+    if (inPremiumBand(taggedLeave)) tags.add(`leave-${taggedLeave}`);
 
     candidates.push({
       format: 'setup-first-dart',

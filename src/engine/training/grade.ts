@@ -25,6 +25,7 @@ import {
   rankSetupRoutes,
   type RankedSetupRoute,
 } from '../setup/enumerate';
+import { isScoringPlanState } from '../setup/scoringPlan';
 import {
   adjustmentAcceptanceOf,
   answerableAdjustment,
@@ -281,7 +282,8 @@ function gradeSetupAdjustmentAnswer(
   const acceptance = adjustmentAcceptanceOf(current, dart);
   const learningCorrect = acceptance !== null;
   const assumesTriple = acceptance === 'triple';
-  const evaluated = assumesTriple ? [requireDart(`T${dart.baseNumber}`)] : answer;
+  const triple = [requireDart(`T${dart.baseNumber}`)];
+  const evaluated = assumesTriple ? triple : answer;
   const leave = current - evaluated[0].score;
   // 片側だけ上がれるナンバーは SINGLE_MISS（トリプルが Bust する場合も含む。説明文は着弾ごとに書く）。
   const failureCode: FailureCode | null = learningCorrect
@@ -291,9 +293,12 @@ function gradeSetupAdjustmentAnswer(
       : 'ADJUST_WEDGE_DEAD';
 
   const evaluation = evaluateSetupRoute(current, 1, evaluated);
-  // 「おすすめの理由」は、画面に出す模範解答そのものの理由にする。
-  const recommended = answerableAdjustment(current);
-  const best = rankSetupRoutes(current, 1).find((route) => route.darts[0].id === recommended?.id);
+  // 「おすすめの理由」は、画面に出す模範解答そのものの理由にする。模範解答は、いつも推奨度 S として扱う。
+  const recommended = answerableAdjustment(question);
+  const best = recommended === null ? null : evaluateSetupRoute(current, 1, [recommended]);
+  // 基本範囲の推奨度は、実戦と同じくトリプルを狙う 1 投として付ける。
+  const aimed = isScoringPlanState(current, 1) ? evaluateSetupRoute(current, 1, triple) : evaluation;
+  const grade = dart.baseNumber === recommended?.baseNumber ? 'S' : (aimed?.grade ?? 'C');
 
   return {
     // ルール上は合法に投げられている。
@@ -305,11 +310,11 @@ function gradeSetupAdjustmentAnswer(
         ? null
         : adjustmentFailureMessageJa(current, dart),
     // 判定と推奨度を食い違わせない。安全でないナンバーは推奨度も C。
-    grade: learningCorrect ? (evaluation?.grade ?? 'C') : 'C',
+    grade: learningCorrect ? grade : 'C',
     checkoutEvaluation: null,
     setupEvaluation: evaluation,
     bestCheckout: null,
-    bestSetup: best ?? null,
+    bestSetup: best === null ? null : { ...best, grade: 'S' },
     answerText: assumesTriple ? `${dart.baseNumber}（トリプルに入った場合）` : formatRoute(answer),
     finishDouble: null,
     leave,

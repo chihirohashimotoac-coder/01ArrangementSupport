@@ -19,6 +19,7 @@ import {
   firstDartDifferenceJa,
   firstDartMissOutcomeJa,
   landingTextJa,
+  practiceMismatchJa,
   setupDifferenceJa,
   setupFullDifferenceJa,
   type WedgeLanding,
@@ -30,7 +31,9 @@ import {
   adjustmentAcceptanceOf,
   answerableAdjustment,
   findFirstDartOption,
+  isAnswerableAdjustment,
   leaveVerdictOf,
+  practiceDartOf,
   recommendedFullRoute,
   requiresTripleAdjustment,
   setupFirstDartOptions,
@@ -80,7 +83,7 @@ export function recommendedAnswerOf(question: TrainingQuestion): readonly Dart[]
       return best ? [best.dart] : fallback;
     }
     if (question.format === 'setup-adjustment') {
-      const dart = answerableAdjustment(question.currentRemaining);
+      const dart = answerableAdjustment(question);
       return dart ? [dart] : fallback;
     }
     const route = recommendedFullRoute(question.startRemaining);
@@ -296,7 +299,12 @@ export function buildFeedback(
   } else if (isSetup && question.format === 'setup-adjustment') {
     // 番号を持たない入力（MISS・BULL）は採点の対象外なので、比較もしない。
     const answerId = answer.length === 1 && answer[0].baseNumber !== null ? answer[0].id : null;
-    differenceJa = setupDifferenceJa({
+    const practice = practiceDartOf(question);
+    const mismatch =
+      practice === null || isAnswerableAdjustment(question.currentRemaining, practice)
+        ? ''
+        : practiceMismatchJa(practice.id);
+    differenceJa = mismatch + setupDifferenceJa({
       answerDartId: answerId,
       answerLandings: answerId === null ? [] : wedgeLandingsOf(question.currentRemaining, answerId),
       answerAcceptance:

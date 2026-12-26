@@ -470,11 +470,12 @@ const setupQuestion = makeQuestion({
 });
 
 describe('SETUP の採点', () => {
-  it('資料どおり T20 → T20 → S18 は最上位ランクで learningCorrect', () => {
+  // 基本範囲の S は、3 投目もトリプルで削る本線だけに付く（作業指示 2026-12-26 §2）。正解であることは変わらない。
+  it('資料どおり T20 → T20 → S18 は learningCorrect で、推奨度は本線に次ぐ B', () => {
     const result = gradeAnswer(setupQuestion, parseRoute(['T20', 'T20', 'S18']));
     expect(result.ruleValid).toBe(true);
     expect(result.learningCorrect).toBe(true);
-    expect(result.grade).toBe('S');
+    expect(result.grade).toBe('B');
     expect(result.setupEvaluation!.leave).toBe(164);
     expect(leftBogey(result)).toBe(false);
   });

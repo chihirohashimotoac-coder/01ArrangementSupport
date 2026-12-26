@@ -360,7 +360,7 @@ export function buildSetupAdjustmentQuestion(
         : '次のラウンドで上がれる残りにするには、最後の 1 投をどのナンバーへ狙いますか？シングルに外れる場合も考慮して選んでください。'
     }`,
     recovery: null,
-    expectedAnswer: [(answerableAdjustment(candidate.currentRemaining) ?? candidate.recommended).id],
+    expectedAnswer: [(answerableAdjustment(candidate) ?? candidate.recommended).id],
     trivial: candidate.trivial,
   };
 }
