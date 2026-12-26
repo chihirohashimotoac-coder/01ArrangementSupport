@@ -4,7 +4,9 @@
  *   - ビジット最後の 1 投が縦ズレしてもテンパイが残るルートを加点する（+40）
  *   - 同点のときは主目標（既定 T20）から始まるルートを先にする
  *
- * 期待値は `npm run audit:tactics-v2` の差分表（docs/reports/tactics-v2-diff.md §2-2、案 A）。
+ * 作業指示 2026-12-26 §2・§3（docs/SETUP_THEORY.md §12）の基本範囲（303・304・306・307・309）は、3 投目もトリプルで削る。
+ *
+ * それ以外の期待値は `npm run audit:tactics-v2` の差分表（docs/reports/tactics-v2-diff.md §2-2、案 A）。
  * 全件走査は違反を配列に集め、最後に 1 回だけ assert する（CLAUDE.md §5）。
  */
 import { describe, expect, it } from 'vitest';
@@ -20,14 +22,14 @@ describe('A-29: 最後の 1 投の縦ズレ', () => {
     [195, 1, 'BULL'],
     [200, 1, 'D20'],
     [302, 3, 'T18-T18-T20'],
-    [303, 3, 'T19-T19-S19'],
-    [306, 3, 'T19-T19-BULL'],
-    [309, 3, 'T19-T19-BULL'],
+    [303, 3, 'T19-T19-T19'],
+    [306, 3, 'T19-T19-T20'],
+    [309, 3, 'T19-T20-T20'],
     [312, 3, 'T20-T20-BULL'],
     [320, 3, 'T20-T20-D20'],
     [330, 3, 'T20-T20-BULL'],
-    [304, 3, 'T20-T20-S20'],
-    [307, 3, 'T20-T20-S20'],
+    [304, 3, 'T20-T20-T20'],
+    [307, 3, 'T20-T20-T20'],
   ] as const)('%i / %i 本の第 1 候補は %s', (remaining, darts, key) => {
     expect(topOf(remaining, darts).key).toBe(key);
   });

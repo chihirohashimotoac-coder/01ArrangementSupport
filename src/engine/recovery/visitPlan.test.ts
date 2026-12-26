@@ -68,20 +68,21 @@ describe('計画の続き（CHECKOUT）', () => {
 });
 
 describe('計画の続き（SETUP）', () => {
-  it('248 / 2 本 T18 → T18: T18 のあと（194 / 1 本）は T18 を推奨し、再計算の D17 は別例', () => {
-    expect(recommendedDartIdsOf(suggestFor(248, 2))).toEqual(['T18', 'T18']);
+  it('248 / 2 本 T18 → T20: T18 のあと（194 / 1 本）は T20 を推奨し、再計算の D17 は別例', () => {
+    expect(recommendedDartIdsOf(suggestFor(248, 2))).toEqual(['T18', 'T20']);
     const follow = followVisitPlan(throwAll(createReferenceVisit(248, 2), ['T18']));
-    expect(follow?.remainingDartIds).toEqual(['T18']);
+    expect(follow?.remainingDartIds).toEqual(['T20']);
     expect(follow?.alternativeDartIds).toEqual(['D17']);
   });
 
-  it('171 / 2 本 T20 → S20: 111 / 1 本（NEXT VISIT）へ入っても計画の S20 を続ける', () => {
-    expect(recommendedDartIdsOf(suggestFor(171, 2))).toEqual(['T20', 'S20']);
-    const visit = throwAll(createReferenceVisit(171, 2), ['T20']);
+  it('189 / 2 本 T20 → T20: 129 / 1 本（NEXT VISIT）へ入っても計画の T20 を続ける', () => {
+    expect(recommendedDartIdsOf(suggestFor(189, 2))).toEqual(['T20', 'T20']);
+    const visit = throwAll(createReferenceVisit(189, 2), ['T20']);
     expect(visit.remaining).toBeLessThanOrEqual(MAX_CHECKOUT);
     const follow = followVisitPlan(visit);
-    expect(follow?.remainingDartIds).toEqual(['S20']);
-    expect(follow?.alternativeDartIds).toEqual(recommendedDartIdsOf(suggestFor(111, 1)));
+    expect(follow?.remainingDartIds).toEqual(['T20']);
+    expect(follow?.alternativeDartIds).toEqual(recommendedDartIdsOf(suggestFor(129, 1)));
+    expect(follow?.alternativeDartIds).toEqual(['S19']);
   });
 
   it('302 / 3 本 T18 → T18 → T20（A-38）: 194 / 1 本だけの答えは D17 でも、計画の T20 を続ける', () => {
@@ -120,6 +121,9 @@ describe('全件', () => {
 });
 
 describe('計画と別例の、シングルへ落ちたときの差（F4 / 2026-12-25 監査）', () => {
+  const NOTE_192 =
+    '別例が違う理由: T20 は、S20 に入ると残り 172 で、次のラウンドに上がれる残りになりません。別例の D-BULL は、S-BULL に入っても残り 167 で、次のラウンドに上がれる残りになります。推奨は計画の続きのままです。';
+
   /** 計画どおりに進めたとき、差の説明が出る場面をすべて集める。 */
   function insuranceNotes(options: Parameters<typeof followVisitPlan>[1]) {
     const notes = new Map<string, string>();
@@ -137,7 +141,7 @@ describe('計画と別例の、シングルへ落ちたときの差（F4 / 2026-
     return notes;
   }
 
-  it('全開始点で、差があるのは最終投の 4 件だけ（2 投目の差は A-38 で解消）。残りと可否が計算と一致する', () => {
+  it('全開始点で、差があるのは最終投の 7 件だけ（2 投目の差は A-38 で解消）。残りと可否が計算と一致する', () => {
     expect(Object.fromEntries(insuranceNotes({}))).toEqual({
       // 最終投は、縦にずれたとき（T → S、D → S・盤外、S → T・D）の残りで比べる。
       '171/3→51/1':
@@ -146,6 +150,10 @@ describe('計画と別例の、シングルへ落ちたときの差（F4 / 2026-
         '別例との違い: S16 は、T16 に入っても残り 4、D16 に入っても残り 20 で、次のラウンドに上がれる残りになります。別例の S20 は、T20 に入ると BUST します。推奨は計画の続きのままです。',
       '180/3→60/1':
         '別例との違い: S19 は、T19 に入っても残り 3、D19 に入っても残り 22 で、次のラウンドに上がれる残りになります。別例の S20 は、T20 に入ると BUST します。推奨は計画の続きのままです。',
+      // 192 は、最大限に削る計画（T20）と、単独の再計算（D-BULL）が分かれる残り。249・306・309 の計画が通る。
+      '249/2→192/1': NOTE_192,
+      '306/3→192/1': NOTE_192,
+      '309/3→192/1': NOTE_192,
       '252/2→195/1':
         '別例が違う理由: T19 は、S19 に入ると残り 176 で、次のラウンドに上がれる残りになりません。別例の D-BULL は、S-BULL に入っても残り 170 で、次のラウンドに上がれる残りになります。推奨は計画の続きのままです。',
     });
@@ -156,7 +164,10 @@ describe('計画と別例の、シングルへ落ちたときの差（F4 / 2026-
       '171/3→51/1',
       '172/3→52/1',
       '180/3→60/1',
+      '249/2→192/1',
       '252/2→195/1',
+      '306/3→192/1',
+      '309/3→192/1',
     ]);
     // 主目標 T19 では計画そのものが変わるので、最終投の対象も変わる。
     expect([...insuranceNotes({ mainTarget: 'T19' }).keys()]).toEqual([

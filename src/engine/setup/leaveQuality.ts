@@ -5,7 +5,7 @@
  * 「3 本で上がれるか」「2 本でも上がれるか」「上がりに BULL が要るか」など
  * 計算できる事実と、data 側の人間定義（重要教材の残りなど）を合成する。
  */
-import { formatRoute } from '../../domain/dart';
+import { THROWABLE_DARTS, formatRoute } from '../../domain/dart';
 import {
   DARTS_PER_VISIT,
   MAX_CHECKOUT,
@@ -42,6 +42,25 @@ export interface LeaveEvaluation {
    * 例: 32 → 「D16 で上がれます。16 → 8 → 4 → 2 と half が続き…」
    */
   readonly finishDoubleText: string | null;
+  /** 基準ルートが使う BULL エリア（説明用）。 */
+  readonly bullUse: BullUse | null;
+}
+
+/**
+ * 基準ルートと BULL エリアの関係。
+ *   sbull … S-BULL だけを使う / dbull … D-BULL を使うが、使わない上がり方もある /
+ *   dbull-required … どの上がり方でも D-BULL が要る
+ */
+export type BullUse = 'sbull' | 'dbull' | 'dbull-required';
+
+/** 3 本以内に、D-BULL を使わず上がれるか。 */
+function canCheckoutWithoutDoubleBull(leave: number): boolean {
+  const scores = THROWABLE_DARTS.filter((dart) => dart.id !== 'BULL');
+  const doubles = scores.filter((dart) => dart.kind === 'double');
+  const reachable = new Set([0, ...scores.map((dart) => dart.score)]);
+  return doubles.some((last) =>
+    [...reachable].some((score) => reachable.has(leave - last.score - score)),
+  );
 }
 
 const cache = new Map<number, LeaveEvaluation>();
@@ -59,6 +78,7 @@ export function evaluateLeave(leave: number): LeaveEvaluation {
 
   const codes: SetupReasonCode[] = [];
   let finishDoubleText: string | null = null;
+  let bullUse: BullUse | null = null;
   const checkoutable = isCheckoutable(leave, DARTS_PER_VISIT);
   const bogey = isBogey(leave);
   const standard = getStandardRoute(leave);
@@ -75,6 +95,11 @@ export function evaluateLeave(leave: number): LeaveEvaluation {
     if (standard) {
       if (standard.darts.some((dart) => dart.baseNumber === null)) {
         codes.push('LEAVE_REQUIRES_BULL');
+        bullUse = !standard.darts.some((dart) => dart.id === 'BULL')
+          ? 'sbull'
+          : canCheckoutWithoutDoubleBull(leave)
+            ? 'dbull'
+            : 'dbull-required';
       }
       const finish = standard.darts[standard.darts.length - 1];
       const quality = DOUBLE_QUALITY[finish.id];
@@ -95,6 +120,7 @@ export function evaluateLeave(leave: number): LeaveEvaluation {
     minDarts: minDartsToCheckout(leave),
     standardRouteText: standard ? formatRoute(standard.darts) : null,
     finishDoubleText,
+    bullUse,
   };
   cache.set(leave, evaluation);
   return evaluation;

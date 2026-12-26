@@ -32,6 +32,7 @@ import {
   myRouteTopTrial,
   rankCheckoutTrial,
   rankSetupTrial,
+  scoringPlanTrial,
   setupRouteText,
   setupSequenceCount,
   standardDartsFor,
@@ -100,12 +101,15 @@ function verifyReproduction(): void {
     for (let d = 1; d <= 3; d += 1) {
       const engine = rankSetupRoutes(r, d).slice(0, 5);
       const trial = setupState(r, d, SETUP_ENGINE).leaders;
+      // 基本範囲は、本線（同じ規則に沿うルートを含む）を先頭に置き、残しの質の順位をその下へ続ける。
+      const planned = scoringPlanTrial(r, d) ?? [];
+      const byLeave = trial.filter((route) => !planned.includes(route.key));
+      const expected = [...planned, ...byLeave.map((route) => route.key)].slice(0, 5);
+      const scoreOf = new Map(trial.map((route) => [route.key, route.score]));
       const same =
         engine.length > 0 &&
-        engine.length === trial.length &&
-        engine.every(
-          (route, i) => route.key === trial[i].key && Math.abs(route.score - trial[i].score) <= 1e-9,
-        );
+        engine.map((route) => route.key).join() === expected.join() &&
+        engine.every((route) => Math.abs(route.score - (scoreOf.get(route.key) ?? route.score)) <= 1e-9);
       if (!same) setupMismatch += 1;
     }
   }
@@ -118,6 +122,7 @@ function verifyReproduction(): void {
   line('## 0. 実装後のエンジンと、承認した案の試算の照合');
   line();
   line('承認（2026-11-01、Q1〜Q8 すべて提案どおり）後は、CHECKOUT は `CHECKOUT_FLAGS_V2`、SETUP は案 A に A-38（2 投目のシングル落ち、2026-12-25 承認）を足した試算と、');
+  line('SETUP の基本範囲（3 本 182〜310 / 2 本 171〜250 / 1 本 171〜190）へ 1 投ごとの選び方（docs/SETUP_THEORY.md §12、オーナー承認待ち）を独立に載せた並びで、');
   line('実装後のエンジンを全件照合する。承認前の照合（フラグをすべて外した試算 = 当時のエンジン）も食い違い 0 件だった。');
   line();
   line('| 対象 | 照合した状態 | 食い違い |');
@@ -127,7 +132,7 @@ function verifyReproduction(): void {
   line(`| SETUP 上位 5 件とスコア（171〜350 × 1〜3 本・総当たり） | 540 | ${setupMismatch} |`);
   line(`| 承認した重みと \`src/data/rankingRules.ts\` | 3 | ${weightsMatch ? 0 : 1} |`);
   line();
-  line('以下の「修正前」は試算のフラグを外した値（v1 の規則）、「修正後」は承認した案の値で、修正後はエンジンの出力と一致する（SETUP の 299・302・306 / 3 本は、のちの A-38 で変わったため除く）。');
+  line('以下の「修正前」は試算のフラグを外した値（v1 の規則）、「修正後」は承認した案の値で、修正後はエンジンの出力と一致する（SETUP の 299・302・306 / 3 本は A-38 で、基本範囲は 1 投ごとの選び方で、のちに変わったため除く）。');
   line();
 }
 

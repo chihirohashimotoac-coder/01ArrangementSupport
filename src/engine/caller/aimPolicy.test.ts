@@ -160,11 +160,11 @@ describe('R06 ルート選択', () => {
     expect(continuePlan(plan, 'S16', 88)).toBeNull();
   });
 
-  it('SETUP の手順は命中していれば 170 以下へ入っても続ける（171 / 2 本 T20 → S20、承認 A-32）', () => {
+  it('SETUP の手順は命中していれば 170 以下へ入っても続ける（171 / 2 本 T20 → T20、承認 A-32）', () => {
     const plan = chooseRoute(171, 2, theory, fixed(0.0, 0.0));
-    expect(plan.darts).toEqual(['T20', 'S20']);
+    expect(plan.darts).toEqual(['T20', 'T20']);
     const after = continuePlan(plan, 'T20', 111);
-    expect(after?.darts[after.step]).toBe('S20');
+    expect(after?.darts[after.step]).toBe('T20');
     expect(continuePlan(plan, 'S20', 151)).toBeNull();
   });
 

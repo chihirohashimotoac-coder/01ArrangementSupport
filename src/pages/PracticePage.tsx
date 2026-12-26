@@ -8,18 +8,19 @@ import { ScoreInput } from '../components/ScoreInput';
 import { StatusBar } from '../components/StatusBar';
 import { VisitTrail } from '../components/VisitTrail';
 import { MAX_CHECKOUT, MAX_SETUP_REMAINING } from '../domain/checkoutRules';
-import type { Dart } from '../domain/dart';
+import { formatRoute, requireDart, type Dart } from '../domain/dart';
 import {
   CURATED_CHECKOUT_EXPLANATIONS,
   CURATED_SETUP_EXPLANATIONS,
   CURATED_SETUP_LINE_EXAMPLES,
+  tonTrapNoteJa,
 } from '../data/explanations';
 import { otherRoutesGradeContext } from '../data/gradeLabels';
 import { analyzeAimArea } from '../engine/aimArea/aimArea';
 import { selectMyRoute } from '../engine/ranking/checkoutRanking';
 import { practicalLastDartReasonViews } from '../engine/simulation/lastDartChoice';
 import type { VisitState } from '../engine/recovery/visit';
-import { followVisitPlan, visitPlanInsuranceNoteJa } from '../engine/recovery/visitPlan';
+import { followVisitPlan, recommendedDartIdsOf, visitPlanInsuranceNoteJa } from '../engine/recovery/visitPlan';
 import { useVisit } from '../hooks/useVisit';
 import { usePreferences } from '../hooks/usePreferences';
 import { ENTRY_BAR_RESERVE_REM, entryScrollOffset } from './entryBarLayout';
@@ -500,6 +501,17 @@ export function PracticePage({
     return null;
   })();
 
+  /*
+   * 231 / 269 / 271 の書き下ろしは、得点を抑えて残しを選ぶ組み立ての話で、BEST（最大限削る）の理由ではない。
+   * 文章は変えず、302 / 305 と同じく別の展開例として出す（A-34 と同じ扱い）。
+   */
+  const setupExampleText = visit === null ? undefined : CURATED_SETUP_EXPLANATIONS[visit.remaining];
+  const setupLineExample =
+    visit === null
+      ? undefined
+      : CURATED_SETUP_LINE_EXAMPLES[visit.remaining] ??
+        (setupExampleText && { heading: '得点を抑えて残しを選ぶとき', text: setupExampleText });
+
   const statusNote = (() => {
     if (visit === null || suggestion === null) return null;
     if (visit.status === 'bust') {
@@ -510,7 +522,13 @@ export function PracticePage({
     if (visit.status === 'checkout') return 'チェックアウト成立です。';
     if (suggestion.unavailableReason) return suggestion.unavailableReason;
     if (suggestion.tonTrapLeave !== null) {
-      return `ちょうど 100 点を取ると ${suggestion.tonTrapLeave} 残りとなり、ノーテンになります。95〜105 点前後へずらしましょう。`;
+      const plan = (planFollow?.remainingDartIds ?? recommendedDartIdsOf(suggestion) ?? []).map(requireDart);
+      const scored = plan.reduce((sum, dart) => sum + dart.score, 0);
+      return tonTrapNoteJa(suggestion.tonTrapLeave, {
+        routeText: formatRoute(plan),
+        scored,
+        leave: visit.remaining - scored,
+      });
     }
     return null;
   })();
@@ -971,22 +989,21 @@ export function PracticePage({
                 dartIds={bestSetup.darts.map((dart) => dart.id)}
                 meta={`取得 ${bestSetup.scored} 点 → 残り ${bestSetup.leave}`}
                 reasons={toReasonViews(bestSetup.reasons)}
-                curatedExplanation={CURATED_SETUP_EXPLANATIONS[visit.remaining] ?? null}
                 onDartFocus={focusDefaultDart}
                 focusedDartId={focusedDartId}
                 defaultOpen
               />
               {/*
-                別の場面（T20 が 2 本入ったとき）の書き下ろし。BEST の説明と混ざらないよう、
+                別の場面（T20 が 2 本入ったときなど）の書き下ろし。BEST の説明と混ざらないよう、
                 カードの外に見出しを付けて出す（監査フェーズ 2 / 2-2）。
               */}
-              {CURATED_SETUP_LINE_EXAMPLES[visit.remaining] && (
+              {setupLineExample && (
                 <aside className="practice__line-example" data-testid="setup-line-example">
                   <h3 className="practice__line-example-heading">
-                    別の展開例：{CURATED_SETUP_LINE_EXAMPLES[visit.remaining].heading}
+                    別の展開例：{setupLineExample.heading}
                   </h3>
                   <p className="practice__line-example-text">
-                    {CURATED_SETUP_LINE_EXAMPLES[visit.remaining].text}
+                    {setupLineExample.text}
                   </p>
                 </aside>
               )}

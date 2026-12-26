@@ -247,11 +247,11 @@ describe('振り返りが比べた代案と、アプリの第 1 案（v1.4.8）'
     expect(suggestions?.appFirstLineJa).toBeNull();
   });
 
-  it('残り 178 の最後の 1 投で S18: 実戦推奨 T18 と代案を1行にまとめる', () => {
+  it('残り 178 の最後の 1 投で S18: 代案 T18 と実戦推奨 T20 を区別する', () => {
     const review = reviewThrow(single(178, 'S18', 1));
     expect(review.verdict).toBe('BETTER_OPTION_AVAILABLE');
-    expect(suggestFor(178, 1).setupRoutes[0].darts[0].id).toBe('S18');
-    expect(review.recommendedDartId).toBe('T18');
+    expect(suggestFor(178, 1).setupRoutes[0].darts[0].id).toBe('T20');
+    expect(review.recommendedDartId).toBe('T20');
     const suggestions = suggestionsOf(review);
     // 代案は振り返りの判定根拠（同じナンバーのトリプル、A-21）。
     expect(suggestions.comparison).toMatchObject({
@@ -262,10 +262,12 @@ describe('振り返りが比べた代案と、アプリの第 1 案（v1.4.8）'
       leaveOnSingleMiss: 160,
     });
     expect(suggestions.comparisonLineJa).toBe(
-      '振り返りが比べた代案: T18（狙い通りなら残り 124・S18 に落ちても残り 160）（アプリの第 1 案と同じ）',
+      '振り返りが比べた代案: T18（狙い通りなら残り 124・S18 に落ちても残り 160）',
     );
-    expect(suggestions.appFirstRelation).toBe('SAME_AS_COMPARISON');
-    expect(suggestions.appFirstLineJa).toBeNull();
+    expect(suggestions.appFirstRelation).toBe('DIFFERENT');
+    expect(suggestions.appFirstLineJa).toContain('この場面のアプリの第 1 案: T20');
+    expect(suggestions.appFirstLineJa).toContain('振り返りは上の代案とも比べています');
+    expect(suggestions.appFirstLineJa).not.toContain('参考');
   });
 
   it('残り 102 の最後の 1 投で S20（A-22）: 上位互換の的が実戦推奨と一致する', () => {
@@ -281,29 +283,27 @@ describe('振り返りが比べた代案と、アプリの第 1 案（v1.4.8）'
     expect(suggestions.appFirstLineJa).toBeNull();
   });
 
-  it('残り 178 の最後の 1 投で T19: 代案 T20 と実戦推奨 T18 を区別する', () => {
+  it('残り 178 の最後の 1 投で T19: 代案 T20 は実戦推奨と同じなので1行にまとめる', () => {
     const review = reviewThrow(single(178, 'T19', 1));
     const suggestions = suggestionsOf(review);
     expect(suggestions.comparison?.basis).toBe('LAST_DART_TENPAI');
     expect(suggestions.comparison?.dartIds[0]).toBe('T20');
-    expect(suggestions.appFirstRelation).toBe('DIFFERENT');
-    expect(suggestions.appFirstLineJa).toContain('この場面のアプリの第 1 案: T18');
-    expect(suggestions.appFirstLineJa).toContain('振り返りは上の代案とも比べています');
-    expect(suggestions.appFirstLineJa).not.toContain('参考');
+    expect(suggestions.appFirstRelation).toBe('SAME_AS_COMPARISON');
+    expect(suggestions.appFirstLineJa).toBeNull();
   });
 
-  it('最後の 1 投でダブルを狙った場面: 基準例 S11 ではなく実戦推奨 T11 を示す（残り 171 の D2）', () => {
+  it('最後の 1 投でダブルを狙った場面: 実戦推奨 T20 を示す（残り 171 の D2）', () => {
     const review = reviewThrow(single(171, 'D2', 1));
-    // 基準例 S11 は、同じ場面の振り返りでは T11 に上位互換を取られる（A-21）。
-    expect(suggestFor(171, 1).setupRoutes[0].darts[0].id).toBe('S11');
-    expect(review.recommendedDartId).toBe('T11');
+    // S11（160 残し）は、同じ場面の振り返りでは T11 に上位互換を取られる（A-21）。おすすめにも出さない。
+    expect(suggestFor(171, 1).setupRoutes[0].darts[0].id).toBe('T20');
+    expect(review.recommendedDartId).toBe('T20');
     expect(reviewThrow(single(171, 'S11', 1)).verdict).toBe('BETTER_OPTION_AVAILABLE');
     expect(review.comparison?.basis).toBe('APP_ROUTE');
     const target = review.comparison!.dartIds[0];
-    expect(target).toBe('T11');
+    expect(target).toBe('T20');
     expect(reviewThrow(single(171, target, 1)).verdict).toBe('GOOD_DECISION');
     expect(suggestionsOf(review).appFirstRelation).toBe('SAME_AS_COMPARISON');
-    expect(review.noteJa).toContain('おすすめは T11');
+    expect(review.noteJa).toContain('おすすめは T20');
     expect(review.noteJa).not.toContain('おすすめは S11');
   });
 

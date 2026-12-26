@@ -46,6 +46,7 @@ import {
   lastDartMissKeepsTenpai,
   singleMissDartOf,
 } from './tenpai';
+import { isScoringPlanState, scoringRoutesOf } from './scoringPlan';
 
 export { canReachTenpai, isSingleMissTenpaiSafe, singleMissDartOf } from './tenpai';
 
@@ -67,6 +68,7 @@ export interface RankedSetupRoute {
   /** 次ラウンドへ残る点数。 */
   readonly leave: number;
   readonly leaveTier: LeaveTier;
+  /** 残しの質と取得点の評価。基本範囲（scoringPlan.ts）の順位・推奨度はこの値では決まらない。 */
   readonly score: number;
   readonly reasons: readonly SetupReason[];
   readonly grade: RouteGrade;
@@ -203,6 +205,8 @@ function buildReasons(evaluated: ScoredSetup, darts: readonly Dart[]): SetupReas
     missLeave: evaluated.singleMiss?.leave ?? null,
     dartsAfterMiss: evaluated.singleMiss?.dartsAfter ?? 0,
     missRecoveryText: leaveEval.standardRouteText,
+    bullUse: leaveEval.bullUse,
+    leavesTenpai: leaveEval.checkoutable,
     neighborNotes: [],
     verticalNotes: [],
     // LEAVE_GOOD_FINISH_DOUBLE の詳細（残りの上がりのダブルと、外しても続く理由）。
@@ -243,14 +247,91 @@ function lowScorePenaltyOf(total: number, dartsAvailable: number, dartCount: num
   return SETUP_REASON_WEIGHTS.SETUP_LOW_SCORE;
 }
 
+/** 本線以外の推奨度。毎投の選び方に沿うルートは A、沿わないルートは残しが良くても B まで。 */
+function gradeBesidePlan(followsPlanRule: boolean, grade: RouteGrade): RouteGrade {
+  if (followsPlanRule) return 'A';
+  return grade === 'C' ? 'C' : 'B';
+}
+
+const planCache = new Map<string, readonly RankedSetupRoute[]>();
+
 /**
- * SETUP の候補を評価し、推奨度順に返す。
+ * SETUP の候補を推奨度順に返す。
+ *
+ * 基本範囲（主目標 T20 の 3 本 182〜310 / 2 本 171〜250 / 1 本 171〜190）は、1 投ごとの選び方
+ * （scoringPlan.ts）で作った本線を先頭に置き、残しの質で並べた候補をその下へ続ける。
+ * それ以外は残しの質の順位（rankByLeaveQuality）のまま。
+ */
+export function rankSetupRoutes(
+  remaining: number,
+  dartsAvailable: number,
+  options: SetupOptions = {},
+): readonly RankedSetupRoute[] {
+  const darts = Math.min(Math.max(dartsAvailable, 0), DARTS_PER_VISIT);
+  const mainTarget = options.mainTarget ?? DEFAULT_SETUP_MAIN_TARGET;
+  if (!isScoringPlanState(remaining, darts, mainTarget)) {
+    return rankByLeaveQuality(remaining, dartsAvailable, options);
+  }
+  const cacheKey = `${remaining}/${darts}/${options.includeSingleMissUnsafe === true ? 'any' : 'safe'}`;
+  const cached = planCache.get(cacheKey);
+  if (cached) return cached.slice(0, options.maxRoutes);
+
+  const planned = scoringRoutesOf(remaining, darts).map((route) => evaluateSetupRoute(remaining, darts, route)!);
+  const plannedKeys = new Set(planned.map((route) => route.key));
+  const others = rankByLeaveQuality(remaining, darts, { ...options, maxRoutes: DEFAULT_MAX_ROUTES })
+    .filter((route) => !plannedKeys.has(route.key))
+    .map((route) => ({
+      ...route,
+      grade: gradeBesidePlan(false, route.grade),
+      // 「BEST にした理由」は残しの質で選んだときの説明なので、本線の下では外す。
+      reasons: route.reasons.filter(({ code }) => !BEST_ONLY_CODES.includes(code)),
+    }));
+  const ranked = [...planned, ...others];
+
+  const [best] = ranked;
+  const comparison = darts >= 2 ? mainTargetComparisonOf(remaining, darts, mainTarget, ranked) : null;
+  const [first] = best.darts;
+  const missLeave = remaining - singleMissDartOf(first)!.score;
+  const main = findDart(mainTarget)!;
+  ranked[0] = {
+    ...best,
+    reasons: [
+      ...(comparison === null
+        ? []
+        : [displayReason('SETUP_WHY_NOT_MAIN_TARGET', best.leave, { mainTargetComparison: comparison })]),
+      displayReason('SETUP_MAX_SCORING', best.leave, {
+        scoringAim: {
+          aimText: formatRoute([first]),
+          missText: formatRoute([singleMissDartOf(first)!]),
+          hitLeave: remaining - first.score,
+          missLeave,
+          dartsAfter: darts - 1,
+          rejected:
+            darts === 1 && first.id !== main.id
+              ? {
+                  aimText: formatRoute([main]),
+                  missText: formatRoute([singleMissDartOf(main)!]),
+                  missLeave: remaining - singleMissDartOf(main)!.score,
+                }
+              : null,
+        },
+      }),
+      ...best.reasons,
+    ],
+  };
+  planCache.set(cacheKey, ranked);
+  return ranked.slice(0, options.maxRoutes);
+}
+
+/**
+ * 残しの質で順位を決める探索。基本範囲の外・T20 以外の主目標の順位と、
+ * TRAINING の出題分類（保存済みの出題列を変えないため）に使う。
  *
  * スコアは「残りの質 + 取得点 × 係数 + シーケンス固有の評価」に分解できるので、
  * 取得点 0〜180 を走査し、取得点ごとの代表シーケンス（sequences.ts）を組み合わせる。
  * テンパイを作れる残りを優先し、1 つも作れない場合だけ条件を外して探索し直す。
  */
-export function rankSetupRoutes(
+export function rankByLeaveQuality(
   remaining: number,
   dartsAvailable: number,
   options: SetupOptions = {},
@@ -551,9 +632,15 @@ function secondDartOptionOf(remaining: number, { darts, leave }: Pick<RankedSetu
   };
 }
 
+const BEST_ONLY_CODES: readonly SetupReasonCode[] = [
+  'SETUP_WHY_NOT_MAIN_TARGET',
+  'SETUP_SECOND_DART_RECOVERS',
+  'SETUP_MAX_SCORING',
+];
+
 /** BEST にだけ添える、表示専用（重み 0）の理由。 */
 function displayReason(
-  code: 'SETUP_WHY_NOT_MAIN_TARGET' | 'SETUP_SECOND_DART_RECOVERS',
+  code: (typeof BEST_ONLY_CODES)[number],
   leave: number,
   context: Partial<ReasonContext>,
 ): SetupReason {
@@ -649,19 +736,25 @@ export function evaluateSetupRoute(
   }
 
   const evaluated = scoreSetupRoute(remaining, darts, available, mainTarget);
-  const ranked = rankSetupRoutes(remaining, available, { ...options, maxRoutes: 1 });
-  const best = ranked.length > 0 ? ranked[0].score : evaluated.score;
+  const ranked = rankByLeaveQuality(remaining, available, { ...options, maxRoutes: 1 });
+  const byLeave = gradeOf(evaluated.score, ranked[0]?.score ?? evaluated.score);
+  const key = routeKey(darts);
+  let grade = byLeave;
+  if (darts.length === available && isScoringPlanState(remaining, available, mainTarget)) {
+    const planned = scoringRoutesOf(remaining, available).map(routeKey);
+    grade = key === planned[0] ? 'S' : gradeBesidePlan(planned.includes(key), byLeave);
+  }
 
   return {
     darts,
-    key: routeKey(darts),
+    key,
     routeText: formatRoute(darts),
     scored: evaluated.scored,
     leave: evaluated.leave,
     leaveTier: leaveTierOf(evaluated.leave),
     score: evaluated.score,
     reasons: buildReasons(evaluated, darts),
-    grade: gradeOf(evaluated.score, best),
+    grade,
   };
 }
 
@@ -677,4 +770,5 @@ export function tonTrapWarning(remaining: number): { leaveAfterTon: number } | n
 /** テスト用にキャッシュを空にする。 */
 export function clearSetupRankingCache(): void {
   rankingCache.clear();
+  planCache.clear();
 }

@@ -492,14 +492,12 @@ test('残り 178 / 最後の 1 投で T19 を狙うと、159 を理由に指摘�
   await expect(focus).toContainText('狙い通りなら残り 121');
   await expect(focus).toContainText('159');
   await expect(focus).toContainText('T18');
-  // 振り返りの代案 T20 と、別の成立する実戦推奨 T18 を区別する。
+  // 振り返りの代案 T20 は実戦推奨と同じなので、1 行にまとめる。
   const compare = page.getByTestId('sim-focus-3-alt-compare').last();
   await expect(compare).toContainText('振り返りが比べた代案: T20');
   await expect(compare).not.toContainText('T19');
-  const appFirst = page.getByTestId('sim-focus-3-alt-app').last();
-  await expect(appFirst).toContainText('この場面のアプリの第 1 案: T18');
-  await expect(appFirst).toContainText('振り返りは上の代案とも比べています');
-  await expect(appFirst).not.toContainText('参考');
+  await expect(compare).toContainText('アプリの第 1 案と同じ');
+  await expect(page.getByTestId('sim-focus-3-alt-app')).toHaveCount(0);
 
   await expect(page.getByTestId('sim-all-throws')).toBeVisible();
   await expect(page.getByTestId('sim-verdict-3')).toContainText('もっと良い狙いあり');
@@ -539,14 +537,14 @@ test('残り 178 / 最後の 1 投で S18 を狙うと、T18 を勧められる'
   await expect(round1).toContainText('T18');
   await expect(round1).toContainText('124');
 
-  // 減点した狙い S18 は基準例。代案 T18 がこの条件での実戦推奨にもなる。
+  // 代案は同じナンバーの T18。実戦推奨は T20 なので、分けて示す。
   const throw3 = page.getByTestId('sim-throw-3');
   await expect(throw3).toContainText('狙い S18');
   await expect(throw3).toContainText('着弾 S18');
   await expect(page.getByTestId('sim-suggest-3-compare')).toHaveText(
-    '振り返りが比べた代案: T18（狙い通りなら残り 124・S18 に落ちても残り 160）（アプリの第 1 案と同じ）',
+    '振り返りが比べた代案: T18（狙い通りなら残り 124・S18 に落ちても残り 160）',
   );
-  await expect(page.getByTestId('sim-suggest-3-app')).toHaveCount(0);
+  await expect(page.getByTestId('sim-suggest-3-app')).toContainText('この場面のアプリの第 1 案: T20');
 
   // 改善ポイント（見出しのカード）でも同じ区別をする。
   const highlight = page.getByTestId('sim-highlight-improve');
@@ -554,8 +552,7 @@ test('残り 178 / 最後の 1 投で S18 を狙うと、T18 を勧められる'
   await expect(highlight).toContainText('狙い S18（狙い通りなら残り 160）');
   await expect(highlight).toContainText('実際の着弾 S18（判断の評価には使っていません）');
   await expect(page.getByTestId('sim-focus-3-alt-compare').first()).toContainText('振り返りが比べた代案: T18');
-  await expect(page.getByTestId('sim-focus-3-alt-compare').first()).toContainText('アプリの第 1 案と同じ');
-  await expect(page.getByTestId('sim-focus-3-alt-app')).toHaveCount(0);
+  await expect(page.getByTestId('sim-focus-3-alt-app').first()).toContainText('この場面のアプリの第 1 案: T20');
 });
 
 test('残り 102 / 最後の 1 投で S20 を狙うと、代案 T20 が実戦推奨とも一致する', async ({ page }) => {
@@ -641,10 +638,10 @@ test('残り 122 / 残り 2 本で別案 T15 → T15 を投げると、明確に
   await expect(round1).not.toContainText('明確に劣ります');
 });
 
-test('残り 171 / 最後の 1 投で D2 を狙うと、基準例 S11 ではなく T11 を示す', async ({ page }) => {
+test('残り 171 / 最後の 1 投で D2 を狙うと、S11 ではなく T20 を示す', async ({ page }) => {
   /*
-   * 291 → T20 → T20 で 171、最後の 1 投で D2（167 残し）。従来の基準例 S11 は
-   * T11 に上位互換を取られるため、実戦推奨と振り返りの代案を T11 に揃える。
+   * 291 → T20 → T20 で 171、最後の 1 投で D2（167 残し）。T20 は
+   * S20 に落ちても 151 を残せるので、実戦推奨と振り返りの代案を T20 に揃える。
    */
   await startPerfectGame(page, 291);
   await page.getByTestId('segment-t20').click();
@@ -666,10 +663,10 @@ test('残り 171 / 最後の 1 投で D2 を狙うと、基準例 S11 ではな�
   await expect(page.getByTestId('sim-all-throws')).toBeVisible();
   await expect(page.getByTestId('sim-verdict-3')).toContainText('もっと良い狙いあり');
   await expect(page.getByTestId('sim-throw-3')).toContainText('狙い D2');
-  await expect(page.getByTestId('sim-throw-3')).toContainText('おすすめは T11');
+  await expect(page.getByTestId('sim-throw-3')).toContainText('おすすめは T20');
   await expect(page.getByTestId('sim-throw-3')).not.toContainText('おすすめは S11');
   const compare = page.getByTestId('sim-suggest-3-compare');
-  await expect(compare).toContainText('振り返りが比べた代案: T11');
+  await expect(compare).toContainText('振り返りが比べた代案: T20');
   await expect(compare).toContainText('アプリの第 1 案と同じ');
   await expect(compare).not.toContainText('S11');
   await expect(page.getByTestId('sim-suggest-3-app')).toHaveCount(0);

@@ -752,6 +752,33 @@ export function rankSetupTrial(
   return { top: leaders[0], leaders, grades };
 }
 
+/**
+ * 基本範囲（docs/SETUP_THEORY.md §12）の本線。本体の scoringPlan.ts を使わず、
+ * 「残り n 本で届くテンパイがあるか」を総当たりで数えて同じ規則を組み立てる。
+ * 範囲外は null。先頭が推奨で、続きは同じ規則に沿う残りのルート。
+ */
+export function scoringPlanTrial(remaining: number, darts: number): readonly string[] | null {
+  const range = [[], [171, 190], [171, 250], [182, 310]][darts];
+  if (remaining < range[0] || remaining > range[1]) return null;
+  const reach = (left: number, n: number): boolean =>
+    n === 0 ? isTenpaiLeave(left) : THROWABLE_DARTS.some((dart) => reach(left - dart.score, n - 1));
+  const walk = (left: number, n: number): string[][] => {
+    if (n === 0) return [[]];
+    const safe = [20, 19, 18].filter((x) => reach(left - 3 * x, n - 1) && reach(left - x, n - 1));
+    let aims = safe.map((x) => `T${x}`);
+    if (aims.length === 0) {
+      aims = THROWABLE_DARTS.filter((dart) => dart.kind !== 'double' && reach(left - dart.score, n - 1))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 1)
+        .map((dart) => dart.id);
+    }
+    return aims.flatMap((id) =>
+      walk(left - THROWABLE_DARTS.find((dart) => dart.id === id)!.score, n - 1).map((rest) => [id, ...rest]),
+    );
+  };
+  return walk(remaining, darts).map((ids) => ids.join('-'));
+}
+
 /** シーケンス番号からルート文字列を作る（差分表の代表例用）。 */
 export function setupRouteText(dartsAvailable: number, n: number): string {
   return dartsOf(sequenceSet(dartsAvailable), n)

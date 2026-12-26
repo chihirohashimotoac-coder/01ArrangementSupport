@@ -162,6 +162,8 @@ export const SETUP_REASON_WEIGHTS: Readonly<Record<SetupReasonCode, number>> = {
   SETUP_WHY_NOT_MAIN_TARGET: 0,
   /** 表示のみ（2 投目以降を変えた理由の説明。A-38）。順位には効かない。 */
   SETUP_SECOND_DART_RECOVERS: 0,
+  /** 表示のみ（基本範囲の BEST の選び方の説明）。順位は engine/setup/scoringPlan.ts が決める。 */
+  SETUP_MAX_SCORING: 0,
 };
 
 /**

@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { canReachTenpai } from './tenpai';
 import { rankSetupRoutes } from './enumerate';
 
-const whyOf = (remaining: number, darts: number) =>
-  rankSetupRoutes(remaining, darts)[0].reasons.find((reason) => reason.code === 'SETUP_WHY_NOT_MAIN_TARGET');
+const whyOf = (remaining: number, darts: number, mainTarget?: string) =>
+  rankSetupRoutes(remaining, darts, { mainTarget })[0].reasons.find((reason) => reason.code === 'SETUP_WHY_NOT_MAIN_TARGET');
 
 describe('BEST が T20 から始まらない理由', () => {
   it('302 / 3 本: T20 → S20 ではテンパイを作れず、T18 → S18 ならチャンスが残る', () => {
@@ -20,11 +20,13 @@ describe('BEST が T20 から始まらない理由', () => {
     expect(why.detail).toContain('1 投目は T18 から狙います');
   });
 
-  it('279 / 3 本: どちらもシングル落ちに耐えるときは、狙いどおり入ったときの残しで比べる', () => {
-    const why = whyOf(279, 3)!;
-    expect(why.summary).toContain('T20 も T13 も、シングルに入ってもテンパイを作れます');
-    expect(why.detail).toContain('T20 → T20 → S20）は 139 残し');
-    expect(why.detail).toContain('T13 から入ると 160 残し');
+  // 主目標 T20 では、T20 がシングル落ちに耐えるなら必ず T20 から始まる（279 も T20 → T20 → T20）。
+  it('主目標 T19 の 250 / 3 本: どちらもシングル落ちに耐えるときは、狙いどおり入ったときの残しで比べる', () => {
+    expect(whyOf(279, 3)).toBeUndefined();
+    const why = whyOf(250, 3, 'T19')!;
+    expect(why.summary).toContain('T19 も T20 も、シングルに入ってもテンパイを作れます');
+    expect(why.detail).toContain('T19 → T20 → T20）は 73 残し');
+    expect(why.detail).toContain('T20 から入ると 70 残し');
   });
 
   it('BEST が T20 始動なら付けない（304 / 3 本）', () => {
@@ -55,7 +57,8 @@ describe('BEST が T20 から始まらない理由', () => {
         }
       }
     }
-    expect(count).toBeGreaterThan(30);
+    // T20 が安全なのに他から始めていた状態が無くなり、T20 がシングル落ちに耐えない 28 状態だけになる。
+    expect(count).toBe(28);
     expect(violations).toEqual([]);
   });
 });

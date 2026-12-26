@@ -128,6 +128,23 @@ export interface ReasonContext {
   readonly mainTargetComparison?: MainTargetComparison | null;
   /** 2 投目以降を変える前後の比較（SETUP_SECOND_DART_RECOVERS 用）。 */
   readonly secondDartChange?: SecondDartChange | null;
+  /** 基準ルートが使う BULL エリア（LEAVE_REQUIRES_BULL 用）。 */
+  readonly bullUse?: 'sbull' | 'dbull' | 'dbull-required' | null;
+  /** 残りがテンパイか（SETUP_THIRD_DART_ADJUST 用）。 */
+  readonly leavesTenpai?: boolean;
+  /** 次の 1 投の 2 つの着弾（SETUP_MAX_SCORING 用）。 */
+  readonly scoringAim?: ScoringAim | null;
+}
+
+export interface ScoringAim {
+  readonly aimText: string;
+  readonly missText: string;
+  readonly hitLeave: number;
+  readonly missLeave: number;
+  /** この 1 投のあとに残る本数。 */
+  readonly dartsAfter: number;
+  /** 最後の 1 本で、主目標を外した理由（主目標のままなら null）。 */
+  readonly rejected: { readonly aimText: string; readonly missText: string; readonly missLeave: number } | null;
 }
 
 /** 2 投目のシングル落ちに備えて 2 投目以降を変えたとき（A-38）の、変更前後の 2 投目とシングル落ちの残り。 */
@@ -202,6 +219,9 @@ function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail:
 export interface RenderedReason {
   readonly summary: string;
   readonly detail: string | null;
+  /** 文脈で見出し・色が変わる理由だけが返す（省略時はテンプレートの値）。 */
+  readonly label?: string;
+  readonly polarity?: ReasonPolarity;
 }
 
 interface ReasonTemplate {
@@ -454,11 +474,29 @@ const SETUP_TEMPLATES: Record<SetupReasonCode, ReasonTemplate> = {
   },
   LEAVE_REQUIRES_BULL: {
     polarity: 'negative',
-    label: '上がりに D-BULL が要る',
-    render: (ctx) => ({
-      summary: `${ctx.remaining} 残りは基準ルートが D-BULL を要求します。`,
-      detail: null,
-    }),
+    label: '基準ルートで BULL を使う',
+    render: (ctx) => {
+      const head = `${ctx.remaining} 残りの基準ルート（${ctx.missRecoveryText}）`;
+      if (ctx.bullUse === 'sbull') {
+        return {
+          label: '基準ルートで S-BULL を使う',
+          summary: `${head}は S-BULL を使います。D-BULL は要りません。`,
+          detail: null,
+        };
+      }
+      if (ctx.bullUse === 'dbull') {
+        return {
+          label: '基準ルートで D-BULL を使う',
+          summary: `${head}は D-BULL を使います。D-BULL を使わない上がり方もあります。`,
+          detail: null,
+        };
+      }
+      return {
+        label: '上がりに D-BULL が要る',
+        summary: `${ctx.remaining} 残りは、どの組み立てでも D-BULL が要ります（${ctx.missRecoveryText}）。`,
+        detail: null,
+      };
+    },
   },
   LEAVE_GOOD_FINISH_DOUBLE: {
     polarity: 'positive',
@@ -487,10 +525,18 @@ const SETUP_TEMPLATES: Record<SetupReasonCode, ReasonTemplate> = {
   SETUP_THIRD_DART_ADJUST: {
     polarity: 'positive',
     label: '3投目で整える',
-    render: (ctx) => ({
-      summary: `3 投目の ${ctx.finishDartId} で着地を整えています。`,
-      detail: '最大得点を取り続けるのではなく、次ラウンドで上がりやすい数字を優先します。',
-    }),
+    render: (ctx) =>
+      ctx.leavesTenpai === false
+        ? {
+            polarity: 'neutral',
+            label: '3投目は得点を削る',
+            summary: `3 投目の ${ctx.finishDartId} は得点を削る 1 投です。残り ${ctx.remaining} はテンパイではありません。`,
+            detail: null,
+          }
+        : {
+            summary: `3 投目の ${ctx.finishDartId} で着地を整えています。`,
+            detail: '最大得点を取り続けるのではなく、次ラウンドで上がりやすい数字を優先します。',
+          },
   },
   SETUP_USES_SBULL: {
     polarity: 'neutral',
@@ -505,7 +551,7 @@ const SETUP_TEMPLATES: Record<SetupReasonCode, ReasonTemplate> = {
     label: 'とりあえずTONの罠',
     render: (ctx) => ({
       summary: `ちょうど 100 点を取ると ${ctx.remaining} 残りとなり、ノーテンになります。`,
-      detail: '100 点ではなく 95〜105 点前後へ着地をずらす発想が要ります。',
+      detail: '100 点ちょうどにならない組み立てを選びます。前後の点数でもノーテンになることがあるので、残しを確かめます。',
     }),
   },
   SETUP_LOW_SCORE: {
@@ -567,6 +613,31 @@ const SETUP_TEMPLATES: Record<SetupReasonCode, ReasonTemplate> = {
           }
         : { summary: '2 投目がシングルに落ちてもテンパイを作れる組み立てです。', detail: null },
   },
+  SETUP_MAX_SCORING: {
+    polarity: 'positive',
+    label: '最大限削る',
+    render: ({ scoringAim: aim }) => {
+      if (!aim) return { summary: 'テンパイを作れる範囲で、いちばん点を削る狙いです。', detail: null };
+      const detail =
+        '1 投ごとに T20 → T19 → T18 の順で、トリプルでもシングルでもテンパイを作れる的を選びます。外れたら、その残りから計算し直します。';
+      if (aim.dartsAfter > 0) {
+        const after = (leave: number) => `残り ${leave}・あと ${aim.dartsAfter} 本`;
+        return {
+          summary: `${aim.aimText} は、入れば${after(aim.hitLeave)}、${aim.missText} に落ちても${after(aim.missLeave)}で、どちらもテンパイを作れます。`,
+          detail,
+        };
+      }
+      const rejected = aim.rejected;
+      return {
+        summary:
+          `${aim.aimText} に入れば ${aim.hitLeave} 残し、${aim.missText} に落ちても ${aim.missLeave} 残しで、どちらもテンパイです。` +
+          (rejected === null
+            ? ''
+            : `${rejected.aimText} は ${rejected.missText} に落ちると ${rejected.missLeave} 残りで、次のラウンドで上がれません。`),
+        detail,
+      };
+    },
+  },
   SETUP_LAST_DART_MISS_KEEPS_TENPAI: {
     polarity: 'positive',
     label: '最後の 1 投が外れてもテンパイ',
@@ -606,7 +677,7 @@ export function renderSetupReason(
   ctx: ReasonContext,
 ): RenderedReason & { polarity: ReasonPolarity; label: string } {
   const template = SETUP_TEMPLATES[code];
-  return { ...template.render(displayContext(ctx)), polarity: template.polarity, label: template.label };
+  return { polarity: template.polarity, label: template.label, ...template.render(displayContext(ctx)) };
 }
 
 /**
@@ -623,6 +694,14 @@ export const CURATED_CHECKOUT_EXPLANATIONS: Readonly<Record<number, string>> = {
   161: 'T20 → T17 → D-BULL。160 と並んで、340 点台から 180 を出したときに残したい数字です。',
   160: 'T20 → T20 → D20。D-BULL を使わずに上がれるため、161 / 164 / 167 より組み立てが素直です。',
 };
+
+/** 「とりあえず 100 点」の警告。固定の点数帯は勧めず、いまの推奨と残しを示す。 */
+export function tonTrapNoteJa(tonLeave: number, plan: { routeText: string; scored: number; leave: number }): string {
+  return (
+    `ちょうど 100 点を取ると ${tonLeave} 残りとなり、ノーテンになります。` +
+    `おすすめは ${plan.routeText}（${plan.scored} 点で ${plan.leave} 残し）です。`
+  );
+}
 
 /** SETUP 側の書き下ろし説明（残り点をキーにする）。 */
 export const CURATED_SETUP_EXPLANATIONS: Readonly<Record<number, string>> = {

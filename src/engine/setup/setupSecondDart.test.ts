@@ -1,11 +1,15 @@
 /**
  * A-38（2026-12-25 オーナー承認）: 3 本持ちの計画は、2 投目もシングル落ちに耐える入り方を選ぶ。
  * 変わるのは 299・302・306 の 3 本持ちだけで、シングルに落ちたあとの提案も含めて他は変わらない。
+ *
+ * 作業指示 2026-12-26 §2・§3（docs/SETUP_THEORY.md §12）: 主目標 T20 の基本範囲では、この条件も毎投の選び方に含まれる。
+ * 306 の 3 投目は T20 になり、BEST の理由も選び方の説明（SETUP_MAX_SCORING）に替わる。
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { suggestFor } from '../recovery/suggest';
 import { recommendedDartIdsOf } from '../recovery/visitPlan';
+import { isScoringPlanState } from './scoringPlan';
 
 const CHANGED = [299, 302, 306];
 const MAIN_TARGETS = ['BULL', ...Array.from({ length: 20 }, (_, i) => `T${i + 1}`)];
@@ -17,8 +21,10 @@ describe('A-38: 2 投目のシングル落ち', () => {
     [299, 'T19-T18-T18'],
     [302, 'T18-T18-T20'],
     [306, 'T19-T19-BULL'],
-  ])('%i / 3 本の計画は、どの主目標でも %s', (remaining, plan) => {
-    expect(MAIN_TARGETS.filter((target) => planOf(remaining, 3, target) !== plan)).toEqual([]);
+  ])('%i / 3 本の計画は、T20 以外のどの主目標でも %s', (remaining, plan) => {
+    const others = MAIN_TARGETS.filter((target) => target !== 'T20');
+    expect(others.filter((target) => planOf(remaining, 3, target) !== plan)).toEqual([]);
+    expect(planOf(remaining, 3, 'T20')).toBe(remaining === 306 ? 'T19-T19-T20' : plan);
   }, 30_000);
 
   it('候補は、条件を満たす全組み合わせから点数順に出す（上位件数で絞る前に選ぶ）', () => {
@@ -29,10 +35,10 @@ describe('A-38: 2 投目のシングル落ち', () => {
     expect(keys.filter((key) => key === 'T19-T18-S18' || /-D\d+$/.test(key))).toEqual([]);
   });
 
-  it('BEST に、2 投目を変えた理由を出す（既定の主目標でも、1 投目が主目標と同じでも）', () => {
+  it('T20 以外の主目標の BEST に、2 投目を変えた理由を出す（1 投目が主目標と同じでも）', () => {
     const reasonsOf = (remaining: number, mainTarget: string) =>
       suggestFor(remaining, 3, { mainTarget }).setupRoutes[0].reasons;
-    const second = (remaining: number, mainTarget = 'T20') =>
+    const second = (remaining: number, mainTarget = 'T18') =>
       reasonsOf(remaining, mainTarget).find((r) => r.code === 'SETUP_SECOND_DART_RECOVERS');
     expect(second(299)?.summary).toBe(
       '2 投目に T19 を狙うと、S19 に落ちたとき残り 223・あと 1 本でテンパイを作れません。T18 なら、S18 に落ちても残り 224・あと 1 本で作れます。',
@@ -52,6 +58,8 @@ describe('A-38: 2 投目のシングル落ち', () => {
     expect(reasonsOf(299, 'T15')[0].detail).toContain('は 134 残しで、T19 から入ると 167 残しになります');
     // 2 投目以降を変えていない残りには出さない。
     expect(second(303)).toBeUndefined();
+    // 主目標 T20 の基本範囲は、毎投の選び方の説明が 2 投目も兼ねる。
+    expect(CHANGED.map((remaining) => second(remaining, 'T20'))).toEqual([undefined, undefined, undefined]);
   });
 
   it.each([
@@ -65,18 +73,23 @@ describe('A-38: 2 投目のシングル落ち', () => {
   });
 
   it.each([
-    ['T20', 'e4b26e1e83e57dd8553f450c7f8ca5bdb07e9cb6eb915315d2685ed1138a28e4'],
-    ['T19', '24906441df1649d5c8e3038082e84dbceb3ce59b7237d326467441e48ff27a37'],
-  ])('主目標 %s: 3 件を除く全 1,044 状態の候補・順位・推奨度は変更前と同じ', (mainTarget, expected) => {
+    // 基本範囲の 229 状態のうち 3 件を除いた残り 818 状態。値は変更前（ecca2db）のエンジンで作った。
+    ['T20', 818, '6a29ef69d978bbfababeefd4140b79a7a62723c05a0c357cd59423b2cd81e102'],
+    ['T19', 1044, '24906441df1649d5c8e3038082e84dbceb3ce59b7237d326467441e48ff27a37'],
+  ])('主目標 %s: 対象外の全 %i 状態の候補・順位・推奨度は変更前と同じ', (mainTarget, count, expected) => {
+    let states = 0;
     const hash = createHash('sha256');
     for (let remaining = 2; remaining <= 350; remaining += 1) {
       for (const darts of [1, 2, 3]) {
         if (darts === 3 && CHANGED.includes(remaining)) continue;
+        if (isScoringPlanState(remaining, darts, mainTarget)) continue;
+        states += 1;
         const s = suggestFor(remaining, darts, { mainTarget });
         const routes = [...s.checkoutRoutes, ...s.setupRoutes, ...s.nextVisitProposals.map((p) => p.route)];
         hash.update(`${remaining}/${darts}|${routes.map((r) => `${r.key}:${r.grade}:${r.score}`).join()}|${s.practicalLastDart?.dartId}\n`);
       }
     }
+    expect(states).toBe(count);
     expect(hash.digest('hex')).toBe(expected);
   }, 30_000);
 });
