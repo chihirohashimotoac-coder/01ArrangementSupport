@@ -809,7 +809,7 @@ export function scoringPlanTrial(remaining: number, darts: number): readonly str
       walk(left - THROWABLE_DARTS.find((dart) => dart.id === id)!.score, n - 1).map((rest) => [id, ...rest]),
     );
   };
-  // 3 本 171〜220 の本線（オーナー指示 2026-12-26）: T20 が 2 本入ったあとは、基準ルート（Excel の行）の初手。
+  // 3 本 171〜220 の本線（A-41）: T20 が 2 本入ったあとは、基準ルート（Excel の行）の初手。
   const standard =
     darts === 3 && remaining <= 220 ? EXCEL_STANDARD_ROWS.find((row) => row.left === remaining - 120)!.standard[0] : null;
   // 171〜181 / 3 本で先頭に置くのは本線だけ。

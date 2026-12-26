@@ -32,7 +32,7 @@ const standardFirst = (left: number) => EXCEL_STANDARD_ROWS.find((row) => row.le
 /** 指示書 §2 の選び方。T20 → T19 → T18 で両方の着弾が生きる的、無ければ命中で生きる最大打点。 */
 function expectedPlan(left: number, darts: number): string[] {
   if (darts === 0) return [];
-  // 3 本 171〜220: T20 を 2 本入れたあとは CHECKOUT 基準ルートの初手（オーナー指示 2026-12-26）。
+  // 3 本 171〜220: T20 を 2 本入れたあとは CHECKOUT 基準ルートの初手（A-41）。
   if (darts === 3 && left <= 220) return ['T20', 'T20', standardFirst(left - 120)];
   const last = darts === 1 ? LAST_DART_BELOW_170.get(left) : undefined;
   if (last !== undefined) return [`T${last}`];
@@ -164,7 +164,7 @@ describe('計画の最後の 1 投（残り 170 以下。A-40）', () => {
   });
 });
 
-describe('171〜220 / 3 本: 第 3 投は CHECKOUT 基準ルートの初手（オーナー指示 2026-12-26）', () => {
+describe('171〜220 / 3 本: 第 3 投は CHECKOUT 基準ルートの初手（A-41）', () => {
   const afterTwoT20 = (left: number) => recordThrow(recordThrow(createVisit(left), requireDart('T20')), requireDart('T20'));
   const nextOf = (visit: VisitState) =>
     followVisitPlan(visit)?.remainingDartIds ?? recommendedDartIdsOf(suggestFor(visit.remaining, visit.dartsLeft))!;

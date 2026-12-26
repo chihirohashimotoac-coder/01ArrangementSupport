@@ -9,12 +9,16 @@ import { CallerController } from '../engine/caller/controller';
 import { MemoryCallerStore } from '../storage/callerMemoryStore';
 import { CallerPage } from './CallerPage';
 
+/** openAnswer の試合の seed。最初に答えるビジットは 45 点。 */
+const CALLER_SEED = 1;
+
 const settle = () => act(async () => {
   await vi.advanceTimersByTimeAsync(0);
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('CallerPage', () => {
@@ -307,6 +311,11 @@ describe('CallerPage', () => {
   /** 最初の「得点が 2 桁以上の普通のビジット」の回答まで進める（それ以外は正しく答えて飛ばす）。 */
   async function openAnswer(store: MemoryCallerStore) {
     vi.useFakeTimers();
+    // 試合の乱数を固定する。最初が 180 点だと、⌫ のテストの打ち間違いが 184 になり、不正解ではなく入力範囲外になる。
+    vi.spyOn(crypto, 'getRandomValues').mockImplementation((array) => {
+      (array as unknown as Uint32Array).fill(CALLER_SEED);
+      return array;
+    });
     const controller = new CallerController(store);
     render(<CallerPage controller={controller} />);
     await settle();
