@@ -100,16 +100,15 @@ function verifyReproduction(): void {
   for (let r = 171; r <= 350; r += 1) {
     for (let d = 1; d <= 3; d += 1) {
       const engine = rankSetupRoutes(r, d).slice(0, 5);
-      const trial = setupState(r, d, SETUP_ENGINE).leaders;
+      const { leaders: trial, scoreOf } = setupState(r, d, SETUP_ENGINE);
       // 基本範囲は、本線（同じ規則に沿うルートを含む）を先頭に置き、残しの質の順位をその下へ続ける。
       const planned = scoringPlanTrial(r, d) ?? [];
       const byLeave = trial.filter((route) => !planned.includes(route.key));
       const expected = [...planned, ...byLeave.map((route) => route.key)].slice(0, 5);
-      const scoreOf = new Map(trial.map((route) => [route.key, route.score]));
       const same =
         engine.length > 0 &&
         engine.map((route) => route.key).join() === expected.join() &&
-        engine.every((route) => Math.abs(route.score - (scoreOf.get(route.key) ?? route.score)) <= 1e-9);
+        engine.every((route) => Math.abs(route.score - (scoreOf.get(route.key) ?? NaN)) <= 1e-9);
       if (!same) setupMismatch += 1;
     }
   }

@@ -274,11 +274,12 @@ export function rankSetupRoutes(
   }
   const cacheKey = `${remaining}/${darts}/${options.includeSingleMissUnsafe === true ? 'any' : 'safe'}`;
   const cached = planCache.get(cacheKey);
-  if (cached) return cached.slice(0, options.maxRoutes);
+  const limit = options.maxRoutes ?? DEFAULT_MAX_ROUTES;
+  if (cached) return cached.slice(0, limit);
 
   const planned = scoringRoutesOf(remaining, darts).map((route) => evaluateSetupRoute(remaining, darts, route)!);
   const plannedKeys = new Set(planned.map((route) => route.key));
-  const others = rankByLeaveQuality(remaining, darts, { ...options, maxRoutes: DEFAULT_MAX_ROUTES })
+  const others = rankByLeaveQuality(remaining, darts, { ...options, maxRoutes: DETAILED_LIMIT })
     .filter((route) => !plannedKeys.has(route.key))
     .map((route) => ({
       ...route,
@@ -331,7 +332,7 @@ export function rankSetupRoutes(
     ],
   };
   planCache.set(cacheKey, ranked);
-  return ranked.slice(0, options.maxRoutes);
+  return ranked.slice(0, limit);
 }
 
 /**

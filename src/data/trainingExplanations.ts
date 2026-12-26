@@ -69,7 +69,7 @@ const ACCEPTANCE_JA = {
 export function practiceMismatchJa(practiceDartId: string): string {
   const dart = findDart(practiceDartId);
   const reason =
-    dart?.baseNumber == null || dart.kind === 'double'
+    dart?.baseNumber == null
       ? '番号だけでは答えられない'
       : '同じ番号のシングルとトリプルの片方で、次のラウンドに上がれなくなる';
   return `SETUP のおすすめは ${displayDartId(practiceDartId)} ですが、${reason}ので、正解になる番号の中から選んでいます。`;

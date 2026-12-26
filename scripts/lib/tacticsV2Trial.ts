@@ -587,6 +587,8 @@ export interface SetupTrialState {
   readonly leaders: readonly SetupTrialTop[];
   /** 合法な全シーケンスの推奨度（シーケンス番号 → 'S'|'A'|'B'|'C'）。 */
   readonly grades: Uint8Array;
+  /** 上位 5 件と基本範囲の本線の、総当たりで計算したスコア。 */
+  readonly scoreOf: ReadonlyMap<string, number>;
 }
 
 const GRADE_CODES: readonly RouteGrade[] = ['S', 'A', 'B', 'C'];
@@ -749,7 +751,14 @@ export function rankSetupTrial(
     const gap = best - scores[n];
     grades[n] = gap <= GRADE_THRESHOLDS.S ? 0 : gap <= GRADE_THRESHOLDS.A ? 1 : gap <= GRADE_THRESHOLDS.B ? 2 : 3;
   }
-  return { top: leaders[0], leaders, grades };
+  const scoreOf = new Map(leaders.map((route) => [route.key, route.score]));
+  for (const key of scoringPlanTrial(remaining, dartsAvailable) ?? []) {
+    const n = key
+      .split('-')
+      .reduce((index, id) => index * DART_COUNT + THROWABLE_DARTS.findIndex((dart) => dart.id === id), 0);
+    scoreOf.set(key, scores[n]);
+  }
+  return { top: leaders[0], leaders, grades, scoreOf };
 }
 
 /** 残しからダブルへ届くまでの段階（A-22）を、得点の計算だけで求める。0 = 直接ダブル … 4 = 上がれない。 */

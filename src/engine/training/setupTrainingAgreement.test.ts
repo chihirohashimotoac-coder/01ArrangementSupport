@@ -116,6 +116,16 @@ describe('固定テスト（指示書 §4.2）', () => {
     expect(text).toContain('SETUP のおすすめは D-BULL');
   });
 
+  it('194: SETUP のおすすめが D17 でも、番号 17 が正解なら模範解答も 17。T17 の残りで説明する', () => {
+    const q = adjust(215, 'S20', 'S1');
+    expect(practiceDartOf(q)).toBe('D17');
+    expect(correctNumbers(q)).toContain(17);
+    expect(modelOf(q)).toBe(17);
+    const text = JSON.stringify(buildFeedback(q, inputOf(q, 20), gradeAnswer(q, inputOf(q, 20))));
+    expect(text).not.toContain('SETUP のおすすめは');
+    expect(text).toContain('143');
+  });
+
   it('219: 正答番号が無く、新しい問題として出さない', () => {
     expect(correctNumbers(adjust(339, 'T20', 'T20'))).toEqual([]);
     expect(ADJUST.filter((q) => q.currentRemaining === 219)).toEqual([]);
@@ -126,11 +136,16 @@ describe('全出題候補 × 1〜20（指示書 §4.3）', () => {
   it('正解集合・模範解答・別解・SETUP との一致に、食い違いが 1 件もない', () => {
     const wrong: string[] = [];
     let graded = 0;
+    const replaced: Record<string, number> = {};
     for (const q of [...ADJUST, ...FIRST]) {
       const correct = correctOf(q);
       if (correct.length === 0) wrong.push(`${q.problemKey}: 正解なし`);
       const practice = requireDart(practiceDartOf(q));
-      const answerable = practice.kind !== 'double' && practice.baseNumber !== null && correct.includes(practice.baseNumber);
+      const answerable = practice.baseNumber !== null && correct.includes(practice.baseNumber);
+      if (!answerable) {
+        const key = `${q.currentRemaining} ${practice.id}`;
+        replaced[key] = (replaced[key] ?? 0) + 1;
+      }
       const model = requireDart(q.expectedAnswer[0]).baseNumber;
       if (model === null || !correct.includes(model)) wrong.push(`${q.problemKey}: 模範解答 ${q.expectedAnswer[0]}`);
       if (answerable && model !== practice.baseNumber) wrong.push(`${q.problemKey}: SETUP ${practice.id} / 模範解答 ${q.expectedAnswer[0]}`);
@@ -157,6 +172,8 @@ describe('全出題候補 × 1〜20（指示書 §4.3）', () => {
     expect(ADJUST).toHaveLength(1318);
     expect(FIRST).toHaveLength(14);
     expect(graded).toBe(26_640);
+    // おすすめの番号が正解にならない例外。D-BULL は番号を持たず、60 の 20 は T20 が Bust する。
+    expect(replaced).toEqual({ '60 S20': 1, '192 BULL': 9, '195 BULL': 10, '210 BULL': 10 });
     expect(wrong).toEqual([]);
   });
 });

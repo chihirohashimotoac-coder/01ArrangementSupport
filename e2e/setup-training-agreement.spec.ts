@@ -28,6 +28,15 @@ async function setupNext(page: Page, start: string, throws: readonly string[]): 
   return (await page.getByTestId('recovery-next-route').locator('li').first().textContent())!;
 }
 
+/** 保存された履歴（古い順）。 */
+const historyOf = (page: Page) =>
+  page.evaluate(
+    () =>
+      (JSON.parse(window.localStorage.getItem('oas.training.v1')!) as {
+        records: { problemKey: string; learningCorrect: boolean }[];
+      }).records,
+  );
+
 async function startSession(page: Page) {
   await page.goto('/');
   await page.getByTestId('nav-training').click();
@@ -76,6 +85,8 @@ test('間違えたあとの復習を含むセットでも、SETUP のおすす�
     if (index < 10) await page.getByTestId('training-next').click();
   }
   const before = Number((await page.getByTestId('stat-accuracy').textContent())!.replace('%', ''));
+  const missed = (await historyOf(page)).filter((item) => !item.learningCorrect).map((item) => item.problemKey);
+  expect(missed.length).toBeGreaterThan(0);
 
   // 苦手を優先する（既定）2 セット目を、SETUP のおすすめで答え直す。
   await startSession(page);
@@ -90,10 +101,17 @@ test('間違えたあとの復習を含むセットでも、SETUP のおすす�
     await other.close();
     await page.getByTestId(`wedge-${next.slice(1)}`).click();
     await page.getByTestId('training-submit').click();
-    await expect(page.getByTestId('training-verdict'), `${start} ${throws.join('-')} → ${next}`).toContainText('正解');
+    const label = `${start} ${throws.join('-')} → ${next}`;
+    await expect(page.getByTestId('training-verdict'), label).toContainText('正解');
+    await expect(page.getByTestId('training-verdict'), label).not.toContainText('不正解');
     if (index < 10) await page.getByTestId('training-next').click();
   }
   await expect(page.getByTestId('stat-attempts')).toHaveText('20');
+  // 1 セット目で間違えた問題が再出題され、その正解が履歴へ入っている。
+  const second = (await historyOf(page)).slice(10);
+  expect(second).toHaveLength(10);
+  expect(second.filter((item) => !item.learningCorrect)).toEqual([]);
+  expect(second.filter((item) => missed.includes(item.problemKey)).length).toBeGreaterThan(0);
   const after = Number((await page.getByTestId('stat-accuracy').textContent())!.replace('%', ''));
   expect(after).toBeGreaterThan(before);
 });

@@ -129,6 +129,11 @@ describe('計画の最後の 1 投（残り 170 以下。A-40）', () => {
     expect(detail(217)).toContain('最後の 1 投は、T20（37 残し）より次のラウンドで上がりやすい T19（40 残し）を選びます。');
     expect(detail(219)).not.toContain('最後の 1 投');
   });
+
+  it('どちらの着弾でもテンパイを作れる的が無いときの選び方も書く（309 の 2・3 投目）', () => {
+    const detail = rankSetupRoutes(309, 3)[0].reasons.find(({ code }) => code === 'SETUP_MAX_SCORING')!.detail;
+    expect(detail).toContain('そういう的が無いときは、入ればテンパイを作れる、いちばん点の高い的を選びます。');
+  });
 });
 
 describe('命中後・シングル落ち後', () => {

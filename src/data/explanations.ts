@@ -626,7 +626,7 @@ const SETUP_TEMPLATES: Record<SetupReasonCode, ReasonTemplate> = {
     render: ({ scoringAim: aim }) => {
       if (!aim) return { summary: 'テンパイを作れる範囲で、いちばん点を削る狙いです。', detail: null };
       const detail =
-        '1 投ごとに T20 → T19 → T18 の順で、トリプルでもシングルでもテンパイを作れる的を選びます。外れたら、その残りから計算し直します。' +
+        '1 投ごとに T20 → T19 → T18 の順で、トリプルでもシングルでもテンパイを作れる的を選びます。そういう的が無いときは、入ればテンパイを作れる、いちばん点の高い的を選びます。外れたら、その残りから計算し直します。' +
         (aim.lastDart === null
           ? ''
           : `最後の 1 投は、${aim.lastDart.insteadOfText}（${aim.lastDart.insteadOfLeave} 残し）より次のラウンドで上がりやすい ${aim.lastDart.aimText}（${aim.lastDart.leave} 残し）を選びます。`);

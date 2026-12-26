@@ -159,6 +159,14 @@ describe('評価するのは狙いだけ（着弾ミスと判断ミスを混同�
     expect(result.verdict).toBe('GOOD_DECISION');
   });
 
+  it('基本範囲でも、表示件数（40 件）で切って判定しない', () => {
+    // 171・2 本の T13 → T13 は推奨度 B だが、41 番目以降にある。
+    expect(rankSetupRoutes(171, 2).some((route) => route.darts[0].id === 'T13')).toBe(false);
+    const t13 = rankSetupRoutes(171, 2, { maxRoutes: 1000 }).filter((route) => route.darts[0].id === 'T13');
+    expect(t13.map((route) => route.grade)).toContain('B');
+    expect(reviewThrow(record(171, 'T13', 'S13', 2)).grade).toBe('B');
+  });
+
   it('候補一覧に入っている S / A の 1 投目は、どの残りでも GOOD DECISION', () => {
     const notGood: string[] = [];
     for (let left = 171; left <= 350; left += 1) {

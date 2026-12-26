@@ -270,22 +270,25 @@ export function practiceDartOf(scene: AdjustmentScene): Dart | null {
   return ids === null || ids.length === 0 ? null : requireDart(ids[0]);
 }
 
-/** 画面のナンバー入力で答えられて、正解になる 1 投か。 */
+/** その的の番号を画面で答えれば正解になるか（D17 なら 17 で判定する）。 */
 export function isAnswerableAdjustment(current: number, dart: Dart): boolean {
-  return dart.kind !== 'double' && adjustmentAcceptanceOf(current, dart) !== null;
+  return adjustmentAcceptanceOf(current, dart) !== null;
 }
 
 /**
- * 1 投調整の模範解答。実戦のおすすめが番号で答えられて正解になるなら、それ。
+ * 1 投調整の模範解答。実戦のおすすめの番号が正解になるなら、その番号。
+ * 採点するのは S・T の着弾なので、おすすめがダブルなら同じ番号の T で返す。
  * そうでなければ、正解になる番号の中の順位の最上位（理由は feedback に書く）。
  */
 export function answerableAdjustment(scene: AdjustmentScene): Dart | null {
   const current = scene.currentRemaining;
   const practice = practiceDartOf(scene);
-  if (practice !== null && isAnswerableAdjustment(current, practice)) return practice;
+  if (practice !== null && isAnswerableAdjustment(current, practice)) {
+    return practice.kind === 'double' ? requireDart(`T${practice.baseNumber}`) : practice;
+  }
   const found = rankSetupRoutes(current, 1).find(
     ({ darts: [dart], leave }) =>
-      leaveVerdictOf(leave) === 'checkoutable' && isAnswerableAdjustment(current, dart),
+      dart.kind !== 'double' && leaveVerdictOf(leave) === 'checkoutable' && isAnswerableAdjustment(current, dart),
   );
   return found?.darts[0] ?? null;
 }
