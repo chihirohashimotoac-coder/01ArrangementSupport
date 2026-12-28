@@ -26,6 +26,16 @@ const clone = <T,>(v: T): T => structuredClone(v);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 保存値を自由に改変するテスト用
 type Loose = Record<string, any>;
 
+/** 値が null の項目を 1 つ探す（[入れ物, キー]）。 */
+function findNull(value: Loose): [Loose, string] | null {
+  for (const [key, child] of Object.entries(value)) {
+    if (child === null) return [value, key];
+    const found = typeof child === 'object' ? findNull(child) : null;
+    if (found !== null) return found;
+  }
+  return null;
+}
+
 describe('restoreSession（再開の検証）', () => {
   it('保存した試合は再生と一致し、そのまま再開できる（明細の順は問わない）', () => {
     const { session, visits } = played(4);
@@ -98,6 +108,49 @@ describe('restoreSession（再開の検証）', () => {
     expect(bad((s) => (s.modelVersion = 'old'))).toBe('model-mismatch');
     expect(restoreSession(null, []).ok).toBe(false);
     expect(restoreSession('x', [null]).ok).toBe(false);
+  });
+});
+
+describe('restoreSession: JSON 文字列では見分けられない改変', () => {
+  const attempt = (n: number, mutate: (s: Loose, v: Loose[]) => void) => {
+    const { session, visits } = played(n);
+    const s = clone(session) as unknown as Loose;
+    const v = clone(visits) as unknown as Loose[];
+    mutate(s, v);
+    const r = restoreSession(s, v);
+    return r.ok ? 'ok' : r.reason;
+  };
+
+  it('null の代わりに NaN / Infinity が入った保存は corrupt', () => {
+    expect([
+      attempt(0, (s) => (s.called.lastScored[0] = NaN)),
+      attempt(0, (s) => (s.called.lastScored[0] = Infinity)),
+      attempt(2, (_, v) => {
+        // どの設定でも必ず null の項目がある（狙いの途中の値）
+        const holder = findNull(v[0].visit);
+        expect(holder).not.toBeNull();
+        holder![0][holder![1]] = NaN;
+      }),
+    ]).toEqual(Array(3).fill('corrupt'));
+  });
+
+  it('値が undefined の余分なキー・素のデータでない値は corrupt', () => {
+    expect([
+      attempt(1, (_, v) => (v[0].visit.extra = undefined)),
+      attempt(1, (s) => (s.called.extra = undefined)),
+      attempt(1, (_, v) => (v[0].note = new Date(0))),
+      attempt(1, (s) => Object.defineProperty(s.settings, 'hidden', { get: () => 1, enumerable: true })),
+    ]).toEqual(Array(4).fill('corrupt'));
+  });
+
+  it('返す明細は複製で、渡した保存値を書き換えても変わらない', () => {
+    const { session, visits } = played(2);
+    const input = clone(visits);
+    const r = restoreSession(clone(session), input);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    (input[0] as unknown as Loose).visit.scored = -1;
+    expect(r.visits).toEqual(visits);
   });
 });
 

@@ -35,8 +35,52 @@ const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFi
  * これに当たらない値は、別の id へ変換せず「安全に識別できない」として扱う（保存先の判定はすべてこれを使う）。
  */
 export const isCallerSessionId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 64;
-/** 再生した値と保存値の比較（どちらも素のデータ。キーの順まで同じものだけを一致とする）。 */
-const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** 素のデータか調べる節点数の上限（共有参照で走査が爆発しないように。match.ts の復元と同じ値）。 */
+const PLAIN_DATA_NODE_LIMIT = 100_000;
+
+/**
+ * 保存値が JSON・構造化複製で作れる素のデータだけか（match.ts の復元と同じ判定）。
+ * 値を読む前に、プロパティ記述子だけで調べる（getter を呼ばない）。
+ */
+function isPlainData(root: unknown): boolean {
+  let budget = PLAIN_DATA_NODE_LIMIT;
+  const ancestors = new Set<object>();
+  const visit = (v: unknown): boolean => {
+    if (v === null || v === undefined || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') return true;
+    if (typeof v !== 'object') return false;
+    if ((budget -= 1) < 0 || ancestors.has(v)) return false;
+    const isArray = Array.isArray(v);
+    if (Object.getPrototypeOf(v) !== (isArray ? Array.prototype : Object.prototype)) return false;
+    if (Object.getOwnPropertySymbols(v).length > 0) return false;
+    ancestors.add(v);
+    const ok = Object.entries(Object.getOwnPropertyDescriptors(v)).every(
+      ([k, d]) => (isArray && k === 'length') || (d.enumerable === true && 'value' in d && visit(d.value)),
+    );
+    ancestors.delete(v);
+    return ok;
+  };
+  return visit(root);
+}
+
+/**
+ * 再生した値（expected）と保存値（saved、素のデータであることは確認済み）が同じか。JSON 文字列化は NaN・Infinity・
+ * undefined を null や「無い」と区別しないので使わない。保存値の余分なキーは拒否し、再生した値が undefined のキーだけは、
+ * JSON 保存で消えるので保存値に無くてよい（match.ts の復元と同じ規則）。
+ */
+function same(expected: unknown, saved: unknown): boolean {
+  if (typeof expected !== 'object' || expected === null || typeof saved !== 'object' || saved === null) return expected === saved;
+  if (Array.isArray(expected) !== Array.isArray(saved)) return false;
+  // 配列の空き要素は、長さとキーの照合で拒否する
+  if (Array.isArray(expected) && expected.length !== (saved as unknown[]).length) return false;
+  const x = expected as Obj;
+  const y = saved as Obj;
+  const has = (o: Obj, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+  return (
+    Object.keys(y).every((k) => has(x, k) && same(x[k], y[k])) &&
+    Object.keys(x).every((k) => has(y, k) || (x[k] === undefined && !Array.isArray(x)))
+  );
+}
 
 // 配列の検査は Array.from を通す（every は空き要素を飛ばすので、長さを保って消された要素を見逃す）
 const STATUSES = ['active', 'paused', 'leg-break', 'long-leg-check', 'complete', 'aborted'];
@@ -91,8 +135,10 @@ export function restoreSession(raw: unknown, rawVisits: readonly unknown[]): Res
   }
 }
 
-function restoreChecked(raw: unknown, rawVisits: readonly unknown[]): RestoreResult {
-  if (!isObj(raw)) return { ok: false, reason: 'corrupt' };
+function restoreChecked(savedSession: unknown, savedVisits: readonly unknown[]): RestoreResult {
+  if (!isObj(savedSession) || !isPlainData(savedSession)) return { ok: false, reason: 'corrupt' };
+  // 以後は複製だけを読み、複製だけを返す（渡された保存値を書き換えても、返した値は変わらない）
+  const raw = structuredClone(savedSession);
   if (raw.schemaVersion !== CALLER_SESSION_SCHEMA_VERSION) return { ok: false, reason: 'unknown-schema' };
   if (raw.modelVersion !== CALLER_MODEL_ID) return { ok: false, reason: 'model-mismatch' };
   const restored = restoreMatch(raw.match);
@@ -113,11 +159,12 @@ function restoreChecked(raw: unknown, rawVisits: readonly unknown[]): RestoreRes
   ) {
     return { ok: false, reason: 'corrupt' };
   }
-  const session = structuredClone(raw) as unknown as CallerSession;
+  const session = raw as unknown as CallerSession;
   const limit = session.settings.timeLimitSeconds;
   const saved = restored.state;
 
-  const visits = [...rawVisits].sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
+  if (!Array.from(savedVisits).every(isPlainData)) return { ok: false, reason: 'corrupt' };
+  const visits = structuredClone([...savedVisits]).sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
   if (visits.length !== session.completedVisits) return { ok: false, reason: 'corrupt' };
 
   // 設定と seed から再生する（設定と真の状態の食い違い・明細の改変・表示位置の改変を検出する）

@@ -115,6 +115,13 @@ export interface RoundRecord {
 
 export type SimulationPhase = 'aiming' | 'score-entry' | 'finished';
 
+/** UNDO した 1 投の狙いと乱数の位置。続けて UNDO した後ろの投は `next` に連ねる。 */
+export interface UndoneThrow {
+  readonly segmentId: string;
+  readonly drawsBefore: number;
+  readonly next?: UndoneThrow;
+}
+
 export interface SimulationGame {
   readonly settings: SimulationSettings;
   readonly seed: number;
@@ -125,11 +132,11 @@ export interface SimulationGame {
    */
   readonly draws: number;
   /**
-   * 直前に UNDO した 1 投。**同じ区画を狙い直したときだけ**、その 1 投と同じ乱数を
-   * 使う（UNDO を結果の引き直しにしないため）。別の区画を狙ったら新しい乱数を使う。
-   * 投げた時点で null に戻す。古い保存データには無いので省略可能にしてある。
+   * UNDO した投（先頭が次に投げ直す 1 投）。**同じ区画を狙い直したときだけ**、その 1 投と
+   * 同じ乱数を使う（UNDO を結果の引き直しにしないため）。別の区画を狙ったら新しい乱数を使い、
+   * 続きも捨てる。古い保存データには無いので省略可能にしてある。
    */
-  readonly replay?: { readonly segmentId: string; readonly drawsBefore: number } | null;
+  readonly replay?: UndoneThrow | null;
   readonly phase: SimulationPhase;
   readonly left: number;
   readonly rounds: readonly RoundRecord[];
@@ -265,9 +272,8 @@ function throwAtSegment(game: SimulationGame, segment: SegmentDefinition): Simul
   if (round === null) return game;
 
   // UNDO した 1 投と同じ区画を狙い直したときだけ、同じ乱数から投げる。
-  const replay = game.replay ?? null;
-  const startDraws =
-    replay !== null && replay.segmentId === segment.id ? replay.drawsBefore : game.draws;
+  const replay = game.replay?.segmentId === segment.id ? game.replay : null;
+  const startDraws = replay?.drawsBefore ?? game.draws;
   const { source, used } = resumeRandom(game.seed, startDraws);
   const dartIndex = totalDarts(game) + 1;
   const leftBefore = currentLeft(game);
@@ -313,7 +319,7 @@ function throwAtSegment(game: SimulationGame, segment: SegmentDefinition): Simul
     draws: Math.max(game.draws, startDraws + used()),
     phase: complete ? 'score-entry' : 'aiming',
     current: nextRound,
-    replay: null,
+    replay: replay?.next ?? null,
   };
 }
 
@@ -325,7 +331,11 @@ export function undoLastThrow(game: SimulationGame): SimulationGame {
   return {
     ...game,
     // 乱数の位置は戻さない。同じ区画を狙い直したときだけ replay で同じ乱数を使う。
-    replay: { segmentId: last.intendedSegmentId, drawsBefore: last.drawsBefore },
+    replay: {
+      segmentId: last.intendedSegmentId,
+      drawsBefore: last.drawsBefore,
+      ...(game.replay ? { next: game.replay } : {}),
+    },
     phase: 'aiming',
     current: {
       ...game.current,
