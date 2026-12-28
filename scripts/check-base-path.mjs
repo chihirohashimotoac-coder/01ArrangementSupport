@@ -90,6 +90,8 @@ try {
 
   const versionFile = join(outDir, 'engine-version.json');
   check(existsSync(versionFile), 'engine-version.json が出力されていません。');
+  // 同梱フォント Archivo は SIL OFL 1.1 の条件で、著作権表記とライセンス全文も一緒に配布する。
+  check(existsSync(join(outDir, 'licenses/OFL-Archivo.txt')), 'licenses/OFL-Archivo.txt が出力されていません。');
   if (existsSync(versionFile)) {
     const version = JSON.parse(readFileSync(versionFile, 'utf8'));
     check(

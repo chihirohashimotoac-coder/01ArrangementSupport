@@ -69,6 +69,8 @@ export default defineConfig({
         'icons/favicon-32.png',
         'icons/favicon-48.png',
         'icons/apple-touch-icon-180.png',
+        // globPatterns に txt は入らない。オフラインでも読めるよう、ここで precache する。
+        'licenses/OFL-Archivo.txt',
       ],
       manifest: {
         id: base,

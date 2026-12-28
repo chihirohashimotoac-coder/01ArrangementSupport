@@ -33,7 +33,7 @@
 | `--accent` | `#f0b429` | `#b45309` | 主操作・選択中・基準ルート頂部帯（`--accent-contrast` は Dark `#0c1017` / Light `#ffffff`） |
 | `--accent-text` | `#f7c948` | `#9a4308` | テキスト・リンク・キッカー用のブラス（4.5:1 以上） |
 | `--focus-ring` | `#f7c948` | `#9a4308` | キーボードフォーカスリング（2px solid） |
-| `--mode-checkout` / `setup` / `training` / `simulation` | 緑 / 青 / 金 / 赤 | 同系の濃色 | 4 モードのアイコン帯・強調色 |
+| `--mode-checkout` / `setup` / `training` / `simulation` / `caller` | 緑 / 青 / 金 / 赤 / 紫 | 同系の濃色 | 5 モードのアイコン帯・強調色 |
 | `--ring-triple-edge` / `--ring-double-edge` | `#e5ad2d` / `#4ade9a` | `#b45309` / `#09633e` | チップのトリプル二重枠・ダブル上辺帯の補助色 |
 | `--grade-s/a/b/c-*` | 緑 / 青 / 黄 / 赤 | 同系の濃色 | 推奨度。判定の 良い / 見直し / 誤り にも同じ系統を使う |
 | `--target` | `#f5b83d` | `#8c4b00` | ルートのチップで盤面の位置を確かめている的（盤面の focus と連動） |
@@ -49,7 +49,8 @@
 
 - **Archivo**（可変幅 62–125%・可変ウェイト、SIL OFL 1.1）。ラテン文字のサブセットだけを
   `src/assets/fonts/` に同梱し、Service Worker で precache する（オフラインでも同じ表示）。
-  ライセンスは `src/assets/fonts/OFL-Archivo.txt`。外部フォント CDN へは依存しない。
+  ライセンスは `src/assets/fonts/OFL-Archivo.txt`。配布物には同じ内容を `public/licenses/OFL-Archivo.txt` として
+  同梱し、参考資料・出典の画面からリンクする。外部フォント CDN へは依存しない。
 - 日本語は端末のシステムフォント（Hiragino Sans / Noto Sans JP / Yu Gothic UI / Meiryo）。
   日本語の Web フォントは容量が大きく、オフライン PWA の precache を膨らませるため同梱しない。
 - 数字は `font-stretch: 74–78%` + `font-variant-numeric: tabular-nums lining-nums`。

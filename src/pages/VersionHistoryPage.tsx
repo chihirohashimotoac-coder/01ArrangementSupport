@@ -78,7 +78,7 @@ export function VersionHistoryPage({ onBack }: VersionHistoryPageProps) {
       </div>
 
       <div className="version-history__head">
-        <h2 className="version-history__title">バージョン履歴</h2>
+        <h1 className="version-history__title">バージョン履歴</h1>
         <p className="version-history__lead">
           初回リリースから現在の版までの主な変更です。新しいものが上にあります。
         </p>
@@ -87,10 +87,10 @@ export function VersionHistoryPage({ onBack }: VersionHistoryPageProps) {
       {/* プレイヤー向けの 3 行要約（2026-11-01 監査 3-8）。 */}
       <ul className="version-history__player-summary" data-testid="version-history-summary">
         <li>
-          いまの版では、CHECKOUT（2〜170）と SETUP（171〜350）のアレンジと理由、TRAINING、SIMULATION が使えます。
+          いまの版では、CHECKOUT（2〜170）と SETUP（171〜350）のアレンジと理由、TRAINING、SIMULATION、CALLER が使えます。
         </li>
         <li>推奨や採点の考え方が変わった版には、そのことを各版の説明に書いています。</li>
-        <li>PR 番号・CI・データの管理などの開発者向けの記録は、各版の中にたたんであります。</li>
+        <li>変更の管理番号やデータの管理など、開発者向けの記録は各版の中にたたんであります。</li>
       </ul>
 
       {/*
@@ -112,7 +112,7 @@ export function VersionHistoryPage({ onBack }: VersionHistoryPageProps) {
       <Accordion
         className="version-history__list"
         testId="version-history-list"
-        headingLevel={3}
+        headingLevel={2}
         openIds={openIds}
         onOpenIdsChange={setOpenIds}
         items={VERSION_HISTORY.map((entry) => ({
