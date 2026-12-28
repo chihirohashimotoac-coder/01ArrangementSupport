@@ -23,7 +23,7 @@ const THEMES: ReadonlyArray<{ id: Theme; label: string; description: string }> =
 ];
 
 export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
-  const { preferences, setPreferredDoubles } = usePreferences();
+  const { preferences, unsaved, setPreferredDoubles } = usePreferences();
   const selected = preferences.preferredDoubles;
 
   const toggle = (id: string) => {
@@ -42,6 +42,12 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
 
   return (
     <div className="settings">
+      <h1 className="settings__title">設定</h1>
+      {unsaved && (
+        <p className="settings__note" role="status" data-testid="preferences-unsaved">
+          設定をこの端末に保存できませんでした。アプリを開いている間だけ有効です。
+        </p>
+      )}
       <section className="settings__section settings__section--theme">
         <div>
           <h2>テーマ</h2>

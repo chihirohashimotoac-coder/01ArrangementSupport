@@ -57,7 +57,14 @@ function sanitize(input: Preferences): Preferences {
   return { version: 1, preferredDoubles, setupMainTarget: mainTarget, theme };
 }
 
+/** 保存できなかったときの最新の設定（このセッションの間だけ持つ）。次に書き込めたら null に戻る。 */
+let unsaved: Preferences | null = null;
+
+/** 直近の設定を端末へ保存できていないか（設定画面で控えめに知らせる）。 */
+export const isPreferencesUnsaved = (): boolean => unsaved !== null;
+
 export function loadPreferences(): Preferences {
+  if (unsaved !== null) return unsaved;
   const stored = readJson<Preferences>(PREFERENCES_KEY, DEFAULT_PREFERENCES);
   if (typeof stored !== 'object' || stored === null || !Array.isArray(stored.preferredDoubles)) {
     return DEFAULT_PREFERENCES;
@@ -66,5 +73,7 @@ export function loadPreferences(): Preferences {
 }
 
 export function savePreferences(preferences: Preferences): boolean {
-  return writeJson(PREFERENCES_KEY, sanitize(preferences));
+  const next = sanitize(preferences);
+  unsaved = writeJson(PREFERENCES_KEY, next) ? null : next;
+  return unsaved === null;
 }

@@ -1,14 +1,19 @@
 /** CHECKOUT / SETUP の残り点の ▲ / ▼ と、それを出さない場面。 */
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { PreferencesContext, usePreferencesState } from '../hooks/usePreferences';
 import { HomePage } from './HomePage';
 import { PracticePage, type PracticeMode } from './PracticePage';
 
 const up = () => screen.getByTestId('score-step-up');
 const down = () => screen.getByTestId('score-step-down');
 const value = () => screen.getByTestId<HTMLInputElement>('score-input').value;
+const Preferences = ({ children }: { readonly children: ReactNode }) => (
+  <PreferencesContext.Provider value={usePreferencesState()}>{children}</PreferencesContext.Provider>
+);
 const open = (mode: PracticeMode, initialRemaining: number | null = null) =>
-  render(<PracticePage mode={mode} onModeChange={() => {}} initialRemaining={initialRemaining} />);
+  render(<PracticePage mode={mode} onModeChange={() => {}} initialRemaining={initialRemaining} />, { wrapper: Preferences });
 const openBoard = () => fireEvent.click(screen.getByTestId('recovery-toggle'));
 const hit = (segment: string) => fireEvent.click(screen.getByTestId(`segment-${segment}`));
 const noStepper = () => {

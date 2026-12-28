@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_PREFERENCES,
   PREFERENCES_KEY,
@@ -11,6 +11,7 @@ import {
   appendRecord,
   clearHistory,
   computeStats,
+  isHistoryUnsaved,
   loadHistory,
   reviewTargetsOf,
   scoreBandOf,
@@ -331,5 +332,43 @@ describe('集計', () => {
     expect(reviewTargetsOf(stats).map((target) => target.startRemaining)).toEqual(
       expect.arrayContaining([122, 161]),
     );
+  });
+});
+
+describe('保存できない端末（容量超過・プライベートブラウジング）', () => {
+  const failWrites = () =>
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+
+  it('学習履歴は、書き込みに失敗しても次の記録と読み直しで消えない', () => {
+    appendRecord(record({ id: 'saved' }));
+    const spy = failWrites();
+    appendRecord(record({ id: 'a' }));
+    expect(appendRecord(record({ id: 'b' })).records.map((item) => item.id)).toEqual(['saved', 'a', 'b']);
+    expect(loadHistory().records.map((item) => item.id)).toEqual(['saved', 'a', 'b']);
+    expect(isHistoryUnsaved()).toBe(true);
+    // 書き込めるようになったら、失敗していたぶんも一緒に保存する
+    spy.mockRestore();
+    appendRecord(record({ id: 'c' }));
+    expect(isHistoryUnsaved()).toBe(false);
+    expect(JSON.parse(window.localStorage.getItem(TRAINING_HISTORY_KEY)!).records).toHaveLength(4);
+  });
+
+  it('保存できていない学習履歴も、消去したら残らない', () => {
+    failWrites();
+    appendRecord(record());
+    clearHistory();
+    expect(loadHistory().records).toEqual([]);
+    expect(isHistoryUnsaved()).toBe(false);
+  });
+
+  it('設定は、書き込みに失敗しても読み直しで消えない', () => {
+    const spy = failWrites();
+    expect(savePreferences({ ...DEFAULT_PREFERENCES, preferredDoubles: ['D16'] })).toBe(false);
+    expect(loadPreferences().preferredDoubles).toEqual(['D16']);
+    spy.mockRestore();
+    expect(savePreferences(DEFAULT_PREFERENCES)).toBe(true);
+    expect(loadPreferences()).toEqual(DEFAULT_PREFERENCES);
   });
 });

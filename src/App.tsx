@@ -17,7 +17,7 @@ import { Breadcrumbs, type BreadcrumbItem } from './components/ui/Breadcrumbs';
 import { scoringTripleFirstSequenceTables, sequenceTable } from './engine/setup/sequences';
 import { DEFAULT_SETUP_MAIN_TARGET } from './data/rankingRules';
 import { VERSION_HISTORY } from './data/versionHistory';
-import { usePreferences } from './hooks/usePreferences';
+import { PreferencesContext, usePreferencesState } from './hooks/usePreferences';
 import { MAX_CHECKOUT } from './domain/checkoutRules';
 import type { Theme } from './storage/preferences';
 import { hashOf, tabFromHash, type Tab } from './navigation';
@@ -91,7 +91,8 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   /** パンくずの末尾に添える、画面の中の状況（「残り 103」「3 / 10 問目」など）。 */
   const [context, setContext] = useState<string | null>(null);
-  const { preferences, setTheme } = usePreferences();
+  const sharedPreferences = usePreferencesState();
+  const { preferences, setTheme } = sharedPreferences;
 
   useEffect(() => {
     document.documentElement.dataset.theme = preferences.theme;
@@ -234,6 +235,7 @@ export default function App() {
   const viewKey = isPractice(tab) ? `practice-${practiceSession}` : tab;
 
   return (
+    <PreferencesContext.Provider value={sharedPreferences}>
     <div className="app" data-theme={preferences.theme}>
       {/* 更新が待機しているときだけ出る。どの画面でも、いちばん上。 */}
       <UpdateBanner sessionActive={sessionActive || caller !== 'none'} sessionUnsaved={caller === 'unsaved'} />
@@ -338,5 +340,6 @@ export default function App() {
         <p>&copy; 2026 Chihiro Hashimoto</p>
       </footer>
     </div>
+    </PreferencesContext.Provider>
   );
 }

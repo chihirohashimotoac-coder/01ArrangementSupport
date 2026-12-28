@@ -242,7 +242,14 @@ function normalizeContextualThrows(value: unknown): ContextualThrow[] {
   return result;
 }
 
+/** 保存できなかったときの最新の履歴（このセッションの間だけ持つ）。次に書き込めたら null に戻る。 */
+let unsaved: TrainingHistory | null = null;
+
+/** 直近の履歴を端末へ保存できていないか（画面で控えめに知らせる）。 */
+export const isHistoryUnsaved = (): boolean => unsaved !== null;
+
 export function loadHistory(): TrainingHistory {
+  if (unsaved !== null) return unsaved;
   const stored = readJson<unknown>(TRAINING_HISTORY_KEY, null);
   if (!isRecordLike(stored) || !Array.isArray(stored.records)) return EMPTY_HISTORY;
 
@@ -270,11 +277,12 @@ export function appendRecord(record: TrainingRecord): TrainingHistory {
     records,
     migrationSkippedCount: history.migrationSkippedCount,
   };
-  writeJson(TRAINING_HISTORY_KEY, next);
+  unsaved = writeJson(TRAINING_HISTORY_KEY, next) ? null : next;
   return next;
 }
 
 export function clearHistory(): void {
+  unsaved = null;
   removeKey(TRAINING_HISTORY_KEY);
 }
 
