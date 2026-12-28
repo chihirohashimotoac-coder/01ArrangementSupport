@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { REFERENCE_SECTIONS } from './data/references';
+import { REFERENCE_SECTIONS, linkHref } from './data/references';
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -120,9 +120,7 @@ describe('参考資料・出典', () => {
     const links = screen.getAllByRole('link');
     expect(links.length).toBeGreaterThan(0);
     for (const link of links) {
-      // 同梱したライセンスだけは、開いている配信元（プレビュー・オフラインを含む）のファイルを開く。
-      const bundled = (link.textContent ?? '').includes('/licenses/OFL-Archivo.txt');
-      expect(link).toHaveAttribute('href', bundled ? '/licenses/OFL-Archivo.txt' : expect.stringMatching(/^https:\/\//));
+      expect(link).toHaveAttribute('href', expect.stringMatching(/^https:\/\//));
       expect(link).toHaveAttribute('target', '_blank');
       const rel = link.getAttribute('rel') ?? '';
       expect(rel).toContain('noopener');
@@ -189,7 +187,14 @@ describe('公開前の点検: ライセンスと文言', () => {
     expect(item).toBeDefined();
     expect(item).toHaveTextContent('Copyright 2020 The Archivo Project Authors');
     expect(item).toHaveTextContent('SIL OFL 1.1');
-    expect(within(item!).getByRole('link')).toHaveAttribute('href', '/licenses/OFL-Archivo.txt');
+    expect(within(item!).getByRole('link')).toHaveAttribute('href', expect.stringMatching(/\/licenses\/OFL-Archivo\.txt$/));
+  });
+
+  it('ライセンスは、https で開いている配信元（プレビュー・オフライン）に同梱した本文を開く', () => {
+    const own = 'https://chihirohashimotoac-coder.github.io/01ArrangementSupport/licenses/OFL-Archivo.txt';
+    expect(linkHref(own, { protocol: 'https:', origin: 'https://preview.example' })).toBe('https://preview.example/licenses/OFL-Archivo.txt');
+    expect(linkHref(own, { protocol: 'http:', origin: 'http://localhost:4173' })).toBe(own);
+    expect(linkHref('https://example.com/a', { protocol: 'https:', origin: 'https://preview.example' })).toBe('https://example.com/a');
   });
 
   it('参考資料・ホーム・バージョン履歴の案内に、内部の開発用語を出さない', () => {

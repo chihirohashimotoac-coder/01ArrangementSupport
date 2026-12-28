@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import {
-  APP_URL,
+  linkHref,
   NO_EXTERNAL_WEB_SOURCES_NOTE,
   REFERENCE_ORIGIN_LABEL,
   REFERENCE_ROLE_LABEL,
@@ -126,7 +126,7 @@ function renderSection(section: (typeof REFERENCE_SECTIONS)[number]) {
                 {entry.url !== null && (
                   <a
                     className="references__link"
-                    href={entry.url.replace(APP_URL, import.meta.env.BASE_URL)}
+                    href={linkHref(entry.url)}
                     target="_blank"
                     rel="noopener noreferrer external"
                   >

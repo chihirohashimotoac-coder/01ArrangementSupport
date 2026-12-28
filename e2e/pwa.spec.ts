@@ -97,11 +97,9 @@ test('Service Worker が登録され、オフラインでも表示できる', as
   await page.getByTestId('score-input').fill('103');
   await expect(page.getByTestId('standard-route')).toContainText('T19');
 
-  // 同梱フォントのライセンス全文も、参考資料のリンクからオフラインで読める。
-  await page.goto('/#/references');
-  const opened = context.waitForEvent('page');
-  await page.getByRole('link', { name: /OFL-Archivo\.txt/ }).click();
-  await expect((await opened).locator('body')).toContainText('SIL OPEN FONT LICENSE Version 1.1');
+  // 同梱フォントのライセンス全文も、オフラインで読める。
+  await page.goto('/licenses/OFL-Archivo.txt');
+  await expect(page.locator('body')).toContainText('SIL OPEN FONT LICENSE Version 1.1');
   await context.setOffline(false);
 });
 

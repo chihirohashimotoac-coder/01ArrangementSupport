@@ -163,12 +163,14 @@ function restoreChecked(savedSession: unknown, savedVisits: readonly unknown[]):
   const limit = session.settings.timeLimitSeconds;
   const saved = restored.state;
 
-  // 配列の添字も、値を読む前に記述子で調べる（空き要素と getter を拒否する）
+  // 配列の添字も、値を読む前に記述子で調べる（空き要素と getter を拒否し、調べた値だけを使う）
+  const checked: unknown[] = [];
   for (let i = 0; i < savedVisits.length; i += 1) {
     const d = Object.getOwnPropertyDescriptor(savedVisits, i);
     if (d === undefined || !('value' in d) || !isPlainData(d.value)) return { ok: false, reason: 'corrupt' };
+    checked.push(d.value);
   }
-  const visits = structuredClone([...savedVisits]).sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
+  const visits = structuredClone(checked).sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
   if (visits.length !== session.completedVisits) return { ok: false, reason: 'corrupt' };
 
   // 設定と seed から再生する（設定と真の状態の食い違い・明細の改変・表示位置の改変を検出する）

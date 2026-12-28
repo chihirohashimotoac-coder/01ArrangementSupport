@@ -5,7 +5,7 @@
  * SIMULATION を追加したことで既存の設定・履歴が壊れないようにするため、
  * 既存スキーマへは 1 項目も足さない。
  */
-import { readJson, writeJson } from './localJson';
+import { readJson, writeOrKeep } from './localJson';
 import {
   MAX_MISS_LEVELS,
   MISS_DIRECTIONS,
@@ -69,5 +69,5 @@ export function loadSimulationPreferences(): SimulationPreferences {
 }
 
 export function saveSimulationPreferences(preferences: SimulationPreferences): boolean {
-  return writeJson(SIMULATION_SETTINGS_KEY, sanitize(preferences));
+  return writeOrKeep(SIMULATION_SETTINGS_KEY, sanitize(preferences));
 }

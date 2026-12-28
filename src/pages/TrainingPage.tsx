@@ -1187,7 +1187,7 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
           type="button"
           className="training__clear"
           data-testid="clear-history"
-          disabled={stats.attempts === 0 && stats.migrationSkippedCount === 0}
+          disabled={stats.attempts === 0 && stats.migrationSkippedCount === 0 && !isHistoryUnsaved()}
           onClick={() => setConfirmClear(true)}
         >
           学習履歴を消去

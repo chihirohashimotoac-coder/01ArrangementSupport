@@ -95,5 +95,16 @@ describe('学習履歴を保存できない端末', () => {
     fireEvent.click(screen.getByTestId('clear-history'));
     expect(screen.getByTestId('confirm-clear-history')).toHaveTextContent('回答 2 件の記録');
     expect(screen.getByTestId('training-history-unsaved')).toBeInTheDocument();
+
+    // 端末から消せなかったら知らせ、直ったらもう一度消せる
+    const blocked = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    fireEvent.click(screen.getByTestId('confirm-clear-history-confirm'));
+    expect(screen.getByTestId('training-history-unsaved')).toBeInTheDocument();
+    blocked.mockRestore();
+    fireEvent.click(screen.getByTestId('clear-history'));
+    fireEvent.click(screen.getByTestId('confirm-clear-history-confirm'));
+    expect(screen.queryByTestId('training-history-unsaved')).toBeNull();
   });
 });

@@ -5,6 +5,8 @@ import {
   loadPreferences,
   savePreferences,
 } from './preferences';
+import { DEFAULT_SIMULATION_PREFERENCES, loadSimulationPreferences, saveSimulationPreferences } from './simulationSettings';
+import { loadCallerPreferences, saveCallerPreferences } from './callerSettings';
 import {
   MAX_RECORDS,
   TRAINING_HISTORY_KEY,
@@ -374,6 +376,14 @@ describe('保存できない端末（容量超過・プライベートブラウ�
     spy.mockRestore();
     clearHistory();
     expect(isHistoryUnsaved()).toBe(false);
+  });
+
+  it('SIMULATION と CALLER の設定も、書き込みに失敗しても読み直しで消えない', () => {
+    failWrites();
+    expect(saveSimulationPreferences({ ...DEFAULT_SIMULATION_PREFERENCES, startScore: 301 })).toBe(false);
+    expect(loadSimulationPreferences().startScore).toBe(301);
+    expect(saveCallerPreferences({ ...loadCallerPreferences(), players: 2 })).toBe(false);
+    expect(loadCallerPreferences().players).toBe(2);
   });
 
   it('設定は、書き込みに失敗しても読み直しで消えない', () => {

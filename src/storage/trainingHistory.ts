@@ -22,7 +22,7 @@ import {
   type TrainingFormat,
   type TrainingKind,
 } from '../engine/training/model';
-import { readJson, removeKey, writeJson } from './localJson';
+import { isUnsaved, readJson, removeKey, writeOrKeep } from './localJson';
 
 export const TRAINING_HISTORY_KEY = 'oas.training.v1';
 
@@ -242,14 +242,10 @@ function normalizeContextualThrows(value: unknown): ContextualThrow[] {
   return result;
 }
 
-/** 保存できなかったときの最新の履歴（このセッションの間だけ持つ）。次に書き込めたら null に戻る。 */
-let unsaved: TrainingHistory | null = null;
-
 /** 直近の履歴を端末へ保存できていないか（画面で控えめに知らせる）。 */
-export const isHistoryUnsaved = (): boolean => unsaved !== null;
+export const isHistoryUnsaved = (): boolean => isUnsaved(TRAINING_HISTORY_KEY);
 
 export function loadHistory(): TrainingHistory {
-  if (unsaved !== null) return unsaved;
   const stored = readJson<unknown>(TRAINING_HISTORY_KEY, null);
   if (!isRecordLike(stored) || !Array.isArray(stored.records)) return EMPTY_HISTORY;
 
@@ -277,12 +273,12 @@ export function appendRecord(record: TrainingRecord): TrainingHistory {
     records,
     migrationSkippedCount: history.migrationSkippedCount,
   };
-  unsaved = writeJson(TRAINING_HISTORY_KEY, next) ? null : next;
+  writeOrKeep(TRAINING_HISTORY_KEY, next);
   return next;
 }
 
 export function clearHistory(): void {
-  unsaved = removeKey(TRAINING_HISTORY_KEY) ? null : EMPTY_HISTORY;
+  removeKey(TRAINING_HISTORY_KEY);
 }
 
 // ---------------------------------------------------------------------------

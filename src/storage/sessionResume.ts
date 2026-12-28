@@ -12,11 +12,11 @@
  * - SIMULATION のゲーム状態はもともとプレーンなデータ（seed と乱数の消費数）なので
  *   そのまま保存する。
  */
-import { DARTS_PER_VISIT, type BustReason } from '../domain/checkoutRules';
+import { DARTS_PER_VISIT, applyDart, type ThrowResult } from '../domain/checkoutRules';
 import { findDart } from '../domain/dart';
 import { getSegmentById } from '../domain/segments';
 import { MAX_MISS_LEVELS, MAX_PPR, MISS_DIRECTIONS, type MaxMissLevel, type MissDirection } from '../engine/simulation/accuracy';
-import { MAX_START_SCORE, MIN_START_SCORE, type SimulationGame } from '../engine/simulation/game';
+import { MAX_ROUNDS, MAX_START_SCORE, MIN_START_SCORE, type SimulationGame } from '../engine/simulation/game';
 import type { TrainingSettings } from '../engine/training/questions';
 import type { ReviewTarget } from '../engine/training/model';
 import { readJson, removeKey, writeJson } from './localJson';
@@ -106,27 +106,22 @@ export function parseTrainingSession(raw: unknown): SavedTrainingSession | null 
   };
 }
 
-const PHASES = ['aiming', 'score-entry', 'finished'];
-
-const isBool = (value: unknown): value is boolean => typeof value === 'boolean';
 const isCount = (value: unknown): value is number => isInt(value) && value >= 0;
 const isPpr = (value: unknown): boolean => typeof value === 'number' && value >= 0 && value <= MAX_PPR;
 const isPoint = (value: unknown): boolean => isObject(value) && Number.isFinite(value.x) && Number.isFinite(value.y);
-const dartOf = (value: unknown) => (typeof value === 'string' ? findDart(value) : undefined);
-const BUST_REASONS: readonly (BustReason | null)[] = [null, 'BELOW_ZERO', 'LEFT_ONE', 'NOT_DOUBLE_FINISH'];
-const isBustReason = (value: unknown): boolean => BUST_REASONS.includes(value as BustReason | null);
+const isIntList = (value: unknown): value is readonly number[] => Array.isArray(value) && value.every(isInt);
 
 /** 狙える区画（盤面の外周の MISS は狙えない）。 */
-const isAimSegment = (value: unknown): boolean => {
+function aimOf(value: unknown) {
   const segment = typeof value === 'string' ? getSegmentById(value) : undefined;
-  return segment !== undefined && segment.ring !== 'miss';
-};
+  return segment?.ring === 'miss' ? undefined : segment;
+}
 
 /** 再開時に seed から空打ちする回数の上限（壊れた値で画面を固めないため。正しいゲームは数千回まで）。 */
 const MAX_DRAWS = 1_000_000;
 const isDraws = (value: unknown): boolean => isCount(value) && value <= MAX_DRAWS;
 
-function validSimulationSettings(value: unknown): boolean {
+function validSimulationSettings(value: unknown): value is { startScore: number } {
   return (
     isObject(value) &&
     isInt(value.startScore) &&
@@ -139,63 +134,84 @@ function validSimulationSettings(value: unknown): boolean {
   );
 }
 
-function validThrows(value: unknown): value is readonly unknown[] {
-  return (
-    Array.isArray(value) &&
-    value.length <= DARTS_PER_VISIT &&
-    value.every(
-      (record, index) =>
-        isObject(record) &&
-        isCount(record.round) &&
-        record.dartNumber === index + 1 &&
-        isCount(record.dartIndex) &&
-        isCount(record.leftBefore) &&
-        isAimSegment(record.intendedSegmentId) &&
-        dartOf(record.intendedDartId) !== undefined &&
-        isPoint(record.intendedPoint) &&
-        isPoint(record.actualPoint) &&
-        // 得点は着弾から決まる（食い違うと、正しい合計を入力できないゲームになる）
-        typeof record.score === 'number' &&
-        record.score === dartOf(record.actualDartId)?.score &&
-        isCount(record.leftAfter) &&
-        isBool(record.bust) &&
-        isBustReason(record.bustReason) &&
-        isBool(record.checkout) &&
-        isDraws(record.drawsBefore),
-    )
-  );
-}
+/** 保存値の項目が、ルールから決まる値とすべて一致するか。 */
+const matches = (saved: Record<string, unknown>, expected: Record<string, unknown>): boolean =>
+  Object.entries(expected).every(([key, value]) => saved[key] === value);
 
-const isIntList = (value: unknown): boolean => Array.isArray(value) && value.every(isInt);
-
-const validEntry = (value: unknown): boolean =>
+/** 暗算の記録。正解した合計だけが確定する。`actual` が null のラウンド（BUST・投げている途中）には無い。 */
+const validEntry = (value: unknown, actual: number | null): boolean =>
   value === null ||
-  (isObject(value) && isInt(value.entered) && isInt(value.actual) && isBool(value.miss) && isIntList(value.wrongEntries));
-
-/** ラウンドの共通部分（進行中・確定済み）。 */
-const validRound = (value: Record<string, unknown>): boolean =>
-  isInt(value.round) &&
-  isCount(value.leftBefore) &&
-  validThrows(value.throws) &&
-  isBool(value.bust) &&
-  isBustReason(value.bustReason) &&
-  isBool(value.checkout) &&
-  validEntry(value.entry);
-
-/** 進行中のラウンド（`ActiveRound`）。未確定の計算ミスは直下の `wrongEntries` に持つ。 */
-function validActiveRound(value: unknown, phase: unknown): boolean {
-  if (!isObject(value) || !validRound(value) || !isIntList(value.wrongEntries)) return false;
-  const throws = value.throws as readonly unknown[];
-  // 入力待ちなのは、投げ終えたラウンドだけ（食い違うと、投げることも進むこともできない画面になる）
-  return value.complete === (phase === 'score-entry') && (value.complete ? throws.length > 0 : throws.length < DARTS_PER_VISIT);
-}
+  (actual !== null &&
+    isObject(value) &&
+    isIntList(value.wrongEntries) &&
+    matches(value, { entered: actual, actual, miss: value.wrongEntries.length > 0 }));
 
 /**
- * 確定したラウンド（`RoundRecord`）。`advanceRound()` は `wrongEntries` を直下に持たせず、
- * 暗算の記録は `entry` の中に置く（BUST のラウンドは entry が null）。
+ * ラウンドの記録を、始めの残りからルールどおりに数え直して照合する（合わなければ null）。
+ * 項目の形だけを見ると、BUST を消した保存などで、残りがマイナスになったり進めなくなったりする。
  */
-const validCommittedRound = (value: unknown): boolean =>
-  isObject(value) && validRound(value) && isCount(value.leftAfter) && isCount(value.scored);
+function replayRound(value: unknown, round: number, leftBefore: number, dartsBefore: number) {
+  if (!isObject(value) || !Array.isArray(value.throws) || value.throws.length > DARTS_PER_VISIT) return null;
+  let left = leftBefore;
+  let total = 0;
+  let result: ThrowResult | null = null;
+  for (const [index, record] of value.throws.entries()) {
+    if (!isObject(record) || (result !== null && result.outcome !== 'continue')) return null;
+    const aim = aimOf(record.intendedSegmentId);
+    const dart = typeof record.actualDartId === 'string' ? findDart(record.actualDartId) : undefined;
+    if (aim === undefined || dart === undefined) return null;
+    result = applyDart(left, dart);
+    const expected = {
+      round,
+      dartNumber: index + 1,
+      dartIndex: dartsBefore + index + 1,
+      leftBefore: left,
+      intendedDartId: aim.dart.id,
+      score: dart.score,
+      leftAfter: result.remainingAfter,
+      ...outcomeOf(result),
+    };
+    if (!matches(record, expected) || !isPoint(record.intendedPoint) || !isPoint(record.actualPoint) || !isDraws(record.drawsBefore)) return null;
+    left = result.remainingAfter;
+    total += dart.score;
+  }
+  const outcome = outcomeOf(result);
+  const { bust, checkout } = outcome;
+  const complete = bust || checkout || value.throws.length === DARTS_PER_VISIT;
+  if (!matches(value, { round, leftBefore, ...outcome }) || !validEntry(value.entry, complete && !bust ? total : null)) return null;
+  return { bust, checkout, complete, scored: bust ? 0 : total, leftAfter: bust ? leftBefore : left, darts: dartsBefore + value.throws.length };
+}
+
+const outcomeOf = (result: ThrowResult | null) => ({
+  bust: result?.outcome === 'bust',
+  bustReason: result?.bustReason ?? null,
+  checkout: result?.outcome === 'checkout',
+});
+
+/** 開始点から全ラウンドを数え直し、いまの残り・進行の段階まで一致するか。 */
+function followsRules(game: Record<string, unknown>, startScore: number): boolean {
+  if (!Array.isArray(game.rounds)) return false;
+  let left = startScore;
+  let darts = 0;
+  let checkout = false;
+  for (const [index, saved] of game.rounds.entries()) {
+    const round = replayRound(saved, index + 1, left, darts);
+    if (round === null || checkout || !round.complete || (saved.entry === null) !== round.bust) return false;
+    if (!matches(saved, { scored: round.scored, leftAfter: round.leftAfter })) return false;
+    ({ leftAfter: left, darts, checkout } = round);
+  }
+  if (game.left !== left) return false;
+  const finished = checkout || game.rounds.length >= MAX_ROUNDS;
+  if (finished) return matches(game, { phase: 'finished', current: null, abandoned: !checkout });
+  const current = replayRound(game.current, game.rounds.length + 1, left, darts);
+  return (
+    current !== null &&
+    isObject(game.current) &&
+    isIntList(game.current.wrongEntries) &&
+    game.current.complete === current.complete &&
+    matches(game, { phase: current.complete ? 'score-entry' : 'aiming', abandoned: false })
+  );
+}
 
 /** UNDO した投の続き（1 ラウンドぶんまで）。以前の版の保存には無い。 */
 function validReplay(value: unknown, depth = 1): boolean {
@@ -203,7 +219,7 @@ function validReplay(value: unknown, depth = 1): boolean {
   return (
     isObject(value) &&
     depth <= DARTS_PER_VISIT &&
-    isAimSegment(value.segmentId) &&
+    aimOf(value.segmentId) !== undefined &&
     isDraws(value.drawsBefore) &&
     validReplay(value.next, depth + 1)
   );
@@ -214,12 +230,7 @@ export function parseSimulationSession(raw: unknown): SavedSimulationSession | n
   const game = raw.game;
   if (!validSimulationSettings(game.settings)) return null;
   if (!isInt(game.seed) || !isDraws(game.draws)) return null;
-  if (typeof game.phase !== 'string' || !PHASES.includes(game.phase)) return null;
-  if (!isCount(game.left)) return null;
-  if (!Array.isArray(game.rounds) || !game.rounds.every(validCommittedRound)) return null;
-  if (!(game.phase === 'finished' ? game.current === null : validActiveRound(game.current, game.phase))) return null;
-  if (!validReplay(game.replay)) return null;
-  if (typeof game.abandoned !== 'boolean') return null;
+  if (!followsRules(game, game.settings.startScore) || !validReplay(game.replay)) return null;
   return {
     version: VERSION,
     savedAt: isInt(raw.savedAt) ? raw.savedAt : 0,
