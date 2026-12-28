@@ -282,8 +282,7 @@ export function appendRecord(record: TrainingRecord): TrainingHistory {
 }
 
 export function clearHistory(): void {
-  unsaved = null;
-  removeKey(TRAINING_HISTORY_KEY);
+  unsaved = removeKey(TRAINING_HISTORY_KEY) ? null : EMPTY_HISTORY;
 }
 
 // ---------------------------------------------------------------------------

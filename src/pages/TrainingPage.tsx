@@ -1174,7 +1174,7 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
 
         {isHistoryUnsaved() && (
           <p className="training__migration" role="status" data-testid="training-history-unsaved">
-            学習履歴をこの端末に保存できませんでした。アプリを開いている間だけ残ります。
+            学習履歴の変更をこの端末に保存できませんでした。変更はアプリを開いている間だけ有効です。
           </p>
         )}
         {stats.migrationSkippedCount > 0 && (

@@ -70,6 +70,27 @@ describe('CallerHistoryView', () => {
     expect(screen.queryByTestId('caller-history-detail')).toBeNull();
   });
 
+  it('削除が終わる前に別の記録を開いたら、その詳細を閉じない', async () => {
+    const { entry } = await finished();
+    const store = new MemoryCallerStore();
+    store.listHistory = async () => ({ kind: 'ok', entries: [entry, { ...entry, sessionId: 'B' }] });
+    store.loadHistory = async () => ({ kind: 'none' });
+    let done = (_: { ok: true }) => {};
+    store.deleteHistory = () => new Promise((resolve) => (done = resolve));
+    render(<CallerHistoryView store={store} onBack={() => {}} />);
+    await settle();
+    fireEvent.click(screen.getAllByTestId('caller-history-item')[0]);
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-history-delete'));
+    fireEvent.click(screen.getByTestId('caller-history-confirm-confirm'));
+    fireEvent.click(screen.getByTestId('caller-history-back'));
+    fireEvent.click(screen.getAllByTestId('caller-history-item')[1]);
+    await settle();
+    done({ ok: true });
+    await settle();
+    expect(screen.getByTestId('caller-history-detail-message')).toBeInTheDocument();
+  });
+
   it('明細の着弾は D-BULL / S-BULL と書く', () => {
     const dart = { result: 'board', aim: 'BULL', dartId: 'BULL' };
     const visit = { visitId: 'A:1', sequence: 1, wrong: [], inputErrors: 0, elapsedMs: 0, overLimit: false };

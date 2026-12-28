@@ -120,7 +120,9 @@ describe('参考資料・出典', () => {
     const links = screen.getAllByRole('link');
     expect(links.length).toBeGreaterThan(0);
     for (const link of links) {
-      expect(link).toHaveAttribute('href', expect.stringMatching(/^https:\/\//));
+      // 同梱したライセンスだけは、開いている配信元（プレビュー・オフラインを含む）のファイルを開く。
+      const bundled = (link.textContent ?? '').includes('/licenses/OFL-Archivo.txt');
+      expect(link).toHaveAttribute('href', bundled ? '/licenses/OFL-Archivo.txt' : expect.stringMatching(/^https:\/\//));
       expect(link).toHaveAttribute('target', '_blank');
       const rel = link.getAttribute('rel') ?? '';
       expect(rel).toContain('noopener');
@@ -187,7 +189,7 @@ describe('公開前の点検: ライセンスと文言', () => {
     expect(item).toBeDefined();
     expect(item).toHaveTextContent('Copyright 2020 The Archivo Project Authors');
     expect(item).toHaveTextContent('SIL OFL 1.1');
-    expect(within(item!).getByRole('link')).toHaveAttribute('href', expect.stringMatching(/\/licenses\/OFL-Archivo\.txt$/));
+    expect(within(item!).getByRole('link')).toHaveAttribute('href', '/licenses/OFL-Archivo.txt');
   });
 
   it('参考資料・ホーム・バージョン履歴の案内に、内部の開発用語を出さない', () => {

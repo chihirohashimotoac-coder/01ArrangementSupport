@@ -363,6 +363,19 @@ describe('保存できない端末（容量超過・プライベートブラウ�
     expect(isHistoryUnsaved()).toBe(false);
   });
 
+  it('端末から消せなかったときは、画面では消えたまま、保存できていないことを伝える', () => {
+    appendRecord(record());
+    const spy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    clearHistory();
+    expect(loadHistory().records).toEqual([]);
+    expect(isHistoryUnsaved()).toBe(true);
+    spy.mockRestore();
+    clearHistory();
+    expect(isHistoryUnsaved()).toBe(false);
+  });
+
   it('設定は、書き込みに失敗しても読み直しで消えない', () => {
     const spy = failWrites();
     expect(savePreferences({ ...DEFAULT_PREFERENCES, preferredDoubles: ['D16'] })).toBe(false);

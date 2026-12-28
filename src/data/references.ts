@@ -78,7 +78,8 @@ export const REFERENCE_ORIGIN_LABEL: Readonly<Record<ReferenceOrigin, string>> =
   internal: 'プロジェクト内部資料',
 };
 
-const APP_URL = 'https://chihirohashimotoac-coder.github.io/01ArrangementSupport/';
+/** 公開先。画面のリンクは、この部分を開いている配信元に読み替える（プレビュー・オフラインでも開けるように）。 */
+export const APP_URL = 'https://chihirohashimotoac-coder.github.io/01ArrangementSupport/';
 const REPO_URL = 'https://github.com/chihirohashimotoac-coder/01ArrangementSupport';
 
 export const REFERENCE_SECTIONS: readonly ReferenceSection[] = [

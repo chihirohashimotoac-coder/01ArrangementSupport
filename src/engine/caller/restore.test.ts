@@ -140,7 +140,11 @@ describe('restoreSession: JSON 文字列では見分けられない改変', () =
       attempt(1, (s) => (s.called.extra = undefined)),
       attempt(1, (_, v) => (v[0].note = new Date(0))),
       attempt(1, (s) => Object.defineProperty(s.settings, 'hidden', { get: () => 1, enumerable: true })),
-    ]).toEqual(Array(4).fill('corrupt'));
+      attempt(1, (_, v) => {
+        const [record] = v;
+        Object.defineProperty(v, 0, { get: () => record, enumerable: true });
+      }),
+    ]).toEqual(Array(5).fill('corrupt'));
   });
 
   it('返す明細は複製で、渡した保存値を書き換えても変わらない', () => {

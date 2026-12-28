@@ -43,6 +43,7 @@ describe('parseSimulationSession', () => {
     ['着弾の座標が無い', (g) => (g.current.throws[0].actualPoint = {})],
     ['狙いの座標が null（NaN の JSON 保存）', (g) => (g.rounds[0].throws[1].intendedPoint.x = null)],
     ['得点が無限大', (g) => (g.rounds[0].throws[0].score = Infinity)],
+    ['得点が着弾と合わない', (g) => (g.rounds[0].throws[0].score = 1000)],
     ['残りが無い', (g) => delete g.rounds[0].throws[0].leftBefore],
     ['bust が無い', (g) => delete g.current.throws[0].bust],
     ['乱数の位置が負', (g) => (g.current.throws[0].drawsBefore = -1)],

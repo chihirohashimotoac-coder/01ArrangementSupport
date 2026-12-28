@@ -264,13 +264,15 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
     const target = confirm;
     setConfirm(null);
     if (target === null) return;
+    const current = request.current;
     const r = target.kind === 'all' ? await store.clearHistory() : await store.deleteHistory(target.sessionId);
     if (!r.ok) {
       setError(r.reason === 'conflict' ? '進行中の練習は削除できません。' : `削除できませんでした。${FAILURE_JA[r.reason]}`);
       return;
     }
     setError(null);
-    closeDetail();
+    // 待つ間に別の記録を開いていたら、その詳細は閉じない（すべて削除したときは、それも消えているので閉じる）
+    if (target.kind === 'all' || current === request.current) closeDetail();
     setReload((n) => n + 1);
   };
 

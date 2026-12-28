@@ -163,7 +163,11 @@ function restoreChecked(savedSession: unknown, savedVisits: readonly unknown[]):
   const limit = session.settings.timeLimitSeconds;
   const saved = restored.state;
 
-  if (!Array.from(savedVisits).every(isPlainData)) return { ok: false, reason: 'corrupt' };
+  // 配列の添字も、値を読む前に記述子で調べる（空き要素と getter を拒否する）
+  for (let i = 0; i < savedVisits.length; i += 1) {
+    const d = Object.getOwnPropertyDescriptor(savedVisits, i);
+    if (d === undefined || !('value' in d) || !isPlainData(d.value)) return { ok: false, reason: 'corrupt' };
+  }
   const visits = structuredClone([...savedVisits]).sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
   if (visits.length !== session.completedVisits) return { ok: false, reason: 'corrupt' };
 

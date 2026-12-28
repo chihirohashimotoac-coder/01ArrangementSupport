@@ -63,6 +63,7 @@ describe('本文の用語をタップする', () => {
     expect(meaning).toMatch(/テンパイ/);
     expect(meaning).toMatch(/T20 → T19 → T18/);
     expect(meaning).toMatch(/残し/);
+    expect(meaning).toMatch(/基準ルートの 1 投目/); // A-41
   });
 
   it('169 の「ノーテン」をタップすると意味が開き、もう一度で閉じる', async () => {

@@ -112,7 +112,7 @@ const isBool = (value: unknown): value is boolean => typeof value === 'boolean';
 const isCount = (value: unknown): value is number => isInt(value) && value >= 0;
 const isPpr = (value: unknown): boolean => typeof value === 'number' && value >= 0 && value <= MAX_PPR;
 const isPoint = (value: unknown): boolean => isObject(value) && Number.isFinite(value.x) && Number.isFinite(value.y);
-const isDartId = (value: unknown): boolean => typeof value === 'string' && findDart(value) !== undefined;
+const dartOf = (value: unknown) => (typeof value === 'string' ? findDart(value) : undefined);
 const BUST_REASONS: readonly (BustReason | null)[] = [null, 'BELOW_ZERO', 'LEFT_ONE', 'NOT_DOUBLE_FINISH'];
 const isBustReason = (value: unknown): boolean => BUST_REASONS.includes(value as BustReason | null);
 
@@ -151,11 +151,12 @@ function validThrows(value: unknown): value is readonly unknown[] {
         isCount(record.dartIndex) &&
         isCount(record.leftBefore) &&
         isAimSegment(record.intendedSegmentId) &&
-        isDartId(record.intendedDartId) &&
+        dartOf(record.intendedDartId) !== undefined &&
         isPoint(record.intendedPoint) &&
         isPoint(record.actualPoint) &&
-        isDartId(record.actualDartId) &&
-        isCount(record.score) &&
+        // 得点は着弾から決まる（食い違うと、正しい合計を入力できないゲームになる）
+        typeof record.score === 'number' &&
+        record.score === dartOf(record.actualDartId)?.score &&
         isCount(record.leftAfter) &&
         isBool(record.bust) &&
         isBustReason(record.bustReason) &&

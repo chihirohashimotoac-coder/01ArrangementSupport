@@ -23,10 +23,12 @@ export function writeJson(key: string, value: unknown): boolean {
   }
 }
 
-export function removeKey(key: string): void {
+/** 消せたかどうかを返す（保存できない環境でもアプリは動かす）。 */
+export function removeKey(key: string): boolean {
   try {
     window.localStorage.removeItem(key);
+    return true;
   } catch {
-    // 何もしない（保存できない環境でもアプリは動かす）
+    return false;
   }
 }
