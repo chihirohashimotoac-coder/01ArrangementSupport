@@ -777,7 +777,7 @@ function CallerPlayView({
           <button type="button" data-testid="caller-pause" disabled={session.status !== 'active' || halted} onClick={pauseNow}>
             中断
           </button>
-          <button type="button" data-testid="caller-abort" disabled={halted || state.busy} onClick={() => setConfirmAbort(true)}>
+          <button type="button" data-testid="caller-abort" disabled={halted || state.busy || session.status === 'complete' || session.status === 'aborted'} onClick={() => setConfirmAbort(true)}>
             中止
           </button>
         </div>
@@ -859,7 +859,7 @@ function CallerPlayView({
 
       {session.status === 'long-leg-check' && !halted && hold === null && (
         <div className="caller__overlay" data-testid="caller-long-leg" role="dialog" aria-modal="false" aria-label="長い Leg の確認">
-          <p className="caller__overlay-title">この Leg は 100 ビジットに達しました</p>
+          <p className="caller__overlay-title">この Leg は {session.match.players.reduce((sum, p) => sum + p.legVisits, 0)} ビジットに達しました</p>
           <p>自動では終わりません。続けるか、中断・中止を選んでください。</p>
           <div className="caller__overlay-actions">
             <button type="button" className="caller__primary" autoFocus data-testid="caller-long-continue" onClick={() => controller.continueLongLeg()}>

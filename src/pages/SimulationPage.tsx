@@ -159,6 +159,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
       ),
     );
     setScoreDraft('');
+    setRevealedRound(null);
     setResumable(null);
   }, [form]);
 
@@ -167,6 +168,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
     if (game === null) return;
     setGame(createGame(game.settings, createGameSeed()));
     setScoreDraft('');
+    setRevealedRound(null);
   }, [game]);
 
   const round = game?.current ?? null;
@@ -334,6 +336,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
                 setGame(resumable.game);
                 setResumable(null);
                 setScoreDraft('');
+                setRevealedRound(null);
               }}
             >
               続きから再開する
@@ -584,7 +587,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
           />
 
           <p className="simulation__progress" data-testid="sim-progress">
-            ROUND {round.round} ／ DART {Math.min(round.throws.length + 1, 3)} of 3 ／ 通算{' '}
+            ROUND {round.round} ／ DART {round.throws.length + (round.complete ? 0 : 1)} of 3 ／ 通算{' '}
             {totalDarts(game)} 投
           </p>
 
@@ -602,7 +605,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
               markers={markers}
               disabled={game.phase !== 'aiming'}
               disabledReason={
-                awaitingEntry ? '3 投の合計を入力してください。' : 'このラウンドは終わりました。'
+                awaitingEntry ? `${round.throws.length} 投の合計を入力してください。` : 'このラウンドは終わりました。'
               }
               ariaLabel="ダーツボード。狙う場所をタップすると、その狙いに対する着弾が決まります。"
             />
@@ -627,7 +630,10 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
                 data-testid="sim-undo"
                 aria-label="直前の 1 投を取り消す"
                 disabled={!canUndo(game)}
-                onClick={() => setGame(undoLastThrow(game))}
+                onClick={() => {
+                  setGame(undoLastThrow(game));
+                  setRevealedRound(null);
+                }}
               >
                 1投戻す
               </button>
@@ -663,6 +669,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
               setConfirmQuit(false);
               setGame(null);
               setScoreDraft('');
+              setRevealedRound(null);
               clearSimulationSession();
             }}
           >
@@ -747,7 +754,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
                       autoComplete="off"
                       enterKeyHint="done"
                       data-testid="sim-score-input"
-                      aria-label="この 3 投の合計得点"
+                      aria-label={`この ${round.throws.length} 投の合計得点`}
                       value={scoreDraft}
                       onChange={(event) => setScoreDraft(event.target.value.replace(/\D/g, ''))}
                       onKeyDown={(event) => {
@@ -909,6 +916,7 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
               onClick={() => {
                 setGame(null);
                 setScoreDraft('');
+                setRevealedRound(null);
               }}
             >
               設定へ戻る
@@ -987,13 +995,13 @@ export function SimulationPage({ onContextChange, onSessionActiveChange }: Simul
                     className="simulation__round"
                     data-testid={`sim-round-${item.round}`}
                   >
-                    <h3>
+                    <h4>
                       {item.round} ビジット目
                       <span className="simulation__round-left">開始 {item.leftBefore} 点</span>
                       <span className="simulation__round-scored">
                         {item.bust ? 'BUST（0点）' : `${item.scored} 点`}
                       </span>
-                    </h3>
+                    </h4>
 
                     {item.entry?.miss === true && (
                       <p

@@ -30,6 +30,7 @@ import {
   appendRecord,
   clearHistory,
   computeStats,
+  isHistoryUnsaved,
   loadHistory,
   reviewTargetsOf,
   type TrainingHistory,
@@ -297,6 +298,12 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
     setHistory(appendRecord(record));
   }, [question, answer, result]);
 
+  /** 時間切れのときに呼ぶ、いまの回答での採点（回答が変わるたびに 1 秒の刻みを数え直さないため、ref で持つ）。 */
+  const submitRef = useRef(submit);
+  useEffect(() => {
+    submitRef.current = submit;
+  }, [submit]);
+
   /**
    * 制限時間のカウントダウン。0 になった時点の回答で自動確定する。
    * 状態更新はタイマーのコールバック内で行い、effect 本体からは呼ばない。
@@ -307,13 +314,13 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
     const timer = window.setTimeout(() => {
       if (remainingSeconds <= 1) {
         setRemainingSeconds(0);
-        submit();
+        submitRef.current();
       } else {
         setRemainingSeconds(remainingSeconds - 1);
       }
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [remainingSeconds, result, question, submit]);
+  }, [remainingSeconds, result, question]);
 
   const goNext = useCallback(() => {
     setSession((current) => {
@@ -761,7 +768,7 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
                 <div>
                   <dt>ここまで</dt>
                   <dd data-testid="training-context-throws">
-                    {question.contextualThrows.map((item) => item.actualDartId).join(' → ')}
+                    {question.contextualThrows.map((item) => displayDartId(item.actualDartId)).join(' → ')}
                   </dd>
                 </div>
                 <div>
@@ -833,7 +840,7 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
               <li key={index} data-testid={`answer-${index}`}>
                 {usesNumberPicker
                   ? (answer[index]?.baseNumber ?? '—')
-                  : (answer[index]?.id ?? '—')}
+                  : answer[index] ? displayDartId(answer[index].id) : '—'}
               </li>
             ))}
           </ol>
@@ -1165,6 +1172,11 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
           />
         )}
 
+        {isHistoryUnsaved() && (
+          <p className="training__migration" role="status" data-testid="training-history-unsaved">
+            学習履歴をこの端末に保存できませんでした。アプリを開いている間だけ残ります。
+          </p>
+        )}
         {stats.migrationSkippedCount > 0 && (
           <p className="training__migration" data-testid="training-migration-skipped">
             読み取れなかった古い記録 {stats.migrationSkippedCount} 件は、正答率の集計から除いています。

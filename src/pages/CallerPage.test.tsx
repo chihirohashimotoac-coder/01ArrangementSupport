@@ -3,7 +3,7 @@
  * 進行役は保存先（メモリ実装）に障害を注入して渡す。
  */
 import { StrictMode } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CallerController } from '../engine/caller/controller';
 import { MemoryCallerStore } from '../storage/callerMemoryStore';
@@ -148,6 +148,49 @@ describe('CallerPage', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.queryByTestId('caller-throwing')).toBeNull();
+  });
+
+  it('中止・完了した試合では、盤面側の「中止」を押せない', async () => {
+    vi.useFakeTimers();
+    const controller = new CallerController(new MemoryCallerStore());
+    render(<CallerPage controller={controller} />);
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    expect(screen.getByTestId('caller-abort')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('caller-abort'));
+    fireEvent.click(screen.getByTestId('caller-abort-dialog-confirm'));
+    await settle();
+    expect(screen.getByTestId('caller-result')).toBeInTheDocument();
+    expect(screen.getByTestId('caller-abort')).toBeDisabled();
+
+    const state = controller.getView();
+    const complete = { ...state, session: { ...state.session!, status: 'complete' as const } };
+    vi.spyOn(controller, 'getView').mockReturnValue(complete);
+    cleanup();
+    render(<CallerPage controller={controller} />);
+    await settle();
+    expect(screen.getByTestId('caller-abort')).toBeDisabled();
+  });
+
+  it('長い Leg の確認では、実際のビジット数（2 回目の確認なら 200）を出す', async () => {
+    vi.useFakeTimers();
+    const controller = new CallerController(new MemoryCallerStore());
+    render(<CallerPage controller={controller} />);
+    await settle();
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    const state = controller.getView();
+    const session = state.session!;
+    const long = {
+      ...state,
+      session: { ...session, status: 'long-leg-check' as const, pending: null, match: { ...session.match, players: session.match.players.map((p) => ({ ...p, legVisits: 200 })) } },
+    };
+    vi.spyOn(controller, 'getView').mockReturnValue(long);
+    cleanup();
+    render(<CallerPage controller={controller} />);
+    await settle();
+    expect(screen.getByTestId('caller-long-leg')).toHaveTextContent('この Leg は 200 ビジットに達しました');
   });
 
   it('開発時の StrictMode（Effect の再実行）でも、開始しただけでは中断しない', async () => {
