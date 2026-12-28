@@ -115,3 +115,18 @@ describe('4-8 見出し・現在地・採点後の盤面', () => {
     expect(screen.getByTestId('board-answers').querySelector('[data-dart="MISS"]')).not.toBeNull();
   });
 });
+
+describe('公開前の点検: 下層ページの見出し', () => {
+  it.each([
+    ['#/settings', '設定'],
+    ['#/glossary', '用語集'],
+    ['#/references', '参考資料・出典'],
+    ['#/history', 'バージョン履歴'],
+  ])('%s に h1 が 1 つあり、見出しの段を飛ばさない', (hash, title) => {
+    window.history.replaceState(null, '', `/${hash}`);
+    render(<App />);
+    expect(screen.getAllByRole('heading', { level: 1 }).map((item) => item.textContent)).toEqual([title]);
+    const levels = [...document.querySelectorAll('main h1, main h2, main h3, main h4')].map((item) => Number(item.tagName[1]));
+    expect(levels.filter((level, index) => index > 0 && level > levels[index - 1] + 1)).toEqual([]);
+  });
+});

@@ -202,15 +202,14 @@
   }
 }
 
-/* 320px 前後でも、モード名を「…」で省略せず 1 行で収める（195px 相当では折り返す）。 */
+/*
+ * 320px 前後でも、モード名を「…」で省略せず、単語の途中で折り返さず 1 行で収める
+ * （スクロールバーが幅を取る環境の 305px まで）。195px 相当では 2 列にする。
+ */
 @media (max-width: 22rem) {
   .app__nav button {
-    padding: 0 0.1rem;
+    padding: 0;
     font-size: 0.6875rem;
     font-stretch: 62%;
-    letter-spacing: 0.01em;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    text-overflow: clip;
   }
 }

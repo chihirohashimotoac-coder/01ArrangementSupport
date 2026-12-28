@@ -130,6 +130,7 @@
 .app-menu__modes button[data-mode='setup'] { --mode-color: var(--mode-setup); --mode-bg: var(--mode-setup-soft); }
 .app-menu__modes button[data-mode='training'] { --mode-color: var(--mode-training); --mode-bg: var(--mode-training-soft); }
 .app-menu__modes button[data-mode='simulation'] { --mode-color: var(--mode-simulation); --mode-bg: var(--mode-simulation-soft); }
+.app-menu__modes button[data-mode='caller'] { --mode-color: var(--mode-caller); --mode-bg: var(--mode-caller-soft); }
 
 .app-menu__mode-label {
   grid-area: label;
