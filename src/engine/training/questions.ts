@@ -8,7 +8,7 @@
  * 「全候補を難易度・カテゴリつきで先に構築し、sampler が選ぶ」形にした。
  * RECOVERY の候補成立条件（PR #7）はそのまま維持している。
  */
-import { THROWABLE_DARTS, findDart, requireDart, type Dart } from '../../domain/dart';
+import { THROWABLE_DARTS, displayDartId, findDart, requireDart, type Dart } from '../../domain/dart';
 import {
   DARTS_PER_VISIT,
   MAX_CHECKOUT,
@@ -302,7 +302,7 @@ export function setupCandidates(range: { min: number; max: number }): number[] {
 // ---------------------------------------------------------------------------
 
 function formatContext(throws: readonly ContextualThrow[]): string {
-  return throws.map((item) => item.actualDartId).join(' → ');
+  return throws.map((item) => displayDartId(item.actualDartId)).join(' → ');
 }
 
 export function buildCheckoutQuestion(

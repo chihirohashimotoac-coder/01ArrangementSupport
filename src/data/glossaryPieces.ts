@@ -17,12 +17,12 @@ export function glossaryPieces(text: string): readonly GlossaryPiece[] {
     let best: { index: number; alias: string; id: GlossaryId } | null = null;
     for (const { alias, id } of GLOSSARY_ALIASES) {
       if (used.has(id)) continue;
-      const index = rest.indexOf(alias);
+      // 前後が英字の一部（例: 「SETUP」を含む別の英単語）なら用語として扱わず、後ろの出現を探す。
+      let index = rest.indexOf(alias);
+      while (index >= 0 && /[A-Za-z]/.test((rest[index - 1] ?? '') + (rest[index + alias.length] ?? ''))) {
+        index = rest.indexOf(alias, index + 1);
+      }
       if (index < 0) continue;
-      // 前後が英字の一部（例: 「SETUP」を含む別の英単語）なら用語として扱わない。
-      const before = rest[index - 1] ?? '';
-      const after = rest[index + alias.length] ?? '';
-      if (/[A-Za-z]/.test(before) || /[A-Za-z]/.test(after)) continue;
       if (best === null || index < best.index || (index === best.index && alias.length > best.alias.length)) {
         best = { index, alias, id };
       }

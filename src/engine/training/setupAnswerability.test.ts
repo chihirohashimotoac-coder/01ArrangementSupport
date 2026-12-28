@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { requireDart } from '../../domain/dart';
+import { displayDartId, requireDart } from '../../domain/dart';
 import { buildFeedback, recommendedAnswerOf } from './feedback';
 import { gradeAnswer } from './grade';
 import { buildSetupAdjustmentQuestion, DEFAULT_TRAINING_SETTINGS } from './questions';
@@ -186,7 +186,10 @@ describe('F1 出題は変えない（更新前の中断データが別の問題�
     const hash = createHash('sha256');
     for (const candidate of ALL) {
       const q = question(candidate);
-      hash.update(`${q.id}|${q.promptJa}\n`);
+      // 値を作った後に「ここまで T20 → SB」の表記だけを S-BULL / D-BULL へ揃えた（A-35）。その差だけを戻して比べる。
+      const context = q.contextualThrows.map((item) => item.actualDartId).join(' → ');
+      const shown = q.contextualThrows.map((item) => displayDartId(item.actualDartId)).join(' → ');
+      hash.update(`${q.id}|${shown === '' ? q.promptJa : q.promptJa.replace(shown, context)}\n`);
       for (const n of AIM_NUMBERS) {
         const result = gradeAnswer(q, [single(n)]);
         hash.update([n, result.learningCorrect, result.failureCode, result.leave, result.assumesTriple].join('|') + '\n');

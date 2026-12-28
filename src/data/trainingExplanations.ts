@@ -23,8 +23,8 @@ export function describeLeaveJa(leave: number, verdict: LeaveVerdict): string {
 function targetNumberOf(dartId: string): string | null {
   const dart = findDart(dartId);
   if (!dart) return null;
-  if (dart.baseNumber === null) return dart.id === 'SB' ? 'S-BULL' : 'BULL';
-  return String(dart.baseNumber);
+  if (dart.baseNumber !== null) return String(dart.baseNumber);
+  return dart.id === 'MISS' ? null : displayDartId(dart.id);
 }
 
 export interface WedgeLanding {
