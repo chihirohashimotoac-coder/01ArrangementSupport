@@ -55,6 +55,8 @@ function dartText(d: (typeof darts)[number]): string {
   if (d.result === 'out') return 'OUT';
   if (d.result === 'bounce') return 'BOUNCE OUT';
   const r = d.region ?? d.dartId;
+  if (r === 'DB' || r === 'BULL') return 'D-BULL';
+  if (r === 'SB') return 'S-BULL';
   return /^S[IO]\d+$/.test(r) ? `S${r.slice(2)}` : r;
 }
 
