@@ -155,10 +155,22 @@ describe('出題範囲の入力', () => {
     type('CHECKOUT 最小値', '60');
     type('CHECKOUT 最小値', '60.5');
     fireEvent.click(screen.getByTestId('start-training'));
-    expect(loadTrainingSession()?.settings.checkoutRange).toEqual({ min: 60, max: 170 });
+    expect(loadTrainingSession()?.settings.checkoutRange).toEqual({ min: 61, max: 170 });
     first.unmount();
     render(<TrainingPage />);
     expect(screen.getByTestId('training-resume')).toBeInTheDocument();
+  });
+
+  it('小数を貼り付けて置き換えても捨てず、範囲に出題できる整数があれば始められる', () => {
+    openSettings();
+    type('CHECKOUT 最小値', '159');
+    type('CHECKOUT 最大値', '159');
+    expect(screen.getByTestId('training-unusable')).toBeInTheDocument();
+    type('CHECKOUT 最大値', '160.5');
+    fireEvent.blur(field('CHECKOUT 最大値'));
+    expect(screen.queryByTestId('training-unusable')).toBeNull();
+    fireEvent.click(screen.getByTestId('start-training'));
+    expect(loadTrainingSession()?.settings.checkoutRange).toEqual({ min: 159, max: 160 });
   });
 });
 

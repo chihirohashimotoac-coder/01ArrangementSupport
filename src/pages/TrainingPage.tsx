@@ -177,8 +177,8 @@ function rebuildQuestions(
 }
 
 /**
- * 出題範囲の数値の欄。打っている途中（空欄・小数）はそのまま見せ、整数として読めたときだけ設定へ入れる。
- * 欄を離れたら、設定に入っている値へ戻す。
+ * 出題範囲の数値の欄。打っている途中の空欄はそのまま見せ、設定へは入れない（欄を離れたら元の値へ戻す）。
+ * 小数と逆順は、開始時に整数の min <= max へ揃える。
  */
 function RangeInput(props: {
   readonly label: string;
@@ -199,7 +199,7 @@ function RangeInput(props: {
       onChange={(event) => {
         const text = event.target.value;
         setDraft(text);
-        if (/^\d+$/.test(text)) props.onChange(Number(text));
+        if (text !== '') props.onChange(Number(text));
       }}
       onBlur={() => setDraft(null)}
     />
