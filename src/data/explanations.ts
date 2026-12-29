@@ -224,11 +224,12 @@ function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail:
   // 主目標側の候補が無いときは、残しを比べていないので違いを書かない。
   const difference = !hasMain ? '' : same ? '狙いどおり入ったときの残しも同じです。' : '違いは狙いどおり入ったときの残しです。';
   const priority = c.bestLeaveEasier ? '次のラウンドで上がりやすい残しを優先して' : '残し以外も含めた評価で';
-  const both = `${c.mainText} も ${c.bestText} も、`;
+  const bull = c.mainText === 'D-BULL' || c.bestText === 'D-BULL';
+  const both = `${c.mainText} も ${c.bestText} も、シングル${bull ? '（D-BULL は S-BULL）' : ''}`;
   const summary = !c.mainMissTenpai
-    ? `${both}シングルに入るとこのラウンドではテンパイを作れません。${difference}`
+    ? `${both}に入るとこのラウンドではテンパイを作れません。${difference}`
     : c.bestMissTenpai
-      ? `${both}シングルに入ってもテンパイを作れます。${difference}`
+      ? `${both}に入ってもテンパイを作れます。${difference}`
       : `${c.mainText} は ${c.mainMissText} に入ってもテンパイを作れますが、${c.bestText} は ${c.bestMissText} に入るとこのラウンドでは作れません。`;
   return { summary, detail: `${comparison}${priority}、${c.bestText} から狙います。` };
 }

@@ -977,7 +977,10 @@ function bracketRows(
   };
 }
 
-/** その FIRST 9 で届く AVERAGE の上限（後半を狙いどおりにしたときのゲーム全体 PPR）。 */
+/**
+ * その FIRST 9 で使う AVERAGE の上限。First9 160 以下の行では、後半を狙いどおりにしたときのゲーム全体 PPR。
+ * 160 を超えると 167 とのあいだの補間値で、後半の σ が 0 になる値とは限らない。
+ */
 export function averageCapFor(first9Ppr: number, direction: MissDirection = 'even'): number {
   const first9 = clampPpr(first9Ppr);
   const rows = LATE_SIGMA_TABLE[direction];

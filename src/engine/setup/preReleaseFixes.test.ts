@@ -36,6 +36,8 @@ describe('SETUP_WHY_NOT_MAIN_TARGET', () => {
         // 片方だけがテンパイを作れるときの文には、残しの比較が無い。
         if (!why?.detail || why.detail.startsWith('だから')) continue;
         compared += 1;
+        // D-BULL のシングル落ちは S-BULL なので、着弾先を書く。
+        if (mainTarget === 'BULL' && !why.summary.includes('S-BULL')) wrong.push(`${left}/${darts} ${why.summary}`);
         const mainLeave = why.detail.match(/最良の組み立て（.+?）[はも] (\d+) 残し/)?.[1];
         const better = mainLeave !== undefined && evaluateLeave(best.leave).score > evaluateLeave(Number(mainLeave)).score;
         if (why.detail.includes('上がりやすい残しを優先') !== better) wrong.push(`${left}/${darts} ${why.detail}`);
