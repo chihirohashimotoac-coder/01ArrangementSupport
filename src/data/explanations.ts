@@ -199,6 +199,8 @@ export interface MainTargetComparison {
   /** 主目標から始めたときの最良ルートの表記と残し（候補に無ければ null）。 */
   readonly mainBestRouteText: string | null;
   readonly mainBestLeave: number | null;
+  /** 残しの質（evaluateLeave）が、主目標から始めたときより BEST の方が高いか。比べる相手が無ければ true。 */
+  readonly bestLeaveEasier: boolean;
 }
 
 function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail: string } {
@@ -213,34 +215,21 @@ function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail:
         'このラウンドのうちに次のラウンドで上がれる残りを作り直せる入り方です。',
     };
   }
-  // 残しが同じなら「違いは残し」と書かない。
-  if (c.mainBestRouteText !== null && c.mainBestLeave === c.bestLeave) {
-    return {
-      summary:
-        `${c.mainText} も ${c.bestText} も、` +
-        (c.mainMissTenpai && c.bestMissTenpai
-          ? 'シングルに入ってもテンパイを作れます。'
-          : 'シングルに入るとこのラウンドではテンパイを作れません。') +
-        '狙いどおり入ったときの残しも同じです。',
-      detail:
-        `${c.mainText} から入る最良の組み立て（${c.mainBestRouteText}）も ${c.mainBestLeave} 残しで、` +
-        `${c.bestText} から入ると ${c.bestLeave} 残しになります。残し以外も含めた評価で、${c.bestText} から狙います。`,
-    };
-  }
+  const hasMain = c.mainBestRouteText !== null && c.mainBestLeave !== null;
+  const same = c.mainBestLeave === c.bestLeave;
   const comparison =
-    c.mainBestRouteText !== null && c.mainBestLeave !== null
-      ? `${c.mainText} から入る最良の組み立て（${c.mainBestRouteText}）は ${c.mainBestLeave} 残しで、` +
-        `${c.bestText} から入ると ${c.bestLeave} 残しになります。`
-      : `${c.bestText} から入ると ${c.bestLeave} 残しになります。`;
+    (hasMain
+      ? `${c.mainText} から入る最良の組み立て（${c.mainBestRouteText}）${same ? 'も' : 'は'} ${c.mainBestLeave} 残しで、`
+      : '') + `${c.bestText} から入ると ${c.bestLeave} 残しになります。`;
+  const difference = same ? '狙いどおり入ったときの残しも同じです。' : '違いは狙いどおり入ったときの残しです。';
+  const priority = c.bestLeaveEasier ? '次のラウンドで上がりやすい残しを優先して' : '残し以外も含めた評価で';
+  const detail = `${comparison}${priority}、${c.bestText} から狙います。`;
   if (c.mainMissTenpai && c.bestMissTenpai) {
-    return {
-      summary: `${c.mainText} も ${c.bestText} も、シングルに入ってもテンパイを作れます。違いは狙いどおり入ったときの残しです。`,
-      detail: `${comparison}次のラウンドで上がりやすい残しを優先して、${c.bestText} から狙います。`,
-    };
+    return { summary: `${c.mainText} も ${c.bestText} も、シングルに入ってもテンパイを作れます。${difference}`, detail };
   }
   return {
-    summary: `${c.mainText} も ${c.bestText} も、シングルに入るとこのラウンドではテンパイを作れません。違いは狙いどおり入ったときの残しです。`,
-    detail: `${comparison}次のラウンドで上がりやすい残しを優先して、${c.bestText} から狙います。`,
+    summary: `${c.mainText} も ${c.bestText} も、シングルに入るとこのラウンドではテンパイを作れません。${difference}`,
+    detail,
   };
 }
 
