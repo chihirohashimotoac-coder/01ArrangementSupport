@@ -726,7 +726,7 @@ function mainTargetComparisonOf(
     bestLeave: best.leave,
     mainBestRouteText: mainBest === null ? null : formatRoute(mainBest.darts),
     mainBestLeave: mainBest?.leave ?? null,
-    bestLeaveEasier: mainBest === null || evaluateLeave(best.leave).score > evaluateLeave(mainBest.leave).score,
+    bestLeaveEasier: mainBest !== null && evaluateLeave(best.leave).score > evaluateLeave(mainBest.leave).score,
   };
 }
 

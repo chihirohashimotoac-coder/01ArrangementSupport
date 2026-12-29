@@ -199,7 +199,7 @@ export interface MainTargetComparison {
   /** 主目標から始めたときの最良ルートの表記と残し（候補に無ければ null）。 */
   readonly mainBestRouteText: string | null;
   readonly mainBestLeave: number | null;
-  /** 残しの質（evaluateLeave）が、主目標から始めたときより BEST の方が高いか。比べる相手が無ければ true。 */
+  /** 残しの質（evaluateLeave）が、主目標から始めたときより BEST の方が高いか。比べる相手が無ければ false。 */
   readonly bestLeaveEasier: boolean;
 }
 
@@ -221,16 +221,16 @@ function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail:
     (hasMain
       ? `${c.mainText} から入る最良の組み立て（${c.mainBestRouteText}）${same ? 'も' : 'は'} ${c.mainBestLeave} 残しで、`
       : '') + `${c.bestText} から入ると ${c.bestLeave} 残しになります。`;
-  const difference = same ? '狙いどおり入ったときの残しも同じです。' : '違いは狙いどおり入ったときの残しです。';
+  // 主目標側の候補が無いときは、残しを比べていないので違いを書かない。
+  const difference = !hasMain ? '' : same ? '狙いどおり入ったときの残しも同じです。' : '違いは狙いどおり入ったときの残しです。';
   const priority = c.bestLeaveEasier ? '次のラウンドで上がりやすい残しを優先して' : '残し以外も含めた評価で';
-  const detail = `${comparison}${priority}、${c.bestText} から狙います。`;
-  if (c.mainMissTenpai && c.bestMissTenpai) {
-    return { summary: `${c.mainText} も ${c.bestText} も、シングルに入ってもテンパイを作れます。${difference}`, detail };
-  }
-  return {
-    summary: `${c.mainText} も ${c.bestText} も、シングルに入るとこのラウンドではテンパイを作れません。${difference}`,
-    detail,
-  };
+  const both = `${c.mainText} も ${c.bestText} も、`;
+  const summary = !c.mainMissTenpai
+    ? `${both}シングルに入るとこのラウンドではテンパイを作れません。${difference}`
+    : c.bestMissTenpai
+      ? `${both}シングルに入ってもテンパイを作れます。${difference}`
+      : `${c.mainText} はシングルに入ってもテンパイを作れますが、${c.bestText} はシングルに入るとこのラウンドでは作れません。`;
+  return { summary, detail: `${comparison}${priority}、${c.bestText} から狙います。` };
 }
 
 export interface RenderedReason {

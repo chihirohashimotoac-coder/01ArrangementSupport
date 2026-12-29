@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { DARTS_PER_VISIT, isCheckoutable } from '../../domain/checkoutRules';
 import { THROWABLE_DARTS, requireDart } from '../../domain/dart';
-import { evaluateSetupRoute, rankSetupRoutes } from './enumerate';
+import { canReachTenpai, evaluateSetupRoute, rankSetupRoutes } from './enumerate';
 import { evaluateLeave } from './leaveQuality';
 
 const evaluate = (left: number, key: string, mainTarget?: string) =>
@@ -26,23 +26,33 @@ describe('SETUP_LAST_DART_MISS_KEEPS_TENPAI', () => {
 });
 
 describe('SETUP_WHY_NOT_MAIN_TARGET', () => {
-  it.each(['T20', 'T19', 'T18'])('主目標 %s・171〜350 / 2〜3 本: 残しの質が上のときだけ「上がりやすい残しを優先」と書く', (mainTarget) => {
+  it.each(['T20', 'T19', 'T18', 'T1', 'BULL'])('主目標 %s・171〜350 / 2〜3 本: 主目標側と比べて残しの質が上のときだけ「上がりやすい残しを優先」と書く', (mainTarget) => {
     const wrong: string[] = [];
     let compared = 0;
     for (let left = 171; left <= 350; left += 1) {
       for (const darts of [2, 3]) {
         const [best] = rankSetupRoutes(left, darts, { mainTarget });
-        const detail = best.reasons.find((r) => r.code === 'SETUP_WHY_NOT_MAIN_TARGET')?.detail;
-        const mainLeave = detail?.match(/最良の組み立て（.+?）[はも] (\d+) 残し/)?.[1];
-        if (!detail || !mainLeave) continue;
+        const why = best.reasons.find((r) => r.code === 'SETUP_WHY_NOT_MAIN_TARGET');
+        // 片方だけがテンパイを作れるときの文には、残しの比較が無い。
+        if (!why?.detail || why.detail.startsWith('だから')) continue;
         compared += 1;
-        const better = evaluateLeave(best.leave).score > evaluateLeave(Number(mainLeave)).score;
-        if (detail.includes('上がりやすい残しを優先') !== better) wrong.push(`${left}/${darts} ${detail}`);
+        const mainLeave = why.detail.match(/最良の組み立て（.+?）[はも] (\d+) 残し/)?.[1];
+        const better = mainLeave !== undefined && evaluateLeave(best.leave).score > evaluateLeave(Number(mainLeave)).score;
+        if (why.detail.includes('上がりやすい残しを優先') !== better) wrong.push(`${left}/${darts} ${why.detail}`);
+        // 主目標だけがシングル落ちに耐えるときは、その違いを書くので、要約では残しに触れない。
+        const mainOnly = why.summary.includes('シングルに入ってもテンパイを作れますが、');
+        if (/違いは狙いどおり|残しも同じ/.test(why.summary) !== (mainLeave !== undefined && !mainOnly)) wrong.push(`${left}/${darts} ${why.summary}`);
       }
     }
     expect(wrong).toEqual([]);
     expect(compared).toBeGreaterThan(0);
   }, 30_000);
+});
+
+it('主目標だけがシングル落ちに耐えるときは、両方とも作れないと書かない（252 / 2 本・主目標 D-BULL）', () => {
+  const why = rankSetupRoutes(252, 2, { mainTarget: 'BULL' })[0].reasons.find((r) => r.code === 'SETUP_WHY_NOT_MAIN_TARGET')!;
+  expect([canReachTenpai(252 - 25, 1), canReachTenpai(252 - 19, 1)]).toEqual([true, false]);
+  expect(why.summary).toBe('D-BULL はシングルに入ってもテンパイを作れますが、T19 はシングルに入るとこのラウンドでは作れません。');
 });
 
 describe('A-38 で 2 投目を変えた残り（主目標が T20 以外）', () => {
