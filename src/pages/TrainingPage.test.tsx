@@ -5,7 +5,7 @@ import { DEFAULT_TRAINING_SETTINGS, type TrainingSettings } from '../engine/trai
 import { SAMPLER_VERSION } from '../engine/training/model';
 import { generateQuestions } from '../engine/training/sampling';
 import { clearHistory } from '../storage/trainingHistory';
-import { loadTrainingSession, saveTrainingSession } from '../storage/sessionResume';
+import { loadTrainingSession, parseTrainingSession, saveTrainingSession } from '../storage/sessionResume';
 import { TrainingPage } from './TrainingPage';
 
 beforeEach(() => window.localStorage.clear());
@@ -205,5 +205,15 @@ describe('途中経過に残す出題の版', () => {
     fireEvent.click(screen.getByTestId('training-resume-apply'));
     expect(screen.getByTestId('status-left').textContent).toBe(shown);
     expect(screen.getByTestId('training-progress')).toHaveTextContent('11 問目');
+  });
+
+  it('知らない版の途中経過は、別の問題で再開しないように捨てる', () => {
+    const settings: TrainingSettings = { ...DEFAULT_TRAINING_SETTINGS, questionCount: 10 };
+    const saved = (sampler: unknown) => ({
+      version: 1, savedAt: 1, settings, chunks: [{ seed: 1, count: 10, reviewTargets: [], sampler }],
+      index: 0, answer: [], answered: false, remainingSeconds: null,
+    });
+    expect([undefined, 1, SAMPLER_VERSION].map((v) => parseTrainingSession(saved(v)) !== null)).toEqual([true, true, true]);
+    expect([SAMPLER_VERSION + 1, 0, 1.5, '2', null].map((v) => parseTrainingSession(saved(v)))).toEqual([null, null, null, null, null]);
   });
 });

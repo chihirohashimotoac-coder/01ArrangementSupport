@@ -367,10 +367,10 @@ describe('ラスト 1 投の 3 投目調整（現在残りからの逆算）', (
     expect(result.leave).toBe(167);
     expect(result.learningCorrect).toBe(true);
 
-    // ただし推奨として提示するのはシングルのずらしを優先する。
+    // 別解は、得点の高い番号から出す。
     const answer = parseRoute(['S20']);
     const feedback = buildFeedback(question, answer, gradeAnswer(question, answer));
-    expect(feedback.alternativeTexts[0]).toBe('12 → S12 なら 170 / T12 なら 146');
+    expect(feedback.alternativeTexts[0]).toBe('15 → S15 なら 167 / T15 なら 137');
   });
 });
 
