@@ -9,7 +9,7 @@
  *   Phase B: 上位だけ日本語の理由文を生成する
  * これにより 62^3 の総当たりでも体感遅延が出ない。
  */
-import { THROWABLE_DARTS, findDart, formatRoute, routeKey, type Dart } from '../../domain/dart';
+import { THROWABLE_DARTS, TRIPLE_DARTS, findDart, formatRoute, routeKey, type Dart } from '../../domain/dart';
 import {
   DARTS_PER_VISIT,
   MAX_SETUP_REMAINING,
@@ -168,9 +168,12 @@ export function scoreSetupRoute(
   /*
    * ビジット最後の 1 投が縦ズレしてもテンパイが残るか（戦術 v2 / docs/APPROVALS.md A-29）。
    * SETUP は残り本数を投げ切るので、ルートの最後の 1 投がビジット最後の 1 投にあたる。
+   * 狙いどおりの残しがテンパイでないときは「外れてもテンパイ」にならないので付けない。
    */
   const beforeLast = remaining - (scored - last.score);
-  if (lastDartMissKeepsTenpai(beforeLast, last)) codes.push('SETUP_LAST_DART_MISS_KEEPS_TENPAI');
+  if (leaveEval.checkoutable && lastDartMissKeepsTenpai(beforeLast, last)) {
+    codes.push('SETUP_LAST_DART_MISS_KEEPS_TENPAI');
+  }
 
   // 「ビジットを丸ごと無駄にした」指標なので、3 本投げ切る場面でだけ評価する。
   if (
@@ -421,7 +424,7 @@ export function rankByLeaveQuality(
             continue;
           }
           const last = entry.darts[entry.darts.length - 1];
-          const missBonus = lastDartMissKeepsTenpai(leave + last.score, last)
+          const missBonus = leaveEval.checkoutable && lastDartMissKeepsTenpai(leave + last.score, last)
             ? SETUP_REASON_WEIGHTS.SETUP_LAST_DART_MISS_KEEPS_TENPAI
             : 0;
           entries.push(entry);
@@ -485,27 +488,11 @@ export function rankByLeaveQuality(
    * 同じ考え方にあたる。残り点ごとの例外表は持たない。
    */
   const collectSafeScoringTripleFirst = (): Slot[] => {
-    const safeFirst: { readonly dart: Dart; readonly source: SequenceTable }[] = [];
-    for (const [dartId, source] of scoringTripleFirstSequenceTables(darts, mainTarget)) {
-      const first = findDart(dartId);
-      if (first === undefined) continue;
-      if (!isSingleMissTenpaiSafe(remaining, first, darts)) continue;
-      safeFirst.push({ dart: first, source });
-    }
-    if (safeFirst.length === 0) return [];
-
-    const mainDart = findDart(mainTarget);
-    const mainTargetNeedsChange =
-      mainDart !== undefined &&
-      mainDart.kind === 'triple' &&
-      !safeFirst.some((item) => item.dart.id === mainDart.id);
-
-    const pool = mainTargetNeedsChange
-      ? [safeFirst.reduce((best, item) => (item.dart.score > best.dart.score ? item : best))]
-      : safeFirst;
-
+    const pool = safeFirstTriples(remaining, darts, mainTarget);
+    if (pool.length === 0) return [];
+    const sources = scoringTripleFirstSequenceTables(darts, mainTarget);
     return collect(
-      pool.map((item) => item.source),
+      pool.map((first) => sources.get(first.id)!),
       true,
       false,
     );
@@ -553,15 +540,16 @@ export function rankByLeaveQuality(
   );
 
   const planned = slots;
-  const recovering =
-    allowUnsafe || darts !== DARTS_PER_VISIT
-      ? []
-      : secondDartRecoveryRoutes(remaining, slots[0].darts).map((route): Slot => {
-          const { score, scored, leave } = scoreSetupRoute(remaining, route, darts, mainTarget);
-          return { darts: route, total: scored, leave, score, key: routeKey(route), mainPrefix: 0 };
-        });
   // 1 投目はどれも同じで、2 投目以降の主目標の本数では並べない（同点は表記順）。
-  if (recovering.length > 0) slots = recovering.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+  const recover = (plan: Slot): Slot[] =>
+    secondDartRecoveryRoutes(remaining, plan.darts)
+      .map((route): Slot => {
+        const { score, scored, leave } = scoreSetupRoute(remaining, route, darts, mainTarget);
+        return { darts: route, total: scored, leave, score, key: routeKey(route), mainPrefix: 0 };
+      })
+      .sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+  const recovering = allowUnsafe || darts !== DARTS_PER_VISIT ? [] : recover(slots[0]);
+  if (recovering.length > 0) slots = recovering;
 
   const best = slots[0].score;
   const detailed: RankedSetupRoute[] = [];
@@ -590,13 +578,11 @@ export function rankByLeaveQuality(
    * エンジンの計算（isSingleMissTenpaiSafe）で比べ、文章は data/explanations.ts で組み立てる。表示のみで順位は変えない。
    */
   if (detailed.length > 0 && darts >= 2) {
-    // 1 投目は A-38 で絞る前の候補で決まるので、理由もその候補で比べる。
-    const comparison = mainTargetComparisonOf(
-      remaining,
-      darts,
-      mainTarget,
-      recovering.length > 0 ? planned : detailed,
-    );
+    // A-38 で差し替えたあとの候補で比べ、実際の残しと同じ数字を書く。
+    // 差し替えると候補の 1 投目は BEST と同じものだけになるので、主目標側にも同じ絞り込みをかけて足す。
+    const mainPlan = recovering.length > 0 ? planned.find(({ darts: [first] }) => first.id === mainTarget) : undefined;
+    const compared = mainPlan ? [detailed[0], recover(mainPlan)[0] ?? mainPlan] : detailed;
+    const comparison = mainTargetComparisonOf(remaining, darts, mainTarget, compared);
     const notes = [
       comparison && displayReason('SETUP_WHY_NOT_MAIN_TARGET', detailed[0].leave, { mainTargetComparison: comparison }),
       recovering.length > 0 &&
@@ -612,6 +598,14 @@ export function rankByLeaveQuality(
 
   rankingCache.set(cacheKey, detailed);
   return detailed.slice(0, limit);
+}
+
+/** 第 1 候補を選ぶふるいの 1 段目を通る、1 投目のトリプル（rankByLeaveQuality の collectSafeScoringTripleFirst）。 */
+function safeFirstTriples(remaining: number, darts: number, mainTarget: string): readonly Dart[] {
+  const safe = TRIPLE_DARTS.filter((dart) => isSingleMissTenpaiSafe(remaining, dart, darts));
+  const main = findDart(mainTarget);
+  if (safe.length === 0 || main?.kind !== 'triple' || safe.some(({ id }) => id === main.id)) return safe;
+  return [safe.reduce((best, dart) => (dart.score > best.score ? dart : best))];
 }
 
 /**
@@ -732,6 +726,7 @@ function mainTargetComparisonOf(
     bestLeave: best.leave,
     mainBestRouteText: mainBest === null ? null : formatRoute(mainBest.darts),
     mainBestLeave: mainBest?.leave ?? null,
+    bestLeaveEasier: mainBest !== null && evaluateLeave(best.leave).score > evaluateLeave(mainBest.leave).score,
   };
 }
 
@@ -758,14 +753,24 @@ export function evaluateSetupRoute(
   }
 
   const evaluated = scoreSetupRoute(remaining, darts, available, mainTarget);
-  const ranked = rankByLeaveQuality(remaining, available, { ...options, maxRoutes: 1 });
-  const byLeave = gradeOf(evaluated.score, ranked[0]?.score ?? evaluated.score);
+  const [best] = rankByLeaveQuality(remaining, available, { ...options, maxRoutes: 1 });
+  const byLeave = gradeOf(evaluated.score, best?.score ?? evaluated.score);
   const key = routeKey(darts);
   let grade = byLeave;
   const planned = darts.length === available ? plannedRoutesOf(remaining, available, mainTarget)?.map(routeKey) : null;
   if (planned != null) {
     if (key === planned[0]) grade = 'S';
     else if (isScoringPlanState(remaining, available, mainTarget)) grade = gradeBesidePlan(planned.includes(key), byLeave);
+  } else if (
+    // A-38 が第 1 候補を替えた残りで、1 投目のふるいは通り、2 投目がシングルへ落ちるとテンパイを失うルート。
+    // A-38 で候補から外したルートなので、点数が第 1 候補より高くても S にはしない。
+    byLeave === 'S' &&
+    darts.length === DARTS_PER_VISIT &&
+    best?.reasons.some(({ code }) => code === 'SETUP_SECOND_DART_RECOVERS') &&
+    safeFirstTriples(remaining, available, mainTarget).some(({ id }) => id === darts[0].id) &&
+    !isSingleMissTenpaiSafe(remaining - darts[0].score, darts[1], DARTS_PER_VISIT - 1)
+  ) {
+    grade = 'A';
   }
 
   return {

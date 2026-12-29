@@ -1,7 +1,7 @@
 {
   "name": "01-arrangement-support",
   "private": true,
-  "version": "1.11.0",
+  "version": "1.11.1",
   "type": "module",
   "description": "スティールダーツ01のアレンジ（チェックアウト／セットアップ）判断規則を学ぶためのオフラインPWA",
   "scripts": {

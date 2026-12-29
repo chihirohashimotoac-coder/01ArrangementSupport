@@ -128,7 +128,7 @@ export interface ReasonContext {
   readonly mainTargetComparison?: MainTargetComparison | null;
   /** 2 投目以降を変える前後の比較（SETUP_SECOND_DART_RECOVERS 用）。 */
   readonly secondDartChange?: SecondDartChange | null;
-  /** 基準ルートが使う BULL エリア（LEAVE_REQUIRES_BULL 用）。 */
+  /** 使う BULL エリア（LEAVE_REQUIRES_BULL は残りの基準ルート、BULL_REQUIRED はそのルート）。 */
   readonly bullUse?: 'sbull' | 'dbull' | 'dbull-required' | null;
   /** 残りがテンパイか（SETUP_THIRD_DART_ADJUST 用）。 */
   readonly leavesTenpai?: boolean;
@@ -199,6 +199,8 @@ export interface MainTargetComparison {
   /** 主目標から始めたときの最良ルートの表記と残し（候補に無ければ null）。 */
   readonly mainBestRouteText: string | null;
   readonly mainBestLeave: number | null;
+  /** 残しの質（evaluateLeave）が、主目標から始めたときより BEST の方が高いか。比べる相手が無ければ false。 */
+  readonly bestLeaveEasier: boolean;
 }
 
 function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail: string } {
@@ -213,21 +215,23 @@ function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail:
         'このラウンドのうちに次のラウンドで上がれる残りを作り直せる入り方です。',
     };
   }
+  const hasMain = c.mainBestRouteText !== null && c.mainBestLeave !== null;
+  const same = c.mainBestLeave === c.bestLeave;
   const comparison =
-    c.mainBestRouteText !== null && c.mainBestLeave !== null
-      ? `${c.mainText} から入る最良の組み立て（${c.mainBestRouteText}）は ${c.mainBestLeave} 残しで、` +
-        `${c.bestText} から入ると ${c.bestLeave} 残しになります。`
-      : `${c.bestText} から入ると ${c.bestLeave} 残しになります。`;
-  if (c.mainMissTenpai && c.bestMissTenpai) {
-    return {
-      summary: `${c.mainText} も ${c.bestText} も、シングルに入ってもテンパイを作れます。違いは狙いどおり入ったときの残しです。`,
-      detail: `${comparison}次のラウンドで上がりやすい残しを優先して、${c.bestText} から狙います。`,
-    };
-  }
-  return {
-    summary: `${c.mainText} も ${c.bestText} も、シングルに入るとこのラウンドではテンパイを作れません。違いは狙いどおり入ったときの残しです。`,
-    detail: `${comparison}次のラウンドで上がりやすい残しを優先して、${c.bestText} から狙います。`,
-  };
+    (hasMain
+      ? `${c.mainText} から入る最良の組み立て（${c.mainBestRouteText}）${same ? 'も' : 'は'} ${c.mainBestLeave} 残しで、`
+      : '') + `${c.bestText} から入ると ${c.bestLeave} 残しになります。`;
+  // 主目標側の候補が無いときは、残しを比べていないので違いを書かない。
+  const difference = !hasMain ? '' : same ? '狙いどおり入ったときの残しも同じです。' : '違いは狙いどおり入ったときの残しです。';
+  const priority = c.bestLeaveEasier ? '次のラウンドで上がりやすい残しを優先して' : '残し以外も含めた評価で';
+  const bull = c.mainText === 'D-BULL' || c.bestText === 'D-BULL';
+  const both = `${c.mainText} も ${c.bestText} も、シングル${bull ? '（D-BULL は S-BULL）' : ''}`;
+  const summary = !c.mainMissTenpai
+    ? `${both}に入るとこのラウンドではテンパイを作れません。${difference}`
+    : c.bestMissTenpai
+      ? `${both}に入ってもテンパイを作れます。${difference}`
+      : `${c.mainText} は ${c.mainMissText} に入ってもテンパイを作れますが、${c.bestText} は ${c.bestMissText} に入るとこのラウンドでは作れません。`;
+  return { summary, detail: `${comparison}${priority}、${c.bestText} から狙います。` };
 }
 
 export interface RenderedReason {
@@ -299,10 +303,16 @@ const CHECKOUT_TEMPLATES: Record<CheckoutReasonCode, ReasonTemplate> = {
   SINGLE_MISS_LOSES_CHECKOUT: {
     polarity: 'negative',
     label: 'シングルへ外すと上がれない',
-    render: (ctx) => ({
-      summary: `${ctx.firstDartId} を狙って ${ctx.missDartId} に落ちると ${ctx.missLeave} となります。`,
-      detail: `残り ${ctx.dartsAfterMiss} 本ではチェックアウトできません。`,
-    }),
+    render: (ctx) =>
+      ctx.missLeave !== null && ctx.missLeave < 2
+        ? {
+            summary: `${ctx.firstDartId} を狙って ${ctx.missDartId} に落ちると残り ${ctx.missLeave} となり、BUST になります。`,
+            detail: 'このラウンドはそこで終わり、残りはラウンドの最初に戻ります。',
+          }
+        : {
+            summary: `${ctx.firstDartId} を狙って ${ctx.missDartId} に落ちると ${ctx.missLeave} となります。`,
+            detail: `残り ${ctx.dartsAfterMiss} 本ではチェックアウトできません。`,
+          },
   },
   SINGLE_MISS_LEAVES_BOGEY: {
     polarity: 'negative',
@@ -355,10 +365,17 @@ const CHECKOUT_TEMPLATES: Record<CheckoutReasonCode, ReasonTemplate> = {
   BULL_REQUIRED: {
     polarity: 'negative',
     label: 'D-BULL が必要',
-    render: () => ({
-      summary: 'D-BULL を要求するルートです。',
-      detail: 'D-BULL は的が小さく、外したときの代替が乏しくなります。',
-    }),
+    render: (ctx) =>
+      ctx.bullUse === 'sbull'
+        ? {
+            label: 'S-BULL を使う',
+            summary: 'S-BULL を使うルートです。D-BULL は要りません。',
+            detail: 'S-BULL は、ナンバーのシングルより的が小さくなります。',
+          }
+        : {
+            summary: 'D-BULL を要求するルートです。',
+            detail: 'D-BULL は的が小さく、外したときの代替が乏しくなります。',
+          },
   },
   TARGET_CONTINUITY: {
     polarity: 'positive',
@@ -689,7 +706,7 @@ export function renderCheckoutReason(
   ctx: ReasonContext,
 ): RenderedReason & { polarity: ReasonPolarity; label: string } {
   const template = CHECKOUT_TEMPLATES[code];
-  return { ...template.render(displayContext(ctx)), polarity: template.polarity, label: template.label };
+  return { polarity: template.polarity, label: template.label, ...template.render(displayContext(ctx)) };
 }
 
 export function renderSetupReason(

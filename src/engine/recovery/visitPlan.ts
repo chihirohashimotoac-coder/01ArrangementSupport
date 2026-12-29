@@ -113,7 +113,14 @@ function lastDartInsuranceNoteJa(
   const landingsOf = (dartId: string) =>
     verticalMissesOf(requireDart(dartId)).map((miss) => {
       const { outcome, remainingAfter } = applyDart(remaining, miss);
-      return { id: displayDartId(miss.id), outcome, left: remainingAfter };
+      const off = miss.id === 'MISS';
+      const id = displayDartId(miss.id);
+      return {
+        hit: off ? '盤外へ外れると' : `${id} に入ると`,
+        even: off ? '盤外へ外れても' : `${id} に入っても`,
+        outcome,
+        left: remainingAfter,
+      };
     });
   const [safeId, riskyId] = planSafe ? [planId, alternativeId] : [alternativeId, planId];
   // S-BULL のように縦のずれを扱わない狙いは比べられないので、説明しない。
@@ -124,12 +131,12 @@ function lastDartInsuranceNoteJa(
   if (bad === undefined) return null;
 
   const safeText = `${landingsOf(safeId)
-    .map(({ id, left }) => `${id} に入っても残り ${left}`)
+    .map(({ even, left }) => `${even}残り ${left}`)
     .join('、')} で、次のラウンドに上がれる残りになります。`;
   const riskyText =
     bad.outcome === 'bust'
-      ? `${bad.id} に入ると BUST します。`
-      : `${bad.id} に入ると残り ${bad.left} で、次のラウンドに上がれる残りになりません。`;
+      ? `${bad.hit} BUST します。`
+      : `${bad.hit}残り ${bad.left} で、次のラウンドに上がれる残りになりません。`;
   return (
     (planSafe ? '別例との違い: ' : '別例が違う理由: ') +
     `${displayDartId(planId)} は、${planSafe ? safeText : riskyText}` +

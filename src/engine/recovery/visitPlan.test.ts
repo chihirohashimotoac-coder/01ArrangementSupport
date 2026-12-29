@@ -182,6 +182,16 @@ describe('計画と別例の、シングルへ落ちたときの差（F4 / 2026-
     expect(visitPlanInsuranceNoteJa(visit, follow(['T18', 'T18'], ['T20', 'S18']))).toBeNull();
   });
 
+  it('ダブルの盤外は「盤外へ外れると」と書く', () => {
+    const note = visitPlanInsuranceNoteJa(createReferenceVisit(190, 1), {
+      planDartIds: ['D20'],
+      remainingDartIds: ['D20'],
+      alternativeDartIds: ['T20'],
+    });
+    expect(note).toContain('D20 は、盤外へ外れると残り 190 で、');
+    expect(note).not.toContain('MISS');
+  });
+
   it('計画の続きが無ければ出さない', () => {
     expect(visitPlanInsuranceNoteJa(createVisit(302), null)).toBeNull();
   });

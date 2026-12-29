@@ -25,8 +25,20 @@ export interface VersionHistoryEntry {
 /** 新しい順。先頭が現在の版。 */
 export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
   {
-    label: 'v1.11.0 SETUP のおすすめを「最大限削る」選び方に見直し、TRAINING の解答と統一',
+    label: 'v1.11.1 説明の誤りと、SIMULATION・CALLER の高い実力の修正',
     // 仮の日付。merge する日（JST）に置き換える。
+    date: '2026-12-29',
+    summary:
+      'おすすめの理由の説明の誤りと、高い実力を設定したときの SIMULATION・CALLER の動きを直しました。おすすめの内容は変わりません。更新前から進行中の CALLER の試合は再開できません（履歴は残ります）。',
+    changes: [
+      'S-BULL で上がるルート、BUST になる外れ方、SETUP の 1 投目の理由などの説明の誤りを直しました。',
+      'SIMULATION で、First9 を 160 より高くしたときに、後半の着弾がまったく散らばらなくなる不具合を直しました。',
+      'CALLER の選手の成績が、高い実力でも設定に近くなるよう調整し直しました。',
+    ],
+    current: true,
+  },
+  {
+    label: 'v1.11.0 SETUP のおすすめを「最大限削る」選び方に見直し、TRAINING の解答と統一',
     date: '2026-12-27',
     summary:
       'SETUP のおすすめを、1 投外れても上がれる残りを作れる範囲で、できるだけ点を削る選び方に変えました。同じ場面の TRAINING の模範解答も、このおすすめに揃えています。更新前から途中の CALLER の試合は再開できません（練習の履歴は残ります）。',
@@ -39,7 +51,6 @@ export const VERSION_HISTORY: readonly VersionHistoryEntry[] = [
       '幅の狭いスマートフォンで、TRAINING の最後の 1 投の問題の回答欄が画面の下にはみ出すことがあったのを直しました。',
       'League Order との連携で、D-BULL を使わなくても上がれる残り（125・132 など）に「D-BULL が要る」と案内していたのを直しました。',
     ],
-    current: true,
   },
   {
     label: 'v1.10.3 SETUP 299・302・306 の組み立ての見直し',
