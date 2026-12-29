@@ -213,6 +213,20 @@ function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail:
         'このラウンドのうちに次のラウンドで上がれる残りを作り直せる入り方です。',
     };
   }
+  // 残しが同じなら「違いは残し」と書かない。
+  if (c.mainBestRouteText !== null && c.mainBestLeave === c.bestLeave) {
+    return {
+      summary:
+        `${c.mainText} も ${c.bestText} も、` +
+        (c.mainMissTenpai && c.bestMissTenpai
+          ? 'シングルに入ってもテンパイを作れます。'
+          : 'シングルに入るとこのラウンドではテンパイを作れません。') +
+        '狙いどおり入ったときの残しも同じです。',
+      detail:
+        `${c.mainText} から入る最良の組み立て（${c.mainBestRouteText}）も ${c.mainBestLeave} 残しで、` +
+        `${c.bestText} から入ると ${c.bestLeave} 残しになります。残し以外も含めた評価で、${c.bestText} から狙います。`,
+    };
+  }
   const comparison =
     c.mainBestRouteText !== null && c.mainBestLeave !== null
       ? `${c.mainText} から入る最良の組み立て（${c.mainBestRouteText}）は ${c.mainBestLeave} 残しで、` +

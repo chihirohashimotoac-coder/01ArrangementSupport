@@ -646,7 +646,7 @@ export function rankSetupTrial(
     let score = evaluation.score + set.total[n] * SETUP_POINTS_WEIGHT + lowScore + set.intrinsic[n];
     const lastIndex = set.idx[n * set.length + set.length - 1];
     const pre = remaining - (set.total[n] - set.lastScore[n]);
-    if (flags.lastDartMissBonus !== 0 && verticalKeeps[pre * DART_COUNT + lastIndex]) {
+    if (flags.lastDartMissBonus !== 0 && evaluation.checkoutable && verticalKeeps[pre * DART_COUNT + lastIndex]) {
       score += flags.lastDartMissBonus;
     }
     if (flags.lastDartNeighbor !== 0) {

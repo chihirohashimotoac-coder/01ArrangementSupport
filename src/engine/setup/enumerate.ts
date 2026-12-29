@@ -556,15 +556,16 @@ export function rankByLeaveQuality(
   );
 
   const planned = slots;
-  const recovering =
-    allowUnsafe || darts !== DARTS_PER_VISIT
-      ? []
-      : secondDartRecoveryRoutes(remaining, slots[0].darts).map((route): Slot => {
-          const { score, scored, leave } = scoreSetupRoute(remaining, route, darts, mainTarget);
-          return { darts: route, total: scored, leave, score, key: routeKey(route), mainPrefix: 0 };
-        });
   // 1 投目はどれも同じで、2 投目以降の主目標の本数では並べない（同点は表記順）。
-  if (recovering.length > 0) slots = recovering.sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+  const recover = (plan: Slot): Slot[] =>
+    secondDartRecoveryRoutes(remaining, plan.darts)
+      .map((route): Slot => {
+        const { score, scored, leave } = scoreSetupRoute(remaining, route, darts, mainTarget);
+        return { darts: route, total: scored, leave, score, key: routeKey(route), mainPrefix: 0 };
+      })
+      .sort((a, b) => b.score - a.score || a.key.localeCompare(b.key));
+  const recovering = allowUnsafe || darts !== DARTS_PER_VISIT ? [] : recover(slots[0]);
+  if (recovering.length > 0) slots = recovering;
 
   const best = slots[0].score;
   const detailed: RankedSetupRoute[] = [];
@@ -594,7 +595,10 @@ export function rankByLeaveQuality(
    */
   if (detailed.length > 0 && darts >= 2) {
     // A-38 で差し替えたあとの候補で比べ、実際の残しと同じ数字を書く。
-    const comparison = mainTargetComparisonOf(remaining, darts, mainTarget, detailed);
+    // 差し替えると候補の 1 投目は BEST と同じものだけになるので、主目標側にも同じ絞り込みをかけて足す。
+    const mainPlan = recovering.length > 0 ? planned.find(({ darts: [first] }) => first.id === mainTarget) : undefined;
+    const compared = mainPlan ? [detailed[0], recover(mainPlan)[0] ?? mainPlan] : detailed;
+    const comparison = mainTargetComparisonOf(remaining, darts, mainTarget, compared);
     const notes = [
       comparison && displayReason('SETUP_WHY_NOT_MAIN_TARGET', detailed[0].leave, { mainTargetComparison: comparison }),
       recovering.length > 0 &&
@@ -765,12 +769,11 @@ export function evaluateSetupRoute(
     if (key === planned[0]) grade = 'S';
     else if (isScoringPlanState(remaining, available, mainTarget)) grade = gradeBesidePlan(planned.includes(key), byLeave);
   } else if (
-    // A-38 が第 1 候補を替えた残りで、2 投目がシングルへ落ちるとテンパイを失うルート。
+    // A-38 が第 1 候補を替えた残りで、2 投目がシングルへ落ちるとテンパイを失うルート（1 投目は問わない）。
     // A-38 で候補から外したルートなので、点数が第 1 候補より高くても S にはしない。
     byLeave === 'S' &&
     darts.length === DARTS_PER_VISIT &&
-    best?.darts[0].id === darts[0].id &&
-    best.reasons.some(({ code }) => code === 'SETUP_SECOND_DART_RECOVERS') &&
+    best?.reasons.some(({ code }) => code === 'SETUP_SECOND_DART_RECOVERS') &&
     !isSingleMissTenpaiSafe(remaining - darts[0].score, darts[1], DARTS_PER_VISIT - 1)
   ) {
     grade = 'A';

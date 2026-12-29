@@ -33,10 +33,19 @@ describe('A-38 で 2 投目を変えた残り（主目標が T20 以外）', () 
     expect(why.detail).not.toContain('167');
   });
 
+  it.each(['T18', 'T15', 'T9'])('299 / 3 本・主目標 %s: 主目標側の残しも示し、同じ残しを「違い」と書かない', (mainTarget) => {
+    const why = rankSetupRoutes(299, 3, { mainTarget })[0].reasons.find((r) => r.code === 'SETUP_WHY_NOT_MAIN_TARGET')!;
+    const mainLeave = why.detail!.match(/から入る最良の組み立て（.+?）[はも] (\d+) 残し/)?.[1];
+    expect(mainLeave).toBeDefined();
+    expect(why.summary.includes('違いは狙いどおり入ったときの残し')).toBe(mainLeave !== '134');
+  });
+
   it.each(['T19', 'T18'])('主目標 %s: 2 投目のシングル落ちで行き止まりになるルートは、点数が高くても S にしない', (mainTarget) => {
     expect(evaluate(306, 'T19-T20-S19', mainTarget).grade).toBe('A');
     expect(evaluate(299, 'T19-T19-S18', mainTarget).grade).toBe('A');
     expect(evaluate(302, 'T18-T20-S18', mainTarget).grade).toBe('A');
+    // 1 投目が第 1 候補と違っても同じ。
+    expect(evaluate(299, 'T18-T20-S18', mainTarget).grade).toBe('A');
     // 第 1 候補と、2 投目が行き止まりにならない候補は変えない。
     expect(evaluate(306, 'T19-T19-BULL', mainTarget).grade).toBe('S');
     expect(evaluate(299, 'T19-T18-T18', mainTarget).grade).toBe('S');
