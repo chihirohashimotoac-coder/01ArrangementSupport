@@ -154,6 +154,10 @@ function analyze(
     return { leave, safe: finishes || (leave >= 2 && isCheckoutable(leave, dartsAfterMiss)) };
   };
 
+  /** 上がりが残らない着弾の説明。超過・残り 1・ダブル以外で 0 は BUST（Double Out）。 */
+  const lostNote = (landed: Dart, leave: number): string =>
+    `${displayDartId(landed.id)} だと ${leave < 2 ? 'BUST になります' : `${leave} 残りで上がれません`}`;
+
   const verticalNotes: string[] = [];
 
   /*
@@ -175,7 +179,8 @@ function analyze(
         codes.push('SINGLE_MISS_SAFE');
       } else {
         codes.push('SINGLE_MISS_LOSES_CHECKOUT');
-        if (isBogey(leave)) codes.push('SINGLE_MISS_LEAVES_BOGEY');
+        // 残り 1 は次のラウンドへ持ち越すノーテンではなく、その場で BUST になる。
+        if (leave >= 2 && isBogey(leave)) codes.push('SINGLE_MISS_LEAVES_BOGEY');
       }
     }
   }
@@ -202,7 +207,7 @@ function analyze(
       verticalNotes.push(
         safe
           ? `${dart.id} でも ${leave} 残りで上がりが残ります`
-          : `${dart.id} だと ${Math.max(leave, 0)} 残りで上がれません`,
+          : lostNote(dart, leave),
       );
     }
     if (allSafe && !spendsExtraDart) codes.push('SAFE_SINGLE_START');
@@ -224,7 +229,7 @@ function analyze(
         const top = topRouteTextFor(leave, dartsAfterMiss);
         neighborNotes.push(`${displayDartId(variant.dart.id)} なら ${leave} 残りで ${top ?? '上がりが残ります'}`);
       } else {
-        neighborNotes.push(`${displayDartId(variant.dart.id)} だと ${Math.max(leave, 0)} 残りで上がれません`);
+        neighborNotes.push(lostNote(variant.dart, leave));
       }
     }
     if (horizontal.length > 0) {
@@ -300,6 +305,7 @@ function analyze(
     switchCount,
     continuityTargetId,
     minPlainDarts,
+    bullUse: !containsBull ? null : darts.some((dart) => dart.id === 'BULL') ? 'dbull' : 'sbull',
   };
 
   return {

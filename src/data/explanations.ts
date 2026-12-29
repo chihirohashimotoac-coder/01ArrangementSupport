@@ -128,7 +128,7 @@ export interface ReasonContext {
   readonly mainTargetComparison?: MainTargetComparison | null;
   /** 2 投目以降を変える前後の比較（SETUP_SECOND_DART_RECOVERS 用）。 */
   readonly secondDartChange?: SecondDartChange | null;
-  /** 基準ルートが使う BULL エリア（LEAVE_REQUIRES_BULL 用）。 */
+  /** 使う BULL エリア（LEAVE_REQUIRES_BULL は残りの基準ルート、BULL_REQUIRED はそのルート）。 */
   readonly bullUse?: 'sbull' | 'dbull' | 'dbull-required' | null;
   /** 残りがテンパイか（SETUP_THIRD_DART_ADJUST 用）。 */
   readonly leavesTenpai?: boolean;
@@ -299,10 +299,16 @@ const CHECKOUT_TEMPLATES: Record<CheckoutReasonCode, ReasonTemplate> = {
   SINGLE_MISS_LOSES_CHECKOUT: {
     polarity: 'negative',
     label: 'シングルへ外すと上がれない',
-    render: (ctx) => ({
-      summary: `${ctx.firstDartId} を狙って ${ctx.missDartId} に落ちると ${ctx.missLeave} となります。`,
-      detail: `残り ${ctx.dartsAfterMiss} 本ではチェックアウトできません。`,
-    }),
+    render: (ctx) =>
+      ctx.missLeave !== null && ctx.missLeave < 2
+        ? {
+            summary: `${ctx.firstDartId} を狙って ${ctx.missDartId} に落ちると残り ${ctx.missLeave} となり、BUST になります。`,
+            detail: 'このラウンドはそこで終わり、残りはラウンドの最初に戻ります。',
+          }
+        : {
+            summary: `${ctx.firstDartId} を狙って ${ctx.missDartId} に落ちると ${ctx.missLeave} となります。`,
+            detail: `残り ${ctx.dartsAfterMiss} 本ではチェックアウトできません。`,
+          },
   },
   SINGLE_MISS_LEAVES_BOGEY: {
     polarity: 'negative',
@@ -355,10 +361,17 @@ const CHECKOUT_TEMPLATES: Record<CheckoutReasonCode, ReasonTemplate> = {
   BULL_REQUIRED: {
     polarity: 'negative',
     label: 'D-BULL が必要',
-    render: () => ({
-      summary: 'D-BULL を要求するルートです。',
-      detail: 'D-BULL は的が小さく、外したときの代替が乏しくなります。',
-    }),
+    render: (ctx) =>
+      ctx.bullUse === 'sbull'
+        ? {
+            label: 'S-BULL を使う',
+            summary: 'S-BULL を使うルートです。D-BULL は要りません。',
+            detail: 'S-BULL は、ナンバーのシングルより的が小さくなります。',
+          }
+        : {
+            summary: 'D-BULL を要求するルートです。',
+            detail: 'D-BULL は的が小さく、外したときの代替が乏しくなります。',
+          },
   },
   TARGET_CONTINUITY: {
     polarity: 'positive',
@@ -689,7 +702,7 @@ export function renderCheckoutReason(
   ctx: ReasonContext,
 ): RenderedReason & { polarity: ReasonPolarity; label: string } {
   const template = CHECKOUT_TEMPLATES[code];
-  return { ...template.render(displayContext(ctx)), polarity: template.polarity, label: template.label };
+  return { polarity: template.polarity, label: template.label, ...template.render(displayContext(ctx)) };
 }
 
 export function renderSetupReason(

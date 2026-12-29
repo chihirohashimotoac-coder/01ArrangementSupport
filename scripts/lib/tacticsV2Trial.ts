@@ -223,7 +223,8 @@ function analyzeCheckout(
     if (safe) codes.push('SINGLE_MISS_SAFE');
     else {
       codes.push('SINGLE_MISS_LOSES_CHECKOUT');
-      if (isBogey(remaining - verticalTarget.score)) codes.push('SINGLE_MISS_LEAVES_BOGEY');
+      const leave = remaining - verticalTarget.score;
+      if (leave >= 2 && isBogey(leave)) codes.push('SINGLE_MISS_LEAVES_BOGEY');
     }
   }
 

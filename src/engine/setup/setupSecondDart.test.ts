@@ -54,8 +54,9 @@ describe('A-38: 2 投目のシングル落ち', () => {
     );
     // 1 投目が主目標と同じなら、1 投目の理由は無く、2 投目の理由だけが先頭に来る。
     expect(reasonsOf(299, 'T19')[0].code).toBe('SETUP_SECOND_DART_RECOVERS');
-    // 1 投目の理由は、1 投目を実際に決めた候補（T19 → T19 → S18 の 167 残し）で比べる。
-    expect(reasonsOf(299, 'T15')[0].detail).toContain('は 134 残しで、T19 から入ると 167 残しになります');
+    // 1 投目の理由は、差し替えたあとの計画（T19 → T18 → T18）の実際の残しで書く（公開前点検 H-10）。
+    expect(reasonsOf(299, 'T15')[0].detail).toContain('T19 から入ると 134 残しになります');
+    expect(reasonsOf(299, 'T15')[0].detail).not.toContain('167');
     // 2 投目以降を変えていない残りには出さない。
     expect(second(303)).toBeUndefined();
     // 主目標 T20 の基本範囲は、毎投の選び方の説明が 2 投目も兼ねる。
@@ -73,9 +74,11 @@ describe('A-38: 2 投目のシングル落ち', () => {
   });
 
   it.each([
-    // 基本範囲の 229 状態（299・302・306 を含む）と 171〜181 / 3 本の 11 状態を除いた残り 807 状態。値は変更前（ecca2db）のエンジンで作った。
-    ['T20', 807, '3efa1e8240104e7236de439c83e419afc54db696f8af9fbcdc16f93e70d090f7'],
-    ['T19', 1044, '24906441df1649d5c8e3038082e84dbceb3ce59b7237d326467441e48ff27a37'],
+    // 基本範囲の 229 状態（299・302・306 を含む）と 171〜181 / 3 本の 11 状態と、
+    // 残り 2 / 2〜3 本（S1 落ちをノーテンと数えていた誤りを直し、唯一のルート D1 の点数だけが変わった。公開前点検 H-4）を除く。
+    // 値は変更前（c809f57）のエンジンで作った。
+    ['T20', 805, '6e0e4b522e711d76cc31e3b9826e0d8b72e48f4c19181c9dde5706eeed295458'],
+    ['T19', 1042, '737b13dc134e5dba2acb4a8cb4ce75826b52eee48bfd7fdd7c11d45e08c3cbb1'],
   ])('主目標 %s: 対象外の全 %i 状態の候補・順位・推奨度は変更前と同じ', (mainTarget, count, expected) => {
     let states = 0;
     const hash = createHash('sha256');
@@ -83,6 +86,7 @@ describe('A-38: 2 投目のシングル落ち', () => {
       for (const darts of [1, 2, 3]) {
         if (darts === 3 && CHANGED.includes(remaining)) continue;
         if (isScoringPlanState(remaining, darts, mainTarget)) continue;
+        if (remaining === 2 && darts >= 2) continue;
         // 171〜181 / 3 本は第 1 候補だけを基準ルートに揃えた（scoringPlan.test.ts が確かめる）。
         if (mainTarget === 'T20' && darts === 3 && remaining > 170 && remaining <= 181) continue;
         states += 1;

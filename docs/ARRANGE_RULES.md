@@ -40,13 +40,13 @@
 | `SINGLE_MISS_SAFE` | + | 45 | 1 投目をシングルへ外しても上がりが残る |
 | `SAFE_SINGLE_START` | + | 45 | 1 投目がシングル狙いで、上下へズレても上がりが残る |
 | `SINGLE_MISS_LOSES_CHECKOUT` | − | −50 | 1 投目をシングルへ外すと上がれなくなる |
-| `SINGLE_MISS_LEAVES_BOGEY` | − | −25 | 外すと Bogey が残る |
+| `SINGLE_MISS_LEAVES_BOGEY` | − | −25 | 外すと Bogey が残る（残り 1 は BUST なので付けない） |
 | `NEIGHBOR_SAFE` | + | 18 | 隣ナンバーへ横ズレしても上がりが残る |
 | `NEIGHBOR_RISK` | − | −18 | 横ズレすると上がりを失う |
 | `GOOD_DOUBLE` | + | 22 | 扱いやすいダブルで終わる |
 | `WEAK_DOUBLE` | − | −20 | 扱いにくいダブル（奇数ダブル）で終わる |
 | `USER_DOUBLE_PREFERENCE` | + | 動的 | MY ROUTE の得意ダブル（順位に応じて 70〜8） |
-| `BULL_REQUIRED` | − | −14 | BULL を要求する |
+| `BULL_REQUIRED` | − | −14 | BULL エリアを使う。S-BULL だけのルートは「S-BULL を使う」、D-BULL を使うルートは「D-BULL が必要」と表示する |
 | `TARGET_CONTINUITY` | + | 12 | 同じナンバーを続けて狙える |
 | `EXTRA_TARGET_SWITCH` | − | −6 ×(切替−1) | 狙いの切り替えが多い |
 | `SAFER_START_EXISTS` | − | −22 | 同じ本数で、外しても上がりが残る開始が他にある |

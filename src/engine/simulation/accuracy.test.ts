@@ -158,6 +158,28 @@ describe('投数で σ を分ける（着弾モデル v3 / 案 3\'）', () => {
     expect(sigmaForDart(MAX_PPR, 60, 20, 'even')).toBeGreaterThan(0);
   });
 
+  it('First9 160 超は 167 の境界（上限 167）へ向かって補間する（公開前点検 M-1）', () => {
+    const violations: string[] = [];
+    for (const direction of MISS_DIRECTIONS) {
+      for (let average = 0; average <= MAX_PPR; average += 1) {
+        const sigma = sigmaForDart(MAX_PPR, average, 20, direction);
+        if (average < MAX_PPR ? !(sigma > 0) : sigma !== 0) violations.push(`${direction} 167/${average}: ${sigma}`);
+        // 160 のすぐ上で飛ばない。
+        const jump = lateSigma(160.001, average, direction) - lateSigma(160, average, direction);
+        if (Math.abs(jump) > 0.01) violations.push(`${direction} 160/${average}: ${jump} 飛ぶ`);
+        // 167 未満の First9 は、Average をいくら上げても全投 σ = 0 にはならない。
+        for (const first9 of [161, 164, 166]) {
+          if (!(lateSigma(first9, average, direction) > 0)) violations.push(`${direction} ${first9}/${average}: 0`);
+        }
+      }
+      for (let first9 = 160; first9 < MAX_PPR; first9 += 1) {
+        if (averageCapFor(first9 + 1, direction) <= averageCapFor(first9, direction)) violations.push(`${direction} 上限 ${first9}`);
+      }
+      expect(averageCapFor(MAX_PPR, direction)).toBe(MAX_PPR);
+    }
+    expect(violations).toEqual([]);
+  });
+
   it('設定した First9 PPR が、実測の First9 PPR とおおむね一致する', () => {
     const deviations: string[] = [];
     for (const ppr of [40, 60, 100]) {

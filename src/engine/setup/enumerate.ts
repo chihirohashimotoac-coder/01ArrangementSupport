@@ -168,9 +168,12 @@ export function scoreSetupRoute(
   /*
    * ビジット最後の 1 投が縦ズレしてもテンパイが残るか（戦術 v2 / docs/APPROVALS.md A-29）。
    * SETUP は残り本数を投げ切るので、ルートの最後の 1 投がビジット最後の 1 投にあたる。
+   * 狙いどおりの残しがテンパイでないときは「外れてもテンパイ」にならないので付けない。
    */
   const beforeLast = remaining - (scored - last.score);
-  if (lastDartMissKeepsTenpai(beforeLast, last)) codes.push('SETUP_LAST_DART_MISS_KEEPS_TENPAI');
+  if (leaveEval.checkoutable && lastDartMissKeepsTenpai(beforeLast, last)) {
+    codes.push('SETUP_LAST_DART_MISS_KEEPS_TENPAI');
+  }
 
   // 「ビジットを丸ごと無駄にした」指標なので、3 本投げ切る場面でだけ評価する。
   if (
@@ -421,7 +424,7 @@ export function rankByLeaveQuality(
             continue;
           }
           const last = entry.darts[entry.darts.length - 1];
-          const missBonus = lastDartMissKeepsTenpai(leave + last.score, last)
+          const missBonus = leaveEval.checkoutable && lastDartMissKeepsTenpai(leave + last.score, last)
             ? SETUP_REASON_WEIGHTS.SETUP_LAST_DART_MISS_KEEPS_TENPAI
             : 0;
           entries.push(entry);
@@ -590,13 +593,8 @@ export function rankByLeaveQuality(
    * エンジンの計算（isSingleMissTenpaiSafe）で比べ、文章は data/explanations.ts で組み立てる。表示のみで順位は変えない。
    */
   if (detailed.length > 0 && darts >= 2) {
-    // 1 投目は A-38 で絞る前の候補で決まるので、理由もその候補で比べる。
-    const comparison = mainTargetComparisonOf(
-      remaining,
-      darts,
-      mainTarget,
-      recovering.length > 0 ? planned : detailed,
-    );
+    // A-38 で差し替えたあとの候補で比べ、実際の残しと同じ数字を書く。
+    const comparison = mainTargetComparisonOf(remaining, darts, mainTarget, detailed);
     const notes = [
       comparison && displayReason('SETUP_WHY_NOT_MAIN_TARGET', detailed[0].leave, { mainTargetComparison: comparison }),
       recovering.length > 0 &&
@@ -758,14 +756,24 @@ export function evaluateSetupRoute(
   }
 
   const evaluated = scoreSetupRoute(remaining, darts, available, mainTarget);
-  const ranked = rankByLeaveQuality(remaining, available, { ...options, maxRoutes: 1 });
-  const byLeave = gradeOf(evaluated.score, ranked[0]?.score ?? evaluated.score);
+  const [best] = rankByLeaveQuality(remaining, available, { ...options, maxRoutes: 1 });
+  const byLeave = gradeOf(evaluated.score, best?.score ?? evaluated.score);
   const key = routeKey(darts);
   let grade = byLeave;
   const planned = darts.length === available ? plannedRoutesOf(remaining, available, mainTarget)?.map(routeKey) : null;
   if (planned != null) {
     if (key === planned[0]) grade = 'S';
     else if (isScoringPlanState(remaining, available, mainTarget)) grade = gradeBesidePlan(planned.includes(key), byLeave);
+  } else if (
+    // A-38 が第 1 候補を替えた残りで、2 投目がシングルへ落ちるとテンパイを失うルート。
+    // A-38 で候補から外したルートなので、点数が第 1 候補より高くても S にはしない。
+    byLeave === 'S' &&
+    darts.length === DARTS_PER_VISIT &&
+    best?.darts[0].id === darts[0].id &&
+    best.reasons.some(({ code }) => code === 'SETUP_SECOND_DART_RECOVERS') &&
+    !isSingleMissTenpaiSafe(remaining - darts[0].score, darts[1], DARTS_PER_VISIT - 1)
+  ) {
+    grade = 'A';
   }
 
   return {

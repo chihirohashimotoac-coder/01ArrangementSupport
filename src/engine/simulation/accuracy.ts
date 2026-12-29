@@ -268,7 +268,8 @@ export const TRANSITION_DARTS = 6;
 export interface LateSigmaRow {
   /**
    * First9 の PPR（`FIRST9_SIGMA_ANCHORS` と同じアンカー、20〜160）。First9 167 の行は持たない
-   * （最初の 9 投で必ず上がるので、後半の σ が効かない）。160 を超える First9 は 160 の行を使う。
+   * （おすすめどおりなら最初の 9 投で上がるので、逆算できない）。160 を超える First9 は、
+   * 160 の行と「上限 167」の境界のあいだを補間する（`bracketRows`）。
    */
   readonly first9: number;
   /** 後半を狙いどおり（σ = 0）にしたときのゲーム全体 PPR。AVERAGE はこれより高くできない。 */
@@ -967,8 +968,13 @@ function bracketRows(
       return { lower, upper, t: (first9 - lower.first9) / (upper.first9 - lower.first9) };
     }
   }
+  // First9 167 は Average 167 まで届く（上限 167）。それより低い Average の σ は最後の行に合わせる。
   const last = rows[rows.length - 1];
-  return { lower: last, upper: last, t: 0 };
+  return {
+    lower: last,
+    upper: { ...last, first9: MAX_PPR, cap: MAX_PPR },
+    t: (first9 - last.first9) / (MAX_PPR - last.first9),
+  };
 }
 
 /** その FIRST 9 で届く AVERAGE の上限（後半を狙いどおりにしたときのゲーム全体 PPR）。 */
