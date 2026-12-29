@@ -126,20 +126,6 @@ function isAnswerSide(r: Obj, limit: number | null): boolean {
   );
 }
 
-/**
- * 明細を複製して連番の順に並べる（素のデータでなければ null）。配列の添字も、値を読む前に記述子で調べる
- * （空き要素と getter を拒否し、調べた値だけを使う）。
- */
-function cloneVisits(savedVisits: readonly unknown[]): unknown[] | null {
-  const checked: unknown[] = [];
-  for (let i = 0; i < savedVisits.length; i += 1) {
-    const d = Object.getOwnPropertyDescriptor(savedVisits, i);
-    if (d === undefined || !('value' in d) || !isPlainData(d.value)) return null;
-    checked.push(d.value);
-  }
-  return structuredClone(checked).sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
-}
-
 /** 進行中の試合を検証する（rawVisits は保存先の明細。順不同でよい）。 */
 export function restoreSession(raw: unknown, rawVisits: readonly unknown[]): RestoreResult {
   try {
@@ -177,8 +163,15 @@ function restoreChecked(savedSession: unknown, savedVisits: readonly unknown[]):
   const limit = session.settings.timeLimitSeconds;
   const saved = restored.state;
 
-  const visits = cloneVisits(savedVisits);
-  if (visits === null || visits.length !== session.completedVisits) return { ok: false, reason: 'corrupt' };
+  // 配列の添字も、値を読む前に記述子で調べる（空き要素と getter を拒否し、調べた値だけを使う）
+  const checked: unknown[] = [];
+  for (let i = 0; i < savedVisits.length; i += 1) {
+    const d = Object.getOwnPropertyDescriptor(savedVisits, i);
+    if (d === undefined || !('value' in d) || !isPlainData(d.value)) return { ok: false, reason: 'corrupt' };
+    checked.push(d.value);
+  }
+  const visits = structuredClone(checked).sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
+  if (visits.length !== session.completedVisits) return { ok: false, reason: 'corrupt' };
 
   // 設定と seed から再生する（設定と真の状態の食い違い・明細の改変・表示位置の改変を検出する）
   let match: CallerMatchState = createMatch({ players: session.settings.abilities.map((ability) => ({ ability })), bestOf: session.settings.bestOf }, saved.seed);
@@ -299,8 +292,10 @@ function isVisitShape(v: unknown, players: number): boolean {
  */
 export function restoreHistory(savedSession: unknown, savedVisits: readonly unknown[], sessionId: string): RestoreResult {
   try {
-    if (!isObj(savedSession) || !isPlainData(savedSession)) return { ok: false, reason: 'corrupt' };
-    const raw = structuredClone(savedSession);
+    // 先に複製し、複製だけを確かめて返す（読むたびに値が変わる保存値でも、確かめた値と返す値が食い違わない）
+    const raw: unknown = structuredClone(savedSession);
+    const visits = [...structuredClone(savedVisits)];
+    if (!isObj(raw)) return { ok: false, reason: 'corrupt' };
     if (raw.schemaVersion !== CALLER_SESSION_SCHEMA_VERSION) return { ok: false, reason: 'unknown-schema' };
     if (
       !isCallerSessionId(sessionId) ||
@@ -309,13 +304,13 @@ export function restoreHistory(savedSession: unknown, savedVisits: readonly unkn
       (raw.status !== 'complete' && raw.status !== 'aborted') ||
       !isTime(raw.updatedAt) ||
       !isInt(raw.completedVisits) ||
-      savedVisits.length !== raw.completedVisits
+      visits.length !== raw.completedVisits
     ) {
       return { ok: false, reason: 'corrupt' };
     }
     const settings = raw.settings as unknown as CallerSession['settings'];
-    const visits = cloneVisits(savedVisits);
-    const ok = visits?.every(
+    visits.sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
+    const ok = visits.every(
       (r, i) =>
         isObj(r) &&
         r.sessionId === raw.sessionId &&

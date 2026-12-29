@@ -176,24 +176,21 @@ describe('restoreHistory（履歴の検証）', () => {
     expect(restoreHistory({ ...finished, status: 'active' }, [], finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
   });
 
-  it('読むたびに値が変わる明細・試合（getter）は corrupt', () => {
+  it('読むたびに値が変わる保存値（getter）でも、確かめた値と返す値が食い違わない', () => {
     const { session, visits } = played(2);
-    const finished = { ...clone(session), status: 'aborted' };
-    const flip = <T,>(value: T) => {
+    const finished = { ...clone(session), status: 'aborted' as const };
+    /** 1 回目だけ正しい値を返す。 */
+    const once = <T,>(value: T) => {
       let reads = 0;
-      return { enumerable: true, get: () => ((reads += 1) < 9 ? value : null) };
+      return { enumerable: true, get: () => ((reads += 1) === 1 ? value : null) };
     };
-    const field = clone(visits);
-    Object.defineProperty(field[0], 'visit', flip(field[0].visit));
-    const element = clone(visits);
-    Object.defineProperty(element, 0, flip(element[0]));
+    const saved = clone(visits);
+    Object.defineProperty(saved[0], 'visit', once(saved[0].visit));
     const match = clone(finished);
-    Object.defineProperty(match, 'settings', flip(match.settings));
-    expect([
-      restoreHistory(finished, field, finished.sessionId),
-      restoreHistory(finished, element, finished.sessionId),
-      restoreHistory(match, clone(visits), finished.sessionId),
-    ]).toEqual(Array(3).fill({ ok: false, reason: 'corrupt' }));
+    Object.defineProperty(match, 'settings', once(match.settings));
+    expect(restoreHistory(match, saved, finished.sessionId)).toEqual({ ok: true, session: finished, visits });
+    // 空き要素のある明細は、これまでどおり読めない
+    expect(restoreHistory(finished, Object.assign(new Array(2), { 0: clone(visits)[0] }), finished.sessionId).ok).toBe(false);
   });
 
   it('監査 3/3 Major 4: 明細の末尾だけが欠けた履歴は、連番が続いていても読めない（completedVisits と件数の一致）', () => {
