@@ -40,7 +40,7 @@ describe('SETUP_WHY_NOT_MAIN_TARGET', () => {
         const better = mainLeave !== undefined && evaluateLeave(best.leave).score > evaluateLeave(Number(mainLeave)).score;
         if (why.detail.includes('上がりやすい残しを優先') !== better) wrong.push(`${left}/${darts} ${why.detail}`);
         // 主目標だけがシングル落ちに耐えるときは、その違いを書くので、要約では残しに触れない。
-        const mainOnly = why.summary.includes('シングルに入ってもテンパイを作れますが、');
+        const mainOnly = why.summary.includes('に入ってもテンパイを作れますが、');
         if (/違いは狙いどおり|残しも同じ/.test(why.summary) !== (mainLeave !== undefined && !mainOnly)) wrong.push(`${left}/${darts} ${why.summary}`);
       }
     }
@@ -52,7 +52,7 @@ describe('SETUP_WHY_NOT_MAIN_TARGET', () => {
 it('主目標だけがシングル落ちに耐えるときは、両方とも作れないと書かない（252 / 2 本・主目標 D-BULL）', () => {
   const why = rankSetupRoutes(252, 2, { mainTarget: 'BULL' })[0].reasons.find((r) => r.code === 'SETUP_WHY_NOT_MAIN_TARGET')!;
   expect([canReachTenpai(252 - 25, 1), canReachTenpai(252 - 19, 1)]).toEqual([true, false]);
-  expect(why.summary).toBe('D-BULL はシングルに入ってもテンパイを作れますが、T19 はシングルに入るとこのラウンドでは作れません。');
+  expect(why.summary).toBe('D-BULL は S-BULL に入ってもテンパイを作れますが、T19 は S19 に入るとこのラウンドでは作れません。');
 });
 
 describe('A-38 で 2 投目を変えた残り（主目標が T20 以外）', () => {

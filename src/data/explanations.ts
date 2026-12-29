@@ -229,7 +229,7 @@ function whyNotMainTargetJa(c: MainTargetComparison): { summary: string; detail:
     ? `${both}シングルに入るとこのラウンドではテンパイを作れません。${difference}`
     : c.bestMissTenpai
       ? `${both}シングルに入ってもテンパイを作れます。${difference}`
-      : `${c.mainText} はシングルに入ってもテンパイを作れますが、${c.bestText} はシングルに入るとこのラウンドでは作れません。`;
+      : `${c.mainText} は ${c.mainMissText} に入ってもテンパイを作れますが、${c.bestText} は ${c.bestMissText} に入るとこのラウンドでは作れません。`;
   return { summary, detail: `${comparison}${priority}、${c.bestText} から狙います。` };
 }
 
