@@ -38,6 +38,8 @@ import {
 } from './model';
 import {
   answerableAdjustment,
+  clampRange,
+  clampSetupRange,
   requiresTripleAdjustment,
   setupAdjustmentCandidates,
   setupFirstDartCandidates,
@@ -79,8 +81,15 @@ export const DEFAULT_TRAINING_SETTINGS: TrainingSettings = {
   reviewWeakFirst: true,
 };
 
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
+const clampCheckoutRange = (range: { min: number; max: number }) => clampRange(range, 2, MAX_CHECKOUT);
+
+/** 出題範囲を整数の min <= max に揃える（小数や逆順のまま保存すると、途中経過から再開できない）。 */
+export function normalizeTrainingSettings(settings: TrainingSettings): TrainingSettings {
+  return {
+    ...settings,
+    checkoutRange: clampCheckoutRange(settings.checkoutRange),
+    setupRange: clampSetupRange(settings.setupRange),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -89,8 +98,7 @@ function clamp(value: number, min: number, max: number): number {
 
 /** CHECKOUT の出題対象になる残り点（Bogey と、上がれない残りを除く）。 */
 export function checkoutCandidates(range: { min: number; max: number }): number[] {
-  const min = clamp(Math.min(range.min, range.max), 2, MAX_CHECKOUT);
-  const max = clamp(Math.max(range.min, range.max), 2, MAX_CHECKOUT);
+  const { min, max } = clampCheckoutRange(range);
   const values: number[] = [];
   for (let n = min; n <= max; n += 1) {
     if (!isBogey(n) && getStandardRoute(n) !== null) values.push(n);
@@ -288,8 +296,7 @@ export function canBuildRecoveryQuestion(visitStart: number): boolean {
 
 /** SETUP の出題対象になる残り点（テンパイを作れるものだけ）。 */
 export function setupCandidates(range: { min: number; max: number }): number[] {
-  const min = clamp(Math.min(range.min, range.max), 171, MAX_SETUP_REMAINING);
-  const max = clamp(Math.max(range.min, range.max), 171, MAX_SETUP_REMAINING);
+  const { min, max } = clampSetupRange(range);
   const values: number[] = [];
   for (let n = min; n <= max; n += 1) {
     if (canReachTenpai(n, DARTS_PER_VISIT)) values.push(n);

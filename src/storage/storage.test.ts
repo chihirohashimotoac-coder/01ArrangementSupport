@@ -241,6 +241,26 @@ describe('V1 履歴の移行', () => {
   });
 });
 
+describe('復習対象にするタグ', () => {
+  it('全問に付く目印だけの対象は作らず、技術のタグは残す', () => {
+    for (const current of [186, 189]) {
+      appendRecord(
+        record({
+          kind: 'setup',
+          problemKey: `setup|v2|adjust|start=226|ctx=S20,S20|current=${current}|darts=1`,
+          learningTags: ['bogey-avoidance', 'decision-required', 'digits-0147', 'shift-20-to-19'],
+          learningCorrect: false,
+          grade: 'C',
+        }),
+      );
+    }
+    const tagTargets = reviewTargetsOf(computeStats(loadHistory())).filter(
+      (target) => target.problemKey === null && target.learningTags.length > 0,
+    );
+    expect(tagTargets.map((target) => target.learningTags[0]).sort()).toEqual(['digits-0147', 'shift-20-to-19']);
+  });
+});
+
 describe('集計', () => {
   it('正答率と平均回答時間を出す', () => {
     appendRecord(record({ learningCorrect: true, elapsedMs: 2000 }));

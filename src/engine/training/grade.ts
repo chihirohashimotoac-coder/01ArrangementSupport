@@ -315,7 +315,7 @@ function gradeSetupAdjustmentAnswer(
     setupEvaluation: evaluation,
     bestCheckout: null,
     bestSetup: best === null ? null : { ...best, grade: 'S' },
-    answerText: assumesTriple ? `${dart.baseNumber}（トリプルに入った場合）` : formatRoute(answer),
+    answerText: assumesTriple ? `${dart.baseNumber}（トリプルに入った場合）` : `${dart.baseNumber}`,
     finishDouble: null,
     leave,
     leaveVerdict: leaveVerdictOf(leave),

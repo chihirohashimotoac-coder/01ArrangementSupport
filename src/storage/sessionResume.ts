@@ -19,7 +19,7 @@ import { MAX_MISS_LEVELS, MAX_PPR, MISS_DIRECTIONS, type MaxMissLevel, type Miss
 import { landingAt, type Point } from '../engine/simulation/boardGeometry';
 import { MAX_ROUNDS, MAX_START_SCORE, MIN_START_SCORE, type SimulationGame } from '../engine/simulation/game';
 import type { TrainingSettings } from '../engine/training/questions';
-import type { ReviewTarget } from '../engine/training/model';
+import { SAMPLER_VERSION, type ReviewTarget } from '../engine/training/model';
 import { readJson, removeKey, writeJson } from './localJson';
 
 export const TRAINING_SESSION_KEY = 'oas.training.session.v1';
@@ -32,6 +32,8 @@ export interface TrainingChunk {
   readonly seed: number;
   readonly count: number;
   readonly reviewTargets: readonly (ReviewTarget | number)[];
+  /** 出題の作り方の版（`SAMPLER_VERSION`）。版を保存していなかったころのデータには無い。 */
+  readonly sampler?: number;
 }
 
 export interface SavedTrainingSession {
@@ -81,7 +83,9 @@ function validChunk(value: unknown): value is TrainingChunk {
     isInt(value.count) &&
     value.count > 0 &&
     value.count <= 100 &&
-    Array.isArray(value.reviewTargets)
+    Array.isArray(value.reviewTargets) &&
+    (value.sampler === undefined ||
+      (isInt(value.sampler) && value.sampler >= 1 && value.sampler <= SAMPLER_VERSION))
   );
 }
 

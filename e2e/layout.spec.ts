@@ -39,3 +39,29 @@ for (const width of [1024, 1280]) {
     expect(colors).not.toContain('');
   });
 }
+
+// 2 列の幅では 5 枚目だけが残るので、横いっぱいに広げて空白の列を作らない。320・390px は 1 列。
+for (const [width, height, columns] of [[768, 1024, 2], [820, 1180, 2], [390, 844, 1], [320, 568, 1]]) {
+  test(`${width}×${height} のホームは ${columns} 列で、最後のカードの横に空白の列が残らない`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height });
+    await page.goto('./');
+    await page.evaluate(() => document.fonts.ready);
+    const cards = page.locator('.home__modes button');
+    await expect(cards).toHaveCount(5);
+    const layout = () =>
+      page.locator('.home__modes').evaluate((grid) => {
+        const box = grid.getBoundingClientRect();
+        const rects = [...grid.querySelectorAll('button')].map((card) => card.getBoundingClientRect());
+        const firstRow = rects.filter((rect) => Math.abs(rect.top - rects[0].top) < 1);
+        const last = rects[rects.length - 1];
+        return {
+          columns: firstRow.length,
+          gapLeft: Math.round(last.left - box.left),
+          gapRight: Math.round(box.right - last.right),
+          scrollX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+    await expect.poll(layout).toEqual({ columns, gapLeft: 0, gapRight: 0, scrollX: 0 });
+  });
+}

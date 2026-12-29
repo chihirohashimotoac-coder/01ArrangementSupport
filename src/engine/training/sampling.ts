@@ -20,6 +20,7 @@ import {
   SETUP_CATEGORIES,
   contextKeyOf,
   reviewTargetFromScore,
+  reviewTagsOf,
   type ReviewTarget,
   type SetupCategory,
   type TrainingCategory,
@@ -444,12 +445,15 @@ function shuffled<T>(items: readonly T[], random: RandomSource): T[] {
  * shuffle してから入れ替える方式は、列の末尾に同じ値が固まったときに
  * 交換相手が見つからず失敗する。残り枚数の多いものから置く貪欲法にすると、
  * 実現可能なかぎり必ず制約を満たせる。
+ *
+ * `previous` は、この並びの直前に出した値（無限モードのまとまりの境目でも maxRun を守るため）。
  */
 function orderedBag<K extends string>(
   counts: Readonly<Record<K, number>>,
   keys: readonly K[],
   random: RandomSource,
   maxRun: number,
+  previous: readonly K[] = [],
 ): K[] {
   const remaining = {} as Record<K, number>;
   let total = 0;
@@ -458,7 +462,7 @@ function orderedBag<K extends string>(
     total += remaining[key];
   }
 
-  const result: K[] = [];
+  const result: K[] = [...previous];
   while (total > 0) {
     const last = result[result.length - 1];
     const inRun =
@@ -477,7 +481,7 @@ function orderedBag<K extends string>(
     remaining[chosen] -= 1;
     total -= 1;
   }
-  return result;
+  return result.slice(previous.length);
 }
 
 // ---------------------------------------------------------------------------
@@ -585,9 +589,16 @@ function repairSlotOrder(
   all: readonly Candidate[],
   count: number,
   reviewTargets: readonly ReviewTarget[],
+  sampler: number,
 ): boolean {
   const expected = slots.map((slot) => expectedDifficultyOf(slot, all, reviewTargets));
-  if (orderingViolations(expected, count).length === 0) return true;
+  // 並べ替えが要らない場合でも、末尾の HARD は下の探索と同じく復習枠以外で満たす（復習枠の難易度は予測でしかない）。
+  const finalHardIsFixed =
+    sampler < 2 ||
+    count < 10 ||
+    slots.length < 3 ||
+    [slots.length - 2, slots.length - 1].some((i) => expected[i] === 'hard' && !slots[i].review);
+  if (finalHardIsFixed && orderingViolations(expected, count).length === 0) return true;
 
   const kinds = slots.map((slot) => slot.kind);
 
@@ -698,6 +709,7 @@ function repairSlotOrder(
 export interface RecentEntry {
   readonly problemKey: string;
   readonly contextKey: string;
+  readonly kind: TrainingKind;
 }
 
 export interface GenerateOptions {
@@ -709,6 +721,10 @@ export interface GenerateOptions {
   readonly count?: number;
   /** 直前の chunk の末尾（無限モードで境界の連続を防ぐ）。 */
   readonly recentHistory?: readonly RecentEntry[];
+  /** このセッションですでに出した問題数。`id` を chunk をまたいで一意にする。 */
+  readonly indexOffset?: number;
+  /** 出題の作り方の版。新しく出題するときは必ず `SAMPLER_VERSION` を渡す。 */
+  readonly sampler?: number;
 }
 
 export interface SamplingReport {
@@ -743,14 +759,18 @@ interface Slot {
 
 function normalizeReviewTargets(
   targets: readonly (ReviewTarget | number)[] | undefined,
+  sampler: number,
 ): ReviewTarget[] {
-  if (!targets) return [];
-  return targets.map((target) =>
-    typeof target === 'number' ? reviewTargetFromScore(target) : target,
-  );
+  return (targets ?? []).map((item) => {
+    const target = typeof item === 'number' ? reviewTargetFromScore(item) : item;
+    return sampler < 2 ? target : { ...target, learningTags: reviewTagsOf(target) };
+  });
 }
 
-function reviewScoreOf(candidate: Candidate, targets: readonly ReviewTarget[]): number {
+export function reviewScoreOf(
+  candidate: Pick<Candidate, 'kind' | 'problemKey' | 'category' | 'tags' | 'startRemaining'>,
+  targets: readonly ReviewTarget[],
+): number {
   let best = 0;
   for (const target of targets) {
     if (target.kind !== null && target.kind !== candidate.kind) continue;
@@ -869,8 +889,10 @@ function planSlots(input: {
   readonly availableKinds: readonly TrainingKind[];
   readonly reviewTargets: readonly ReviewTarget[];
   readonly random: RandomSource;
+  readonly recentKinds: readonly TrainingKind[];
+  readonly sampler: number;
 }): { slots: Slot[]; quotaNormalizedCount: number; firstDartShortfall: number } {
-  const { settings, count, all, availableKinds, reviewTargets, random } = input;
+  const { settings, count, all, availableKinds, reviewTargets, random, recentKinds, sampler } = input;
   let quotaNormalizedCount = 0;
   let firstDartShortfall = 0;
 
@@ -904,7 +926,7 @@ function planSlots(input: {
         quotaNormalizedCount += 1;
       }
       total = usable.reduce((sum, kind) => sum + adjusted[kind], 0);
-      kindSequence = orderedBag(adjusted, usable, random, 2);
+      kindSequence = orderedBag(adjusted, usable, random, 2, sampler < 2 ? [] : recentKinds);
     }
   } else {
     kindSequence = Array.from({ length: count }, () => settings.mode as TrainingKind);
@@ -1175,7 +1197,7 @@ function planSlots(input: {
   //
   // 復習枠を決めたあとに並べる。復習枠の難易度は quota ではなく
   // 「配られる復習候補」で決まるので、先に並べると計画と実際がずれる。
-  let ordered = repairSlotOrder(slots, all, count, reviewTargets);
+  let ordered = repairSlotOrder(slots, all, count, reviewTargets, sampler);
   if (!ordered) {
     // 復習候補の難易度によっては、その多重集合では出題順の制約を満たす並びが
     // 存在しない（例: HARD が 7 問になると、HARD 3 連続を避けて並べられない）。
@@ -1186,7 +1208,7 @@ function planSlots(input: {
       .filter((index) => index >= 0);
     for (let n = reviewed.length - 1; n >= 0 && !ordered; n -= 1) {
       slots[reviewed[n]].review = false;
-      ordered = repairSlotOrder(slots, all, count, reviewTargets);
+      ordered = repairSlotOrder(slots, all, count, reviewTargets, sampler);
     }
   }
 
@@ -1202,7 +1224,7 @@ export function generateQuestionsWithReport(options: GenerateOptions): {
   questions: TrainingQuestion[];
   report: SamplingReport;
 } {
-  const { settings, seed } = options;
+  const { settings, seed, indexOffset = 0, sampler = 1 } = options;
   const count = settings.questionCount ?? options.count ?? 10;
   const random = createRandom(seed);
   const pools = buildPools(settings);
@@ -1231,7 +1253,7 @@ export function generateQuestionsWithReport(options: GenerateOptions): {
   const all = candidatesOf(pools);
   if (all.length === 0) return { questions: [], report: emptyReport };
 
-  const reviewTargets = normalizeReviewTargets(options.reviewTargets);
+  const reviewTargets = normalizeReviewTargets(options.reviewTargets, sampler);
   const { slots, quotaNormalizedCount, firstDartShortfall } = planSlots({
     settings,
     count,
@@ -1239,8 +1261,9 @@ export function generateQuestionsWithReport(options: GenerateOptions): {
     availableKinds,
     reviewTargets,
     random,
+    recentKinds: (options.recentHistory ?? []).map((item) => item.kind),
+    sampler,
   });
-
 
   // --- 4. 選択 -------------------------------------------------------------
   const buckets = createBucketIndex(all, random);
@@ -1508,10 +1531,10 @@ export function generateQuestionsWithReport(options: GenerateOptions): {
     if (chosen.trivial) trivialCount += 1;
     if (chosen.directOneDart) directCount += 1;
 
-    const question = chosen.build(index);
+    const question = chosen.build(indexOffset + index);
     questions.push(question);
     difficulties.push(chosen.difficulty);
-    recent.push({ problemKey: chosen.problemKey, contextKey: chosen.contextKey });
+    recent.push({ problemKey: chosen.problemKey, contextKey: chosen.contextKey, kind: chosen.kind });
   }
 
   return {
@@ -1584,5 +1607,6 @@ export function recentTailOf(
   return questions.slice(-size).map((question) => ({
     problemKey: question.problemKey,
     contextKey: contextKeyOf(question),
+    kind: question.kind,
   }));
 }

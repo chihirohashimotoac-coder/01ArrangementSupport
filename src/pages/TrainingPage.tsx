@@ -15,10 +15,12 @@ import { MAX_CHECKOUT, MAX_SETUP_REMAINING } from '../domain/checkoutRules';
 import {
   DEFAULT_TRAINING_SETTINGS,
   canGenerateQuestions,
+  normalizeTrainingSettings,
   type TrainingMode,
   type TrainingQuestion,
   type TrainingSettings,
 } from '../engine/training/questions';
+import { SAMPLER_VERSION } from '../engine/training/model';
 import { generateQuestions, recentTailOf } from '../engine/training/sampling';
 import { gradeAnswer, type GradeResult } from '../engine/training/grade';
 import { buildFeedback, type TrainingFeedback } from '../engine/training/feedback';
@@ -135,23 +137,74 @@ export interface TrainingPageProps {
   readonly onSessionActiveChange?: (active: boolean) => void;
 }
 
+/** いまの学習履歴から、次のまとまりの生成条件を決める。 */
+function newChunk(count: number): TrainingChunk {
+  return {
+    seed: Date.now() % 2147483647,
+    reviewTargets: reviewTargetsOf(computeStats(loadHistory())),
+    count,
+    sampler: SAMPLER_VERSION,
+  };
+}
+
+/**
+ * 出題列へ 1 まとまりを足す。開始・無限モードの追加・再開のすべてで使い、同じ条件からは同じ並びを作る。
+ * 末尾 5 問を渡し、まとまりの境目で同じ問題や同じ種別が続かないようにする。
+ */
+function appendChunk(
+  settings: TrainingSettings,
+  questions: readonly TrainingQuestion[],
+  chunk: TrainingChunk,
+): TrainingQuestion[] {
+  const more = generateQuestions({
+    settings,
+    ...chunk,
+    recentHistory: recentTailOf(questions, 5),
+    indexOffset: questions.length,
+  });
+  return [...questions, ...more];
+}
+
 /** 生成条件から、保存前と同じ出題列を作り直す（同じ seed からは同じ並びになる）。 */
 function rebuildQuestions(
   settings: TrainingSettings,
   chunks: readonly TrainingChunk[],
 ): TrainingQuestion[] {
-  let questions: TrainingQuestion[] = [];
-  chunks.forEach((chunk, index) => {
-    const more = generateQuestions({
-      settings,
-      seed: chunk.seed,
-      reviewTargets: chunk.reviewTargets,
-      count: chunk.count,
-      ...(index === 0 ? {} : { recentHistory: recentTailOf(questions, 5) }),
-    });
-    questions = [...questions, ...more];
-  });
-  return questions;
+  return chunks.reduce<TrainingQuestion[]>(
+    (questions, chunk) => appendChunk(settings, questions, chunk),
+    [],
+  );
+}
+
+/**
+ * 出題範囲の数値の欄。打っている途中の空欄はそのまま見せ、設定は編集を始める前の値へ戻す。
+ * 小数と逆順は、開始時に整数の min <= max へ揃える。
+ */
+function RangeInput(props: {
+  readonly label: string;
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly onChange: (value: number) => void;
+}) {
+  const [edit, setEdit] = useState<{ readonly text: string; readonly before: number } | null>(null);
+  return (
+    <input
+      type="number"
+      inputMode="numeric"
+      min={props.min}
+      max={props.max}
+      value={edit?.text ?? props.value}
+      aria-label={props.label}
+      onChange={(event) => {
+        const text = event.target.value;
+        const before = edit?.before ?? props.value;
+        setEdit({ text, before });
+        props.onChange(text === '' ? before : Number(text));
+      }}
+      onBlur={() => setEdit(null)}
+    />
+  );
 }
 
 /** 出題中の設定の 1 行要約。 */
@@ -251,13 +304,11 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
     question?.format === 'setup-adjustment' || question?.format === 'setup-first-dart';
   const aimNumberPrefix = question?.format === 'setup-first-dart' ? 'T' : 'S';
 
-  const startSession = useCallback((nextSettings: TrainingSettings) => {
-    const chunk: TrainingChunk = {
-      seed: Date.now() % 2147483647,
-      reviewTargets: reviewTargetsOf(computeStats(loadHistory())),
-      count: nextSettings.questionCount ?? 10,
-    };
-    const questions = generateQuestions({ settings: nextSettings, ...chunk });
+  const startSession = useCallback((entered: TrainingSettings) => {
+    const nextSettings = normalizeTrainingSettings(entered);
+    setSettings(nextSettings);
+    const chunk = newChunk(nextSettings.questionCount ?? 10);
+    const questions = appendChunk(nextSettings, [], chunk);
     setSession({ questions, index: 0, settings: nextSettings, chunks: [chunk] });
     setResumable(null);
     scrollToStage.current = true;
@@ -328,21 +379,11 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
       const nextIndex = current.index + 1;
       if (nextIndex < current.questions.length) return { ...current, index: nextIndex };
       // 無限モードでは追加生成する（開始時の設定で生成する）。
-      // 直前 chunk の末尾 5 問を渡し、chunk 境界で同じ問題が続かないようにする。
       if (current.settings.questionCount === null) {
-        const chunk: TrainingChunk = {
-          seed: Date.now() % 2147483647,
-          reviewTargets: reviewTargetsOf(computeStats(loadHistory())),
-          count: 10,
-        };
-        const more = generateQuestions({
-          settings: current.settings,
-          ...chunk,
-          recentHistory: recentTailOf(current.questions, 5),
-        });
+        const chunk = newChunk(10);
         return {
           ...current,
-          questions: [...current.questions, ...more],
+          questions: appendChunk(current.settings, current.questions, chunk),
           index: nextIndex,
           chunks: [...current.chunks, chunk],
         };
@@ -581,33 +622,23 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
             <label>
               <span>CHECKOUT 出題範囲</span>
               <span className="training__range">
-                <input
-                  type="number"
-                  inputMode="numeric"
+                <RangeInput
+                  label="CHECKOUT 最小値"
                   min={2}
                   max={MAX_CHECKOUT}
                   value={settings.checkoutRange.min}
-                  aria-label="CHECKOUT 最小値"
-                  onChange={(event) =>
-                    setSettings((value) => ({
-                      ...value,
-                      checkoutRange: { ...value.checkoutRange, min: Number(event.target.value) },
-                    }))
+                  onChange={(min) =>
+                    setSettings((value) => ({ ...value, checkoutRange: { ...value.checkoutRange, min } }))
                   }
                 />
                 <span aria-hidden="true">〜</span>
-                <input
-                  type="number"
-                  inputMode="numeric"
+                <RangeInput
+                  label="CHECKOUT 最大値"
                   min={2}
                   max={MAX_CHECKOUT}
                   value={settings.checkoutRange.max}
-                  aria-label="CHECKOUT 最大値"
-                  onChange={(event) =>
-                    setSettings((value) => ({
-                      ...value,
-                      checkoutRange: { ...value.checkoutRange, max: Number(event.target.value) },
-                    }))
+                  onChange={(max) =>
+                    setSettings((value) => ({ ...value, checkoutRange: { ...value.checkoutRange, max } }))
                   }
                 />
               </span>
@@ -616,33 +647,23 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
             <label>
               <span>SETUP 出題範囲</span>
               <span className="training__range">
-                <input
-                  type="number"
-                  inputMode="numeric"
+                <RangeInput
+                  label="SETUP 最小値"
                   min={171}
                   max={MAX_SETUP_REMAINING}
                   value={settings.setupRange.min}
-                  aria-label="SETUP 最小値"
-                  onChange={(event) =>
-                    setSettings((value) => ({
-                      ...value,
-                      setupRange: { ...value.setupRange, min: Number(event.target.value) },
-                    }))
+                  onChange={(min) =>
+                    setSettings((value) => ({ ...value, setupRange: { ...value.setupRange, min } }))
                   }
                 />
                 <span aria-hidden="true">〜</span>
-                <input
-                  type="number"
-                  inputMode="numeric"
+                <RangeInput
+                  label="SETUP 最大値"
                   min={171}
                   max={MAX_SETUP_REMAINING}
                   value={settings.setupRange.max}
-                  aria-label="SETUP 最大値"
-                  onChange={(event) =>
-                    setSettings((value) => ({
-                      ...value,
-                      setupRange: { ...value.setupRange, max: Number(event.target.value) },
-                    }))
+                  onChange={(max) =>
+                    setSettings((value) => ({ ...value, setupRange: { ...value.setupRange, max } }))
                   }
                 />
               </span>
@@ -992,7 +1013,13 @@ export function TrainingPage({ onContextChange, onSessionActiveChange }: Trainin
                   reasons={result.bestCheckout.reasons.map((reason) => ({ ...reason }))}
                 />
               )}
-              {result.bestSetup && result.bestSetup.key !== result.setupEvaluation?.key && (
+              {/* 1 投調整で答えるのは番号なので、同じ番号なら着弾の面（S / T）が違ってもカードを重ねない。 */}
+              {result.bestSetup &&
+                result.bestSetup.key !== result.setupEvaluation?.key &&
+                !(
+                  question.format === 'setup-adjustment' &&
+                  result.bestSetup.darts[0].baseNumber === result.setupEvaluation?.darts[0].baseNumber
+                ) && (
                 <RouteCard
                   testId="training-best-route"
                   badge={

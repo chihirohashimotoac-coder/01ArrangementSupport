@@ -242,6 +242,32 @@ export interface ReviewTarget {
   readonly weight: number;
 }
 
+/** その形式の全問に付く目印。「何が苦手か」を表さないので、復習の一致には使わない。 */
+const MARKER_TAGS: readonly string[] = [
+  LEARNING_TAGS.bogeyAvoidance,
+  LEARNING_TAGS.aboveCheckoutRange,
+  LEARNING_TAGS.thirdDartAdjust,
+  LEARNING_TAGS.lastDartAdjustment,
+  LEARNING_TAGS.avoidBogeyOnLastDart,
+  LEARNING_TAGS.decisionRequired,
+  LEARNING_TAGS.firstDartSafety,
+  LEARNING_TAGS.singleMissTenpaiSafe,
+  LEARNING_TAGS.avoidSingleMissDeadEnd,
+];
+
+/**
+ * 技術を表すが、1 投調整のほぼ全問（58 問中 58 問・52 問）に付くタグ。
+ * 正答率から苦手と分かったときは復習に使い、1 問の誤答だけからは広げない。
+ */
+const BROAD_TAGS: readonly string[] = [LEARNING_TAGS.digits0147, LEARNING_TAGS.sameNumberWorse];
+
+/** 復習の一致に使えるタグだけを残す。 */
+export function reviewTagsOf(target: Pick<ReviewTarget, 'problemKey' | 'learningTags'>): string[] {
+  return target.learningTags.filter(
+    (tag) => !MARKER_TAGS.includes(tag) && (target.problemKey === null || !BROAD_TAGS.includes(tag)),
+  );
+}
+
 /** 残り点だけの legacy 復習対象を ReviewTarget へ変換する。 */
 export function reviewTargetFromScore(remaining: number, weight = 1): ReviewTarget {
   return {
@@ -253,3 +279,13 @@ export function reviewTargetFromScore(remaining: number, weight = 1): ReviewTarg
     weight,
   };
 }
+
+/**
+ * 出題の作り方の版。途中経過は出題そのものではなく生成条件だけを保存するので、
+ * 並びが変わる直しを入れたら版を上げ、保存した版のまま作り直せるようにする。
+ *
+ *   1: 版を保存していなかったころ（省略時）
+ *   2: 復習を全問共通のタグで広げない / 末尾の HARD を復習枠に頼らない /
+ *      無限モードの境目でも同じ種別を 3 問続けない
+ */
+export const SAMPLER_VERSION = 2;

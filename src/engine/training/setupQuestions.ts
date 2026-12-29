@@ -570,13 +570,21 @@ function tagsOfAdjustment(candidate: {
   return [...tags].sort();
 }
 
-function clampSetupRange(range: { min: number; max: number }): { min: number; max: number } {
-  const lo = Math.min(range.min, range.max);
-  const hi = Math.max(range.min, range.max);
-  return {
-    min: Math.min(Math.max(lo, 171), MAX_SETUP_REMAINING),
-    max: Math.min(Math.max(hi, 171), MAX_SETUP_REMAINING),
-  };
+/** 出題範囲を、[lowest, highest] に収まる min <= max の整数へ直す。 */
+export function clampRange(
+  range: { readonly min: number; readonly max: number },
+  lowest: number,
+  highest: number,
+): { min: number; max: number } {
+  const clamp = (value: number): number => Math.min(Math.max(value, lowest), highest);
+  const from = Math.ceil(Math.min(range.min, range.max));
+  const to = Math.floor(Math.max(range.min, range.max));
+  // 整数を挟まない範囲（100.2〜100.8）では from > to になるので、両隣の整数を使う。
+  return { min: clamp(Math.min(from, to)), max: clamp(Math.max(from, to)) };
+}
+
+export function clampSetupRange(range: { min: number; max: number }): { min: number; max: number } {
+  return clampRange(range, 171, MAX_SETUP_REMAINING);
 }
 
 const adjustmentCache = new Map<string, readonly SetupAdjustmentCandidate[]>();
@@ -820,13 +828,14 @@ export function setupFirstDartOptions(start: number): readonly SetupFirstDartOpt
   );
 
   const bestSafeScore = drafts.find((draft) => draft.singleMissSafe)?.bestRoute.score ?? null;
-  const options: SetupFirstDartOption[] = drafts.map((draft) => ({
-    ...draft,
-    grade:
+  const options: SetupFirstDartOption[] = drafts.map((draft) => {
+    const grade =
       draft.singleMissSafe && isScoringPlanState(start, DARTS_PER_VISIT)
         ? draft.bestRoute.grade
-        : gradeOfFirstDart(draft.singleMissSafe, draft.bestRoute.score, bestSafeScore),
-  }));
+        : gradeOfFirstDart(draft.singleMissSafe, draft.bestRoute.score, bestSafeScore);
+    // 安全な代替は正解なので、C（外すとテンパイを失う的）とは分ける。下限は B。
+    return { ...draft, grade: draft.singleMissSafe && grade === 'C' ? 'B' : grade };
+  });
 
   firstDartOptionCache.set(start, options);
   return options;
