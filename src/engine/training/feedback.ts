@@ -104,9 +104,8 @@ export function recommendedAnswerOf(question: TrainingQuestion): readonly Dart[]
 /**
  * SETUP 1 投調整で、推奨以外にも成立する回答（上位のみ）。
  *
- * 並び順は既存の SETUP ランキング（`rankSetupRoutes`）に従う。
- * 得点順に並べると「T20 → 残り 122」が先頭に来てしまい、
- * 「最後の 1 投は細かくずらして整える」という教材の意図から離れる。
+ * 実戦で狙う得点の高い番号から並べる（179 なら 18、192 なら 20・19）。
+ * 番号の小さい順だと、18〜20 が使える場面でも 9 や 12 だけが出てしまう。
  */
 export function alternativeAdjustments(
   question: TrainingQuestion,
@@ -118,7 +117,7 @@ export function alternativeAdjustments(
   const current = question.currentRemaining;
   const recommendedNumber = requireDart(recommendedId === '' ? 'S20' : recommendedId).baseNumber;
   const texts: string[] = [];
-  for (const aimNumber of acceptedAimNumbersOf(current)) {
+  for (const aimNumber of [...acceptedAimNumbersOf(current)].reverse()) {
     if (aimNumber === recommendedNumber) continue;
     texts.push(`${aimNumber} → ${wedgeLandingsOf(current, `S${aimNumber}`).map(landingTextJa).join(' / ')}`);
     if (texts.length >= limit) break;

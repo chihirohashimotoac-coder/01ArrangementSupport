@@ -1,10 +1,11 @@
 /** TRAINING の制限時間・表記・保存できない端末での学習履歴。 */
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_TRAINING_SETTINGS, type TrainingSettings } from '../engine/training/questions';
+import { SAMPLER_VERSION } from '../engine/training/model';
 import { generateQuestions } from '../engine/training/sampling';
 import { clearHistory } from '../storage/trainingHistory';
-import { saveTrainingSession } from '../storage/sessionResume';
+import { loadTrainingSession, saveTrainingSession } from '../storage/sessionResume';
 import { TrainingPage } from './TrainingPage';
 
 beforeEach(() => window.localStorage.clear());
@@ -106,5 +107,103 @@ describe('学習履歴を保存できない端末', () => {
     fireEvent.click(screen.getByTestId('clear-history'));
     fireEvent.click(screen.getByTestId('confirm-clear-history-confirm'));
     expect(screen.queryByTestId('training-history-unsaved')).toBeNull();
+  });
+});
+
+describe('出題範囲の入力', () => {
+  const field = (name: string) => screen.getByLabelText<HTMLInputElement>(name);
+  const type = (name: string, value: string) => fireEvent.change(field(name), { target: { value } });
+  function openSettings() {
+    const view = render(<TrainingPage />);
+    fireEvent.click(screen.getByRole('button', { name: '詳細設定' }));
+    return view;
+  }
+
+  it.each(['CHECKOUT 最小値', 'CHECKOUT 最大値', 'SETUP 最小値', 'SETUP 最大値'])(
+    '%s を消しても 0 にならず、空欄のまま打ち直せる。空のまま離れると元の値へ戻る',
+    (name) => {
+      openSettings();
+      const before = field(name).value;
+      type(name, '');
+      expect(field(name).value).toBe('');
+      expect(screen.queryByTestId('training-unusable')).toBeNull();
+      fireEvent.blur(field(name));
+      expect(field(name).value).toBe(before);
+      type(name, '200');
+      fireEvent.blur(field(name));
+      expect(field(name).value).toBe('200');
+    },
+  );
+
+  it('最小値 > 最大値で始めても、min <= max の整数に直して保存し、再開できる', () => {
+    const first = openSettings();
+    type('CHECKOUT 最小値', '120');
+    type('CHECKOUT 最大値', '60');
+    fireEvent.click(screen.getByTestId('start-training'));
+    const saved = loadTrainingSession();
+    expect(saved?.settings.checkoutRange).toEqual({ min: 60, max: 120 });
+    const left = screen.getByTestId('status-left').textContent;
+    first.unmount();
+
+    render(<TrainingPage />);
+    fireEvent.click(screen.getByTestId('training-resume-apply'));
+    expect(screen.getByTestId('status-left').textContent).toBe(left);
+  });
+
+  it('小数を打っても、整数の範囲で始めて再開できる', () => {
+    const first = openSettings();
+    type('CHECKOUT 最小値', '60');
+    type('CHECKOUT 最小値', '60.5');
+    fireEvent.click(screen.getByTestId('start-training'));
+    expect(loadTrainingSession()?.settings.checkoutRange).toEqual({ min: 60, max: 170 });
+    first.unmount();
+    render(<TrainingPage />);
+    expect(screen.getByTestId('training-resume')).toBeInTheDocument();
+  });
+});
+
+describe('1 投調整の結果', () => {
+  const settings: TrainingSettings = { ...DEFAULT_TRAINING_SETTINGS, mode: 'setup', questionCount: 10 };
+
+  it('おすすめと同じ番号で正解したら、番号だけで書き、カードは 1 枚にする。違う番号なら 2 枚', () => {
+    const questions = generateQuestions({ settings, seed: 1, count: 10, reviewTargets: [] });
+    // S・T のどちらに入っても上がれる問題（答えは S 面の Dart、おすすめは T 面の Dart）。
+    const index = questions.findIndex(
+      (q) => q.format === 'setup-adjustment' && q.expectedAnswer[0].startsWith('T') && !q.promptJa.includes('トリプルに入ったとき'),
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
+    const best = Number(questions[index].expectedAnswer[0].slice(1));
+    const answer = (n: number) => {
+      resume(settings, 1, index);
+      fireEvent.click(screen.getByTestId(`wedge-${n}`));
+      fireEvent.click(screen.getByTestId('training-submit'));
+    };
+    answer(best);
+    const headingOf = (testId: string) => screen.getByTestId(testId).querySelector('.training__compare-route')?.textContent;
+    expect(headingOf('training-your-answer')).toBe(`${best}`);
+    expect(headingOf('training-recommended')).toBe(`${best}`);
+    expect(screen.getByTestId('training-answer-route')).toBeInTheDocument();
+    expect(screen.queryByTestId('training-best-route')).toBeNull();
+    cleanup();
+    answer(best === 1 ? 2 : 1);
+    expect(screen.getByTestId('training-best-route')).toBeInTheDocument();
+  });
+});
+
+describe('途中経過に残す出題の版', () => {
+  it('新しい出題は版を付けて保存する。無限モードで次のまとまりへ進んでも、同じ並びで再開できる', () => {
+    resume({ ...DEFAULT_TRAINING_SETTINGS, mode: 'mixed', questionCount: null }, 1, 9);
+    fireEvent.click(screen.getByTestId('wedge-20'));
+    fireEvent.click(screen.getByTestId('training-submit'));
+    fireEvent.click(screen.getByTestId('training-next'));
+    const chunks = loadTrainingSession()!.chunks;
+    // 更新前に始めたまとまりには印が無いまま、追加したまとまりにだけ付く。
+    expect(chunks.map((chunk) => chunk.sampler)).toEqual([undefined, SAMPLER_VERSION]);
+    const shown = screen.getByTestId('status-left').textContent;
+    cleanup();
+    render(<TrainingPage />);
+    fireEvent.click(screen.getByTestId('training-resume-apply'));
+    expect(screen.getByTestId('status-left').textContent).toBe(shown);
+    expect(screen.getByTestId('training-progress')).toHaveTextContent('11 問目');
   });
 });

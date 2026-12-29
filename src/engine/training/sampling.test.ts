@@ -2,17 +2,22 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_TRAINING_SETTINGS, type TrainingSettings } from './questions';
 import {
   difficultyQuota,
-  generateQuestions,
-  generateQuestionsWithReport,
+  generateQuestionsWithReport as generateWithReport,
   modeQuota,
   plannedSetupCategoryQuota,
   recentTailOf,
   setupCategoryQuota,
   setupFirstDartCount,
+  type GenerateOptions,
 } from './sampling';
 import { buildPools } from './questions';
-import { contextKeyOf, type SetupCategory, type TrainingQuestion } from './model';
+import { SAMPLER_VERSION, contextKeyOf, type SetupCategory, type TrainingQuestion } from './model';
 import { setupAdjustmentCandidates } from './setupQuestions';
+
+/** 新しく出題するときの版で作る（版の無い旧ルールは setupAnswerability.test.ts が確かめる）。 */
+const generateQuestionsWithReport = (options: GenerateOptions) =>
+  generateWithReport({ sampler: SAMPLER_VERSION, ...options });
+const generateQuestions = (options: GenerateOptions) => generateQuestionsWithReport(options).questions;
 
 /*
  * 出題候補は全残り点を総当たりして作り、最初の 1 回だけ数秒かかる（以後はキャッシュ）。

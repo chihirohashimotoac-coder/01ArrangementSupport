@@ -14,6 +14,7 @@ import { findDart } from '../domain/dart';
 import { DARTS_PER_VISIT, isCheckoutable } from '../domain/checkoutRules';
 import type { FailureCode } from '../engine/training/grade';
 import {
+  reviewTagsOf,
   reviewTargetFromScore,
   type ContextualThrow,
   type ReviewTarget,
@@ -500,6 +501,8 @@ export function reviewTargetsOf(stats: TrainingStats, limit = 12): ReviewTarget[
 
   for (const item of stats.byLearningTag) {
     if (item.attempts < 2 || item.accuracy >= 0.7) continue;
+    // 全問に付く目印は何も絞れないので、件数の上限（limit）を使わせない。
+    if (reviewTagsOf({ problemKey: null, learningTags: [item.key] }).length === 0) continue;
     push(
       {
         kind: null,

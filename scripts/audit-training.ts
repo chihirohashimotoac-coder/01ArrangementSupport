@@ -17,17 +17,27 @@ import {
   type TrainingSettings,
 } from '../src/engine/training/questions';
 import {
-  generateQuestions,
-  generateQuestionsWithReport,
+  generateQuestionsWithReport as generateWithReport,
   modeQuota,
   plannedSetupCategoryQuota,
   setupFirstDartCount,
+  type GenerateOptions,
 } from '../src/engine/training/sampling';
-import type { SetupCategory } from '../src/engine/training/model';
 import { gradeAnswer } from '../src/engine/training/grade';
 import { recommendedAnswerOf } from '../src/engine/training/feedback';
 import { AIM_NUMBERS } from '../src/engine/training/setupQuestions';
-import { contextKeyOf, type TrainingKind, type TrainingQuestion } from '../src/engine/training/model';
+import {
+  SAMPLER_VERSION,
+  contextKeyOf,
+  type SetupCategory,
+  type TrainingKind,
+  type TrainingQuestion,
+} from '../src/engine/training/model';
+
+/** 新しく出題するときの版で監査する。 */
+const generateQuestionsWithReport = (options: GenerateOptions) =>
+  generateWithReport({ sampler: SAMPLER_VERSION, ...options });
+const generateQuestions = (options: GenerateOptions) => generateQuestionsWithReport(options).questions;
 
 const PREMIUM_LEAVES = [160, 161, 164, 167, 170] as const;
 

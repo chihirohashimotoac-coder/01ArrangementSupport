@@ -85,14 +85,12 @@ describe('固定テスト（指示書 §4.2）', () => {
     expect(hint(282)).toContain('262 / 残り 2 本');
   });
 
-  it.each([
-    [adjust(226, 'S20', 'S20'), 19, [19, 16], [20]],
-    [adjust(303, 'T19', 'T19'), 19, [19], [20]],
-    [adjust(303, 'T20', 'T20'), 19, [19], [20]],
-    ...[18, 19, 20, 18, 19, 20, 18, 19].map(
-      (n, i) => [adjust(302 + i, 'T20', 'T20'), n, [n], []] as [TrainingQuestion, number, number[], number[]],
-    ),
-  ])('1 投調整 $startRemaining → $currentRemaining: 推奨 %i', (q, model, right, wrong) => {
+  it.each<{ q: TrainingQuestion; model: number; right: number[]; wrong: number[] }>([
+    { q: adjust(226, 'S20', 'S20'), model: 19, right: [19, 16], wrong: [20] },
+    { q: adjust(303, 'T19', 'T19'), model: 19, right: [19], wrong: [20] },
+    { q: adjust(303, 'T20', 'T20'), model: 19, right: [19], wrong: [20] },
+    ...[18, 19, 20, 18, 19, 20, 18, 19].map((n, i) => ({ q: adjust(302 + i, 'T20', 'T20'), model: n, right: [n], wrong: [] })),
+  ])('1 投調整 $q.startRemaining → $q.currentRemaining: 推奨 $model', ({ q, model, right, wrong }) => {
     expect(modelOf(q)).toBe(model);
     const correct = correctNumbers(q);
     expect(correct).toEqual(expect.arrayContaining(right));
