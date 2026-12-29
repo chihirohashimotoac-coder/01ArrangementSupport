@@ -32,7 +32,7 @@ export function writeJson(key: string, value: unknown): boolean {
   }
 }
 
-/** 書き込めなくても、アプリを開いている間は値を保つ（設定・学習履歴用）。 */
+/** 書き込めなくても、アプリを開いている間は値を保つ（設定用）。 */
 export function writeOrKeep(key: string, value: unknown): boolean {
   if (writeJson(key, value)) return true;
   unsaved.set(key, value);

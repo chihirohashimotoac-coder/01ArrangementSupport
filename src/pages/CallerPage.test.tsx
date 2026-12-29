@@ -49,6 +49,16 @@ describe('CallerPage', () => {
     expect(screen.queryByTestId('caller-suspended')).toBeNull();
   });
 
+  it('設定でも練習中でも、画面の見出し（h1）が 1 つある', async () => {
+    vi.useFakeTimers();
+    render(<CallerPage controller={new CallerController(new MemoryCallerStore())} />);
+    await settle();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('caller-start'));
+    await settle();
+    expect(screen.getByTestId('caller-play')).toContainElement(screen.getByRole('heading', { level: 1, name: 'CALLER の練習' }));
+  });
+
   it('Phase 4 監査 1/3 Minor 1: 最後の GAME SHOT の確定表示（0.6 秒）の間も、結果の保存中を表示する', async () => {
     vi.useFakeTimers();
     const store = new MemoryCallerStore();

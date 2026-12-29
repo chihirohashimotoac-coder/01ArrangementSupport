@@ -176,6 +176,26 @@ describe('restoreHistory（履歴の検証）', () => {
     expect(restoreHistory({ ...finished, status: 'active' }, [], finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
   });
 
+  it('読むたびに値が変わる明細・試合（getter）は corrupt', () => {
+    const { session, visits } = played(2);
+    const finished = { ...clone(session), status: 'aborted' };
+    const flip = <T,>(value: T) => {
+      let reads = 0;
+      return { enumerable: true, get: () => ((reads += 1) < 9 ? value : null) };
+    };
+    const field = clone(visits);
+    Object.defineProperty(field[0], 'visit', flip(field[0].visit));
+    const element = clone(visits);
+    Object.defineProperty(element, 0, flip(element[0]));
+    const match = clone(finished);
+    Object.defineProperty(match, 'settings', flip(match.settings));
+    expect([
+      restoreHistory(finished, field, finished.sessionId),
+      restoreHistory(finished, element, finished.sessionId),
+      restoreHistory(match, clone(visits), finished.sessionId),
+    ]).toEqual(Array(3).fill({ ok: false, reason: 'corrupt' }));
+  });
+
   it('監査 3/3 Major 4: 明細の末尾だけが欠けた履歴は、連番が続いていても読めない（completedVisits と件数の一致）', () => {
     const { session, visits } = played(2);
     const finished = { ...clone(session), status: 'aborted' };

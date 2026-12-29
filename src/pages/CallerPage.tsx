@@ -717,6 +717,7 @@ function CallerPlayView({
 
   return (
     <section ref={top} className="caller caller--play" data-count={players} data-testid="caller-play" aria-label="CALLER の練習">
+      <h1 className="visually-hidden">CALLER の練習</h1>
       <div className="caller__scoreboard" data-testid="caller-scoreboard">
         <p className="caller__leg" data-testid="caller-leg">
           Leg {session.called.leg}

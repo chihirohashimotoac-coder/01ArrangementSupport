@@ -357,6 +357,37 @@ describe('保存できない端末（容量超過・プライベートブラウ�
     expect(JSON.parse(window.localStorage.getItem(TRAINING_HISTORY_KEY)!).records).toHaveLength(4);
   });
 
+  it('読み書きとも一時的に失敗しても、直ったあとの保存で以前の学習履歴を消さない', () => {
+    appendRecord(record({ id: 'a' }));
+    const write = failWrites();
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    appendRecord(record({ id: 'b' }));
+    expect(loadHistory().records.map((item) => item.id)).toEqual(['b']);
+    write.mockRestore();
+    read.mockRestore();
+    expect(loadHistory().records.map((item) => item.id)).toEqual(['a', 'b']);
+    appendRecord(record({ id: 'c' }));
+    expect(isHistoryUnsaved()).toBe(false);
+    expect(JSON.parse(window.localStorage.getItem(TRAINING_HISTORY_KEY)!).records.map((item: TrainingRecord) => item.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('端末から消せなかった履歴は、そのあとの記録と一緒に戻ってこない', () => {
+    appendRecord(record({ id: 'a' }));
+    const remove = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    const write = failWrites();
+    clearHistory();
+    appendRecord(record({ id: 'b' }));
+    expect(loadHistory().records.map((item) => item.id)).toEqual(['b']);
+    remove.mockRestore();
+    write.mockRestore();
+    appendRecord(record({ id: 'c' }));
+    expect(JSON.parse(window.localStorage.getItem(TRAINING_HISTORY_KEY)!).records.map((item: TrainingRecord) => item.id)).toEqual(['b', 'c']);
+  });
+
   it('保存できていない学習履歴も、消去したら残らない', () => {
     failWrites();
     appendRecord(record());

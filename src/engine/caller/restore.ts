@@ -126,6 +126,20 @@ function isAnswerSide(r: Obj, limit: number | null): boolean {
   );
 }
 
+/**
+ * 明細を複製して連番の順に並べる（素のデータでなければ null）。配列の添字も、値を読む前に記述子で調べる
+ * （空き要素と getter を拒否し、調べた値だけを使う）。
+ */
+function cloneVisits(savedVisits: readonly unknown[]): unknown[] | null {
+  const checked: unknown[] = [];
+  for (let i = 0; i < savedVisits.length; i += 1) {
+    const d = Object.getOwnPropertyDescriptor(savedVisits, i);
+    if (d === undefined || !('value' in d) || !isPlainData(d.value)) return null;
+    checked.push(d.value);
+  }
+  return structuredClone(checked).sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
+}
+
 /** 進行中の試合を検証する（rawVisits は保存先の明細。順不同でよい）。 */
 export function restoreSession(raw: unknown, rawVisits: readonly unknown[]): RestoreResult {
   try {
@@ -163,15 +177,8 @@ function restoreChecked(savedSession: unknown, savedVisits: readonly unknown[]):
   const limit = session.settings.timeLimitSeconds;
   const saved = restored.state;
 
-  // 配列の添字も、値を読む前に記述子で調べる（空き要素と getter を拒否し、調べた値だけを使う）
-  const checked: unknown[] = [];
-  for (let i = 0; i < savedVisits.length; i += 1) {
-    const d = Object.getOwnPropertyDescriptor(savedVisits, i);
-    if (d === undefined || !('value' in d) || !isPlainData(d.value)) return { ok: false, reason: 'corrupt' };
-    checked.push(d.value);
-  }
-  const visits = structuredClone(checked).sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
-  if (visits.length !== session.completedVisits) return { ok: false, reason: 'corrupt' };
+  const visits = cloneVisits(savedVisits);
+  if (visits === null || visits.length !== session.completedVisits) return { ok: false, reason: 'corrupt' };
 
   // 設定と seed から再生する（設定と真の状態の食い違い・明細の改変・表示位置の改変を検出する）
   let match: CallerMatchState = createMatch({ players: session.settings.abilities.map((ability) => ({ ability })), bestOf: session.settings.bestOf }, saved.seed);
@@ -290,9 +297,10 @@ function isVisitShape(v: unknown, players: number): boolean {
  * sessionId は保存先で引いたキー。中の試合の sessionId と食い違う記録は壊れている（別の記録を指してしまう）。
  * 明細は 1 からの連番で、件数が保存した completedVisits と一致すること（末尾だけの欠損も読めない記録にする）。
  */
-export function restoreHistory(raw: unknown, rawVisits: readonly unknown[], sessionId: string): RestoreResult {
+export function restoreHistory(savedSession: unknown, savedVisits: readonly unknown[], sessionId: string): RestoreResult {
   try {
-    if (!isObj(raw)) return { ok: false, reason: 'corrupt' };
+    if (!isObj(savedSession) || !isPlainData(savedSession)) return { ok: false, reason: 'corrupt' };
+    const raw = structuredClone(savedSession);
     if (raw.schemaVersion !== CALLER_SESSION_SCHEMA_VERSION) return { ok: false, reason: 'unknown-schema' };
     if (
       !isCallerSessionId(sessionId) ||
@@ -301,13 +309,13 @@ export function restoreHistory(raw: unknown, rawVisits: readonly unknown[], sess
       (raw.status !== 'complete' && raw.status !== 'aborted') ||
       !isTime(raw.updatedAt) ||
       !isInt(raw.completedVisits) ||
-      rawVisits.length !== raw.completedVisits
+      savedVisits.length !== raw.completedVisits
     ) {
       return { ok: false, reason: 'corrupt' };
     }
     const settings = raw.settings as unknown as CallerSession['settings'];
-    const visits = [...rawVisits].sort((a, b) => (isObj(a) && isObj(b) ? Number(a.sequence) - Number(b.sequence) : 0));
-    const ok = visits.every(
+    const visits = cloneVisits(savedVisits);
+    const ok = visits?.every(
       (r, i) =>
         isObj(r) &&
         r.sessionId === raw.sessionId &&
@@ -317,7 +325,7 @@ export function restoreHistory(raw: unknown, rawVisits: readonly unknown[], sess
         isAnswerSide(r, settings.timeLimitSeconds),
     );
     if (!ok) return { ok: false, reason: 'corrupt' };
-    return { ok: true, session: structuredClone(raw) as unknown as CallerSession, visits: structuredClone(visits) as CallerVisitRecord[] };
+    return { ok: true, session: raw as unknown as CallerSession, visits: visits as CallerVisitRecord[] };
   } catch {
     return { ok: false, reason: 'corrupt' };
   }

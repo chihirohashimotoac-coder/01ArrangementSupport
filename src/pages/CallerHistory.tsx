@@ -241,13 +241,17 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
 
   /** 詳細の読込みの通し番号。開き直す・一覧へ戻る・削除するたびに進め、古い読込みの結果は捨てる。 */
   const request = useRef(0);
+  /** いま開いている記録（一覧なら null）。 */
+  const opened = useRef<string | null>(null);
   const closeDetail = () => {
     request.current += 1;
+    opened.current = null;
     setDetail(null);
   };
   const open = useCallback(
     async (sessionId: string) => {
       const current = (request.current += 1);
+      opened.current = sessionId;
       setDetail({ kind: 'loading', sessionId });
       const r = await store.loadHistory(sessionId);
       if (current !== request.current) return;
@@ -264,7 +268,6 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
     const target = confirm;
     setConfirm(null);
     if (target === null) return;
-    const current = request.current;
     const r = target.kind === 'all' ? await store.clearHistory() : await store.deleteHistory(target.sessionId);
     if (!r.ok) {
       setError(r.reason === 'conflict' ? '進行中の練習は削除できません。' : `削除できませんでした。${FAILURE_JA[r.reason]}`);
@@ -272,7 +275,7 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
     }
     setError(null);
     // 待つ間に別の記録を開いていたら、その詳細は閉じない（すべて削除したときは、それも消えているので閉じる）
-    if (target.kind === 'all' || current === request.current) closeDetail();
+    if (target.kind === 'all' || target.sessionId === opened.current) closeDetail();
     setReload((n) => n + 1);
   };
 
