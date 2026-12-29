@@ -1,7 +1,7 @@
 /**
  * CALLER の校正表（自動生成・手編集禁止）。
  * 生成: npm run calibrate:caller（scripts/caller/）。
- * 探索 seed first=1592590337 late=1592590338、試行 First9=4000 / 単独=1500 Leg / 対戦=600 Bo3。合否は audit:caller の独立評価で判定する。
+ * 探索 seed first=1592590337 late=1592590338、試行 First9=4000 / 単独=1500 Leg / 対戦=600 Bo3。合否は audit:caller の独立評価で判定する。 再探索: seed=1592590341 試行=8000 節点=late-10-1-solo/late-10-0-solo/late-10-2-solo/late-10-3-solo/late-10-1-dual/late-10-2-dual/late-10-4-solo/late-10-0-dual/late-10-3-dual/late-11-0-solo/late-11-1-solo/late-11-2-solo/late-10-4-dual/late-11-3-solo/late-11-0-dual/late-11-1-dual/late-11-4-solo/late-11-2-dual/late-12-0-solo/late-11-3-dual/late-12-1-solo/late-11-4-dual/late-12-2-solo/late-12-3-solo/late-12-0-dual/late-12-1-dual/late-12-4-solo/late-12-2-dual/late-13-0-solo/late-12-3-dual/late-13-1-solo/late-13-2-solo/late-12-4-dual/late-13-3-solo/late-13-0-dual/late-13-1-dual/late-13-2-dual/late-13-4-solo/late-13-3-dual/late-14-0-solo/late-14-1-solo/late-14-2-solo/late-13-4-dual/late-14-3-solo/late-14-0-dual/late-14-1-dual/late-14-4-solo/late-14-2-dual/late-15-0-solo/late-15-1-solo/late-14-3-dual/late-14-4-dual/late-15-2-solo/late-15-3-solo/late-15-0-dual/late-15-1-dual/late-15-4-solo/late-15-2-dual/late-16-0-solo/late-16-1-solo/late-15-3-dual/late-16-2-solo/late-15-4-dual/late-16-3-solo/late-16-0-dual/late-16-1-dual/late-16-4-solo/late-16-2-dual/late-16-3-dual/late-16-4-dual。
  *
  * - firstSigma: 1〜9 投目の散布幅 σ（mm）。First9 共通校正。
  * - averages: 3DA の節点（各行の下端・下端と中点の間・中点・中点と上端の間・上端）。
@@ -46,18 +46,18 @@ export const CALLER_CALIBRATION: CallerCalibration = {
     { first9: 77.5, firstSigma: 11.384941, averages: [52.5, 60, 67.5, 75, 82.5],
       lateSigma: { solo: [14.787449, 12.027984, 9.295544, 6.620919, 4.311845], dual: [19.163973, 15.253795, 11.637893, 8.323034, 5.028001] } },
     { first9: 85, firstSigma: 9.912357, averages: [60, 67.5, 75, 82.5, 90],
-      lateSigma: { solo: [13.072291, 10.191904, 7.778292, 5.387419, 3.162073], dual: [16.987125, 13.307036, 10.114546, 6.795385, 3.390402] } },
+      lateSigma: { solo: [12.922726, 10.35883, 7.820527, 5.505388, 3.270925], dual: [16.952664, 13.461049, 10.155709, 6.869382, 3.542905] } },
     { first9: 95, firstSigma: 8.275835, averages: [67.5, 75.5, 83.5, 90.5, 97.5],
-      lateSigma: { solo: [11.900783, 9.318961, 6.779174, 4.635873, 2.335568], dual: [16.040516, 12.484309, 9.057283, 5.943199, 2.351432] } },
+      lateSigma: { solo: [11.836512, 9.231066, 6.715234, 4.530398, 2.297932], dual: [15.943092, 12.458983, 9.020572, 5.959313, 2.54351] } },
     { first9: 105, firstSigma: 6.832607, averages: [75, 83.5, 92, 98.5, 105],
-      lateSigma: { solo: [11.448372, 8.510445, 5.894581, 3.851002, 1.426323], dual: [15.747288, 12.150185, 8.358798, 5.229381, 1.755178] } },
+      lateSigma: { solo: [11.127479, 8.441596, 5.886606, 3.851002, 1.497559], dual: [15.63047, 12.100938, 8.478466, 5.490558, 2.001485] } },
     { first9: 112.5, firstSigma: 5.91298, averages: [82.5, 90.5, 98.5, 104.25, 110],
-      lateSigma: { solo: [10.458656, 7.660564, 5.268464, 3.425048, 1.258141], dual: [14.82084, 11.498614, 8.29738, 5.228785, 2.208118] } },
+      lateSigma: { solo: [10.131158, 7.743982, 5.289905, 3.427367, 1.242063], dual: [14.97209, 11.679034, 8.274944, 5.497369, 2.304319] } },
     { first9: 120, firstSigma: 5.096549, averages: [90, 97.5, 105, 110, 115],
-      lateSigma: { solo: [9.518368, 7.371595, 5.009966, 3.38241, 1.294138], dual: [15.041438, 11.743999, 8.552138, 5.924302, 3.132648] } },
+      lateSigma: { solo: [9.667717, 7.361622, 4.945945, 3.321153, 1.294138], dual: [14.909658, 11.936346, 8.482952, 5.95647, 3.065522] } },
     { first9: 125, firstSigma: 4.631153, averages: [92.5, 101.25, 110, 113.75, 117.5],
-      lateSigma: { solo: [10.032842, 7.580701, 4.706367, 3.394098, 1.714273], dual: [15.768814, 12.192128, 8.148904, 6.207972, 4.038794] } },
+      lateSigma: { solo: [10.032842, 7.393197, 4.57445, 3.307907, 1.752997], dual: [15.951319, 12.484427, 8.492424, 6.509205, 4.237638] } },
     { first9: 130, firstSigma: 4.198579, averages: [95, 105, 115, 117.5, 120],
-      lateSigma: { solo: [10.693852, 7.9924, 4.370661, 3.361899, 2.21974], dual: [17.181591, 12.959107, 7.977935, 6.566372, 5.162837] } },
+      lateSigma: { solo: [10.744643, 7.705531, 4.329438, 3.449496, 2.394568], dual: [17.274885, 13.27878, 8.682351, 7.268113, 5.730078] } },
   ],
 };
