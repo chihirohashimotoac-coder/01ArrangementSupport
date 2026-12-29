@@ -7,7 +7,7 @@
  *   3DA・First9 は入力として有効な 0.1 刻みに丸めた点を使う（セルの内側にとどまる）。
  *   節点が 0.1 刻みに乗らない場合（例 37.5 / 26.75）は、節点そのものの座標も別に評価する。
  *   σ は製品と同じ sigmaForAbility（補間）で求める。
- * - 探索 seed とは別の評価 seed 2 つ。各 seed で単独 2,000 Leg・同実力 2 人 1,000 Bo3。
+ * - 探索 seed とは別の評価 seed 2 つ。各 seed で単独 8,000 Leg・同実力 2 人 4,000 Bo3。
  *   表を作り直したら、前回と違う新しい評価 seed で表全体を評価し直す（評価 seed を調整に再利用しない）。
  * - 合格: 各 seed・各モードで First9 と 3DA の絶対誤差がそれぞれ 2 点以内、研究上限による打ち切り 0。
  * - セルは、角・辺の中点・中心のすべてが両モード・両 seed で合格したときだけ「校正済み」。
@@ -158,7 +158,7 @@ async function main(outRoot: string) {
   // Leg ごとの好不調倍率（仮説: 平均 1・変動係数 0.10 の対数正規）。倍率は実力によらず試合 seed から決まり、
   // 全評価点・単独と対戦が同じ評価 seed（共通乱数）を使うので、混ぜると同じ抽選を重複して数える
   // （試行 i の単独の選手と対戦の選手 0 の第 1 Leg は同じ抽選）。重複のない代表として、中級プリセットの節点の
-  // 単独（評価 seed 2 つ × 2,000 Leg、各 Leg 別の試合 seed）だけを集計する。
+  // 単独（評価 seed 2 つ × 8,000 Leg、各 Leg 別の試合 seed）だけを集計する。
   const mid = pts.find((x) => x.first9 === 70 && x.average === 60 && x.type === 'anchor')!;
   const lf = EVAL.seeds.map((seed) => results.get(`${mid.id}|solo|${seed}`)!.legFactors)
     .reduce((a, m) => ({ n: a.n + m.n, sum: a.sum + m.sum, sumSq: a.sumSq + m.sumSq, min: Math.min(a.min, m.min), max: Math.max(a.max, m.max) }), { n: 0, sum: 0, sumSq: 0, min: Infinity, max: -Infinity });
