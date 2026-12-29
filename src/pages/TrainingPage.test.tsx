@@ -161,6 +161,17 @@ describe('出題範囲の入力', () => {
     expect(screen.getByTestId('training-resume')).toBeInTheDocument();
   });
 
+  it('1 文字ずつ消して空のまま離れても、消す途中の値ではなく元の値へ戻る', () => {
+    openSettings();
+    for (const text of ['17', '1', '']) type('CHECKOUT 最大値', text);
+    fireEvent.blur(field('CHECKOUT 最大値'));
+    expect(field('CHECKOUT 最大値').value).toBe('170');
+    // 空欄のまま始めても同じ。
+    for (const text of ['17', '1', '']) type('CHECKOUT 最大値', text);
+    fireEvent.click(screen.getByTestId('start-training'));
+    expect(loadTrainingSession()?.settings.checkoutRange).toEqual({ min: 2, max: 170 });
+  });
+
   it('小数を貼り付けて置き換えても捨てず、範囲に出題できる整数があれば始められる', () => {
     openSettings();
     type('CHECKOUT 最小値', '159');

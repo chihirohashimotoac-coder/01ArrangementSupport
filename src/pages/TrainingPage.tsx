@@ -177,7 +177,7 @@ function rebuildQuestions(
 }
 
 /**
- * 出題範囲の数値の欄。打っている途中の空欄はそのまま見せ、設定へは入れない（欄を離れたら元の値へ戻す）。
+ * 出題範囲の数値の欄。打っている途中の空欄はそのまま見せ、設定は編集を始める前の値へ戻す。
  * 小数と逆順は、開始時に整数の min <= max へ揃える。
  */
 function RangeInput(props: {
@@ -187,21 +187,22 @@ function RangeInput(props: {
   readonly max: number;
   readonly onChange: (value: number) => void;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const [edit, setEdit] = useState<{ readonly text: string; readonly before: number } | null>(null);
   return (
     <input
       type="number"
       inputMode="numeric"
       min={props.min}
       max={props.max}
-      value={draft ?? props.value}
+      value={edit?.text ?? props.value}
       aria-label={props.label}
       onChange={(event) => {
         const text = event.target.value;
-        setDraft(text);
-        if (text !== '') props.onChange(Number(text));
+        const before = edit?.before ?? props.value;
+        setEdit({ text, before });
+        props.onChange(text === '' ? before : Number(text));
       }}
-      onBlur={() => setDraft(null)}
+      onBlur={() => setEdit(null)}
     />
   );
 }
