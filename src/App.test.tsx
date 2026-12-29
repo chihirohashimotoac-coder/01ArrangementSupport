@@ -244,6 +244,15 @@ describe('PR #1 レビュー指摘の回帰テスト', () => {
   });
 });
 
+describe('CALLER の案内文', () => {
+  it('答えるのは獲得点だけなので、「残り」を答えるとは書かない', () => {
+    render(<App />);
+    const card = screen.getByRole('button', { name: /CALLER.*投擲/ });
+    expect(card).toHaveTextContent('自動の投擲を見て獲得点を答える');
+    expect(card).not.toHaveTextContent('残り');
+  });
+});
+
 describe('SETUP 画面', () => {
   it('305 は T18 から狙う（T20 のシングル落ちが行き止まりのため）', async () => {
     const user = userEvent.setup();

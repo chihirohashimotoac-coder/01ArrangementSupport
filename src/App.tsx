@@ -31,7 +31,7 @@ const TABS: ReadonlyArray<{ id: ModeTab; label: string; scope: string; sub: stri
   { id: 'setup', label: 'SETUP', scope: '171–350', sub: '次の3投に向けて整える' },
   { id: 'training', label: 'TRAINING', scope: '2–350', sub: '反復練習で判断を磨く' },
   { id: 'simulation', label: 'SIMULATION', scope: '301 / 501 / 701', sub: '1ゲーム通して自力でプレイする' },
-  { id: 'caller', label: 'CALLER', scope: '501', sub: '自動の投擲を見て得点と残りを答える' },
+  { id: 'caller', label: 'CALLER', scope: '501', sub: '自動の投擲を見て獲得点を答える' },
 ];
 
 /** パンくずリストに出す画面名。 */
