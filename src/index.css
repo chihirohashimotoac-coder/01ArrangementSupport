@@ -111,6 +111,8 @@
   --mode-training-soft: rgba(245, 194, 66, 0.13);
   --mode-simulation: #ff8a8a;
   --mode-simulation-soft: rgba(255, 138, 138, 0.13);
+  --mode-caller: #c4a5ff;
+  --mode-caller-soft: rgba(196, 165, 255, 0.13);
   /* リング別の控えめな輪郭アクセント（形と併記） */
   --ring-triple-edge: #f0b429;
   --ring-double-edge: #4ade9a;
@@ -197,6 +199,8 @@
   --mode-training-soft: rgba(154, 67, 8, 0.1);
   --mode-simulation: #b42318;
   --mode-simulation-soft: rgba(180, 35, 24, 0.1);
+  --mode-caller: #6b3fa0;
+  --mode-caller-soft: rgba(107, 63, 160, 0.1);
   --ring-triple-edge: #b45309;
   --ring-double-edge: #09633e;
   --success: #09633e;

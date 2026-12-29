@@ -49,6 +49,23 @@ describe('本文の用語をタップする', () => {
     expect(pieces.some((piece) => piece.id === 'setup')).toBe(false);
   });
 
+  it('最初の一致が英単語の一部でも、後ろに出てくる用語を見つける', () => {
+    const pieces = glossaryPieces('SETUPS の次に SETUP。');
+    expect(pieces).toEqual([
+      { text: 'SETUPS の次に ', id: null },
+      { text: 'SETUP', id: 'setup' },
+      { text: '。', id: null },
+    ]);
+  });
+
+  it('BEST の説明は、最大限削る範囲（A-39）と残しで選ぶ範囲の両方に触れる', () => {
+    const meaning = glossaryEntry('best').meaning;
+    expect(meaning).toMatch(/テンパイ/);
+    expect(meaning).toMatch(/T20 → T19 → T18/);
+    expect(meaning).toMatch(/残し/);
+    expect(meaning).toMatch(/主目標が T20 で 171〜220 を 3 本で始め、T20 が 2 本入ったあとの 3 本目は、.*基準ルートの 1 投目/); // A-41
+  });
+
   it('169 の「ノーテン」をタップすると意味が開き、もう一度で閉じる', async () => {
     const user = userEvent.setup();
     render(<App />);

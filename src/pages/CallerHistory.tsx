@@ -2,7 +2,7 @@
  * CALLER の練習結果の詳細と履歴（一覧・詳細・削除）。指標は engine/caller/result.ts、保存は CallerStore。
  * 結果・履歴は試合が終わった後にだけ出す（プレイ中の未回答のビジットの真の値は出さない）。
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { CALLER_PRESETS } from '../engine/caller/ability';
 import {
@@ -33,6 +33,8 @@ function dartLabel(d: CallerDart): string {
   if (d.result === 'out') return 'OUT';
   if (d.result === 'bounce') return 'BOUNCE OUT';
   const r = d.region ?? d.dartId;
+  if (r === 'DB' || r === 'BULL') return 'D-BULL';
+  if (r === 'SB') return 'S-BULL';
   return /^S[IO]\d+$/.test(r) ? `S${r.slice(2)}` : r;
 }
 
@@ -237,10 +239,22 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
     };
   }, [store, reload]);
 
+  /** 詳細の読込みの通し番号。開き直す・一覧へ戻る・削除するたびに進め、古い読込みの結果は捨てる。 */
+  const request = useRef(0);
+  /** いま開いている記録（一覧なら null）。 */
+  const opened = useRef<string | null>(null);
+  const closeDetail = () => {
+    request.current += 1;
+    opened.current = null;
+    setDetail(null);
+  };
   const open = useCallback(
     async (sessionId: string) => {
+      const current = (request.current += 1);
+      opened.current = sessionId;
       setDetail({ kind: 'loading', sessionId });
       const r = await store.loadHistory(sessionId);
+      if (current !== request.current) return;
       // 削除などの対象は、一覧で選んだ記録（保存先のキー）のまま持つ
       if (r.kind === 'ok') setDetail({ ...r, sessionId });
       else if (r.kind === 'none') setDetail({ kind: 'message', sessionId, text: 'この記録は見つかりません（削除済みの可能性があります）。' });
@@ -260,7 +274,8 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
       return;
     }
     setError(null);
-    setDetail(null);
+    // 待つ間に別の記録を開いていたら、その詳細は閉じない（すべて削除したときは、それも消えているので閉じる）
+    if (target.kind === 'all' || target.sessionId === opened.current) closeDetail();
     setReload((n) => n + 1);
   };
 
@@ -275,7 +290,7 @@ export function CallerHistoryView({ store, onBack }: { readonly store: CallerSto
         </p>
       </div>
       <div className="caller__overlay-actions">
-        <button type="button" data-testid="caller-history-back" onClick={detail === null ? onBack : () => setDetail(null)}>
+        <button type="button" data-testid="caller-history-back" onClick={detail === null ? onBack : closeDetail}>
           {detail === null ? '設定に戻る' : '一覧に戻る'}
         </button>
         {detail === null && entries !== null && entries.length > 0 && (

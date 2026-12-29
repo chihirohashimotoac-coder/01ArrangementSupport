@@ -738,3 +738,70 @@ describe('F4 / F5: 振り返りの基準と PPR の数え方', () => {
     expect(screen.queryByTestId('sim-plan-2')).toBeNull();
   });
 });
+
+describe('SIMULATION の表示の取り違え', () => {
+  beforeEach(() => window.localStorage.clear());
+
+  it('1 投で上がった・BUST したときは、進捗と盤面の案内が実際の投数に合う', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await startPerfectGame(user, 40);
+    await user.click(screen.getByTestId('segment-t20')); // 1 投目で BUST
+    expect(screen.getByTestId('sim-progress')).toHaveTextContent('DART 1 of 3');
+  });
+
+  it('2 投で上がったビジットは、進捗・盤面の案内・入力欄の名前を 2 投にそろえる', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await startPerfectGame(user, 100);
+    await user.click(screen.getByTestId('segment-t20'));
+    await user.click(screen.getByTestId('segment-d20'));
+    expect(screen.getByTestId('sim-progress')).toHaveTextContent('DART 2 of 3');
+    expect(screen.getByTestId('sim-score-input')).toHaveAccessibleName('この 2 投の合計得点');
+    expect(screen.getByTestId('board-disabled-reason')).toHaveTextContent('2 投の合計を入力してください');
+  });
+
+  it('「答えを見る」で開いた答えは、1投戻す・中断のあとの同じ番号のラウンドへ持ち越さない', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const mistakes = async () => {
+      for (let i = 0; i < 3; i += 1) {
+        await user.clear(screen.getByTestId('sim-score-input'));
+        await user.type(screen.getByTestId('sim-score-input'), '1{Enter}');
+      }
+    };
+    const throwThree = async () => {
+      for (let i = 0; i < 3; i += 1) await user.click(screen.getByTestId('segment-t20'));
+    };
+    await startPerfectGame(user, 501);
+    await throwThree();
+    await mistakes();
+    await user.click(screen.getByTestId('sim-entry-reveal'));
+    expect(screen.getByTestId('sim-entry-answer')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('sim-undo'));
+    await user.click(screen.getByTestId('segment-t20'));
+    await mistakes();
+    expect(screen.queryByTestId('sim-entry-answer')).toBeNull();
+    await user.click(screen.getByTestId('sim-entry-reveal'));
+
+    await user.click(screen.getByTestId('sim-quit'));
+    await user.click(screen.getByTestId('confirm-quit-confirm'));
+    await user.click(screen.getByTestId('start-simulation'));
+    await throwThree();
+    await mistakes();
+    expect(screen.queryByTestId('sim-entry-answer')).toBeNull();
+  }, 30_000);
+
+  it('振り返りの全投リストは、見出しの階層を 1 段下げて入れ子にしない', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await startPerfectGame(user, 40);
+    await user.click(screen.getByTestId('segment-d20'));
+    await user.type(screen.getByTestId('sim-score-input'), '40{Enter}');
+    await user.click(screen.getByTestId('sim-next-round'));
+    const rounds = screen.getByTestId('sim-all-throws').querySelector('.simulation__rounds') as HTMLElement;
+    expect(within(rounds).getAllByRole('heading', { level: 4 }).length).toBeGreaterThan(0);
+    expect(rounds.querySelectorAll('h3')).toHaveLength(0);
+  });
+});

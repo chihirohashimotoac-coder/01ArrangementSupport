@@ -138,7 +138,7 @@ const FAQ = [
     title: 'オフラインでも使える？',
     content: (
       <p>
-        使えます。すべての判断は端末の中の決定論的な rule based engine で行い、通信を必要としません。
+        使えます。すべての判断は、決まった規則にもとづいて端末の中で計算するので、通信を必要としません。
       </p>
     ),
   },
@@ -297,7 +297,7 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
             { key: 'training', label: 'TRAINING', from: 2, to: MAX_SETUP_REMAINING },
           ]}
           ticks={[0, 40, 100, MAX_CHECKOUT, 250, MAX_SETUP_REMAINING]}
-          caption={`${MAX_CHECKOUT} 以下はこの 3 投で上がりを狙い、${MAX_CHECKOUT + 1} 以上は次の 3 投に向けて整えます。SIMULATION は 301 / 501 / 701 などの開始点から 0 まで通して投げます。`}
+          caption={`${MAX_CHECKOUT} 以下はこの 3 投で上がりを狙い、${MAX_CHECKOUT + 1} 以上は次の 3 投に向けて整えます。SIMULATION は 301 / 501 / 701 などの開始点から 0 まで通して投げ、CALLER は 501 の自動の投擲を見て得点を答えます。`}
         />
       </section>
 
@@ -306,7 +306,7 @@ export function HomePage({ modes, onSelect, onOpenCheckout, onOpenRemaining }: H
           <span className="home__point-icon" aria-hidden="true">
             <ShieldCheckIcon size={18} />
           </span>
-          <span>すべての判断は決定論的な rule based engine で、オフラインでも動きます。</span>
+          <span>同じ条件ならいつも同じ答えを出す、決まった規則で判断します。オフラインでも動きます。</span>
         </li>
         <li>
           <span className="home__point-icon" aria-hidden="true">

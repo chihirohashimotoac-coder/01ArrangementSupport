@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_TRAINING_SETTINGS, type TrainingSettings } from './questions';
 import {
   difficultyQuota,
@@ -13,6 +13,14 @@ import {
 import { buildPools } from './questions';
 import { contextKeyOf, type SetupCategory, type TrainingQuestion } from './model';
 import { setupAdjustmentCandidates } from './setupQuestions';
+
+/*
+ * 出題候補は全残り点を総当たりして作り、最初の 1 回だけ数秒かかる（以後はキャッシュ）。
+ * その時間が最初に使ったテストの制限時間に含まれないよう、先に作っておく。
+ */
+beforeAll(() => {
+  buildPools({ ...DEFAULT_TRAINING_SETTINGS, mode: 'mixed' });
+}, 60_000);
 
 /**
  * その設定で実際に計画される SETUP のカテゴリ内訳。

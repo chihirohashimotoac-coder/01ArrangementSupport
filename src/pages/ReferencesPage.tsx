@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import {
+  linkHref,
   NO_EXTERNAL_WEB_SOURCES_NOTE,
   REFERENCE_ORIGIN_LABEL,
   REFERENCE_ROLE_LABEL,
@@ -27,7 +28,7 @@ const isDeveloperSection = (section: (typeof REFERENCE_SECTIONS)[number]) =>
 
 /** プレイヤー向けの 3 行要約（2026-11-01 監査 3-8）。 */
 const PLAYER_SUMMARY = [
-  '「基準ルート」は、41〜170 は添付の Excel 表、2〜40 は決まった規則から作っています（PDC が公式に定めた表ではありません）。',
+  '「基準ルート」は、41〜170 は提供された Excel 表、2〜40 は決まった規則から作っています（PDC が公式に定めた表ではありません）。',
   '外したときの安全さや、次のラウンドへの残しの良し悪しは、アプリがその場で計算しています。評価の重みは、人間が選んだ暫定の方針です。',
   '下の一覧は、どの資料を何に使ったかの記録です。開発者向けの記録はいちばん下にたたんであります。',
 ] as const;
@@ -53,7 +54,7 @@ export function ReferencesPage({ onBack }: ReferencesPageProps) {
       </div>
 
       <div className="references__head">
-        <h2 className="references__title">参考資料・出典</h2>
+        <h1 className="references__title">参考資料・出典</h1>
         <p className="references__lead">
           このアプリのアレンジ判断・ルートデータ・ルール設計が、何をもとにしているかの一覧です。
         </p>
@@ -68,7 +69,7 @@ export function ReferencesPage({ onBack }: ReferencesPageProps) {
       </section>
 
       <section className="references__note" data-testid="references-standard-note">
-        <h3 className="references__note-title">基準ルート（Standard Route）について</h3>
+        <h2 className="references__note-title">基準ルート（Standard Route）について</h2>
         {STANDARD_ROUTE_NOTE.map((line) => (
           <p key={line}>{line}</p>
         ))}
@@ -79,9 +80,9 @@ export function ReferencesPage({ onBack }: ReferencesPageProps) {
       <details className="references__dev" data-testid="references-dev">
         <summary>開発者向けの記録（分類の見かた・プロジェクト内資料）</summary>
       <section className="references__legend" aria-label="表示の見かた">
-          <h3 className="references__legend-title">表示の見かた</h3>
+          <h2 className="references__legend-title">表示の見かた</h2>
           <dl className="references__legend-list">
-            {(['source-of-truth', 'reference', 'project-doc'] as const).map((role) => (
+            {(['source-of-truth', 'reference', 'license', 'project-doc'] as const).map((role) => (
               <div key={role} className="references__legend-item">
                 <dt>
                   <span className={`references__role references__role--${role}`}>
@@ -106,7 +107,7 @@ export function ReferencesPage({ onBack }: ReferencesPageProps) {
 function renderSection(section: (typeof REFERENCE_SECTIONS)[number]) {
   return (
         <section key={section.heading} className="references__section">
-          <h3 className="references__section-title">{section.heading}</h3>
+          <h2 className="references__section-title">{section.heading}</h2>
           <p className="references__section-lead">{section.lead}</p>
           <ul className="references__list" data-testid="references-list">
             {section.entries.map((entry) => (
@@ -120,12 +121,12 @@ function renderSection(section: (typeof REFERENCE_SECTIONS)[number]) {
                   </span>
                 </div>
 
-                <h4 className="references__item-title">{entry.title}</h4>
+                <h3 className="references__item-title">{entry.title}</h3>
 
                 {entry.url !== null && (
                   <a
                     className="references__link"
-                    href={entry.url}
+                    href={linkHref(entry.url)}
                     target="_blank"
                     rel="noopener noreferrer external"
                   >

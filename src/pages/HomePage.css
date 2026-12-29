@@ -157,6 +157,7 @@
 .home__modes button[data-mode='setup'] { --mode-color: var(--mode-setup); --mode-bg: var(--mode-setup-soft); }
 .home__modes button[data-mode='training'] { --mode-color: var(--mode-training); --mode-bg: var(--mode-training-soft); }
 .home__modes button[data-mode='simulation'] { --mode-color: var(--mode-simulation); --mode-bg: var(--mode-simulation-soft); }
+.home__modes button[data-mode='caller'] { --mode-color: var(--mode-caller); --mode-bg: var(--mode-caller-soft); }
 
 /* 左端のモードカラー帯 */
 .home__modes button::before {
@@ -525,7 +526,7 @@
   .home > .home__section--examples { grid-column: 1; }
   .home > .home__section--map { grid-column: 2; }
   .home__lead { font-size: var(--text-base); }
-  .home__modes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .home__modes { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .home__modes button {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto 1fr auto;
@@ -548,7 +549,7 @@
     width: 100%;
     margin-bottom: var(--space-2);
   }
-  .home__mode-label { font-size: 1.9rem; }
+  .home__mode-label { font-size: clamp(1.45rem, 2.4vw, 1.9rem); }
   .home__mode-sub { padding-right: 0; }
   .home__mode-scope { justify-self: start; font-size: var(--text-sm); color: var(--text); }
   /* 2 列内の例題カードは縦構成にして窮屈さを防ぐ。 */

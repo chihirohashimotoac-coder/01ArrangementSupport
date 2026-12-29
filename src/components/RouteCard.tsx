@@ -88,16 +88,22 @@ export function RouteCard({
       <ol className="route-card__darts" aria-label="ルート">
         {dartIds.map((dartId, index) => (
           <li key={`${dartId}-${index}`}>
-            <button
-              type="button"
-              className="route-card__dart"
-              data-dart={dartId}
-              data-active={focusedDartId === dartId ? 'true' : undefined}
-              onClick={() => onDartFocus?.(dartId)}
-              aria-label={`${index + 1} 投目 ${displayDartId(dartId)}。盤面で位置を確認する`}
-            >
-              {displayDartId(dartId)}
-            </button>
+            {onDartFocus ? (
+              <button
+                type="button"
+                className="route-card__dart"
+                data-dart={dartId}
+                data-active={focusedDartId === dartId ? 'true' : undefined}
+                onClick={() => onDartFocus(dartId)}
+                aria-label={`${index + 1} 投目 ${displayDartId(dartId)}。盤面で位置を確認する`}
+              >
+                {displayDartId(dartId)}
+              </button>
+            ) : (
+              <span className="route-card__dart" data-dart={dartId}>
+                {displayDartId(dartId)}
+              </span>
+            )}
           </li>
         ))}
       </ol>

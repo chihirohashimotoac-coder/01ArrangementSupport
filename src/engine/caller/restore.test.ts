@@ -26,6 +26,16 @@ const clone = <T,>(v: T): T => structuredClone(v);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- 保存値を自由に改変するテスト用
 type Loose = Record<string, any>;
 
+/** 値が null の項目を 1 つ探す（[入れ物, キー]）。 */
+function findNull(value: Loose): [Loose, string] | null {
+  for (const [key, child] of Object.entries(value)) {
+    if (child === null) return [value, key];
+    const found = typeof child === 'object' ? findNull(child) : null;
+    if (found !== null) return found;
+  }
+  return null;
+}
+
 describe('restoreSession（再開の検証）', () => {
   it('保存した試合は再生と一致し、そのまま再開できる（明細の順は問わない）', () => {
     const { session, visits } = played(4);
@@ -101,6 +111,58 @@ describe('restoreSession（再開の検証）', () => {
   });
 });
 
+describe('restoreSession: JSON 文字列では見分けられない改変', () => {
+  const attempt = (n: number, mutate: (s: Loose, v: Loose[]) => void) => {
+    const { session, visits } = played(n);
+    const s = clone(session) as unknown as Loose;
+    const v = clone(visits) as unknown as Loose[];
+    mutate(s, v);
+    const r = restoreSession(s, v);
+    return r.ok ? 'ok' : r.reason;
+  };
+
+  it('null の代わりに NaN / Infinity が入った保存は corrupt', () => {
+    expect([
+      attempt(0, (s) => (s.called.lastScored[0] = NaN)),
+      attempt(0, (s) => (s.called.lastScored[0] = Infinity)),
+      attempt(2, (_, v) => {
+        // どの設定でも必ず null の項目がある（狙いの途中の値）
+        const holder = findNull(v[0].visit);
+        expect(holder).not.toBeNull();
+        holder![0][holder![1]] = NaN;
+      }),
+    ]).toEqual(Array(3).fill('corrupt'));
+  });
+
+  it('値が undefined の余分なキー・素のデータでない値は corrupt', () => {
+    expect([
+      attempt(1, (_, v) => (v[0].visit.extra = undefined)),
+      attempt(1, (s) => (s.called.extra = undefined)),
+      attempt(1, (_, v) => (v[0].note = new Date(0))),
+      attempt(1, (s) => Object.defineProperty(s.settings, 'hidden', { get: () => 1, enumerable: true })),
+      attempt(1, (_, v) => {
+        const [record] = v;
+        Object.defineProperty(v, 0, { get: () => record, enumerable: true });
+      }),
+      attempt(1, (_, v) => {
+        const [record] = v;
+        (v as unknown[])[0] = null;
+        Object.defineProperty(v, Symbol.iterator, { value: () => [record][Symbol.iterator]() });
+      }),
+    ]).toEqual(Array(6).fill('corrupt'));
+  });
+
+  it('返す明細は複製で、渡した保存値を書き換えても変わらない', () => {
+    const { session, visits } = played(2);
+    const input = clone(visits);
+    const r = restoreSession(clone(session), input);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    (input[0] as unknown as Loose).visit.scored = -1;
+    expect(r.visits).toEqual(visits);
+  });
+});
+
 describe('restoreHistory（履歴の検証）', () => {
   it('モデルが更新されても終わった試合は読め、形の壊れた明細は corrupt', () => {
     const { session, visits } = played(2);
@@ -112,6 +174,23 @@ describe('restoreHistory（履歴の検証）', () => {
     expect(restoreHistory(finished, broken, finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
     expect(restoreHistory({ ...finished, schemaVersion: 9 }, [], finished.sessionId)).toEqual({ ok: false, reason: 'unknown-schema' });
     expect(restoreHistory({ ...finished, status: 'active' }, [], finished.sessionId)).toEqual({ ok: false, reason: 'corrupt' });
+  });
+
+  it('読むたびに値が変わる保存値（getter）でも、確かめた値と返す値が食い違わない', () => {
+    const { session, visits } = played(2);
+    const finished = { ...clone(session), status: 'aborted' as const };
+    /** 1 回目だけ正しい値を返す。 */
+    const once = <T,>(value: T) => {
+      let reads = 0;
+      return { enumerable: true, get: () => ((reads += 1) === 1 ? value : null) };
+    };
+    const saved = clone(visits);
+    Object.defineProperty(saved[0], 'visit', once(saved[0].visit));
+    const match = clone(finished);
+    Object.defineProperty(match, 'settings', once(match.settings));
+    expect(restoreHistory(match, saved, finished.sessionId)).toEqual({ ok: true, session: finished, visits });
+    // 空き要素のある明細は、これまでどおり読めない
+    expect(restoreHistory(finished, Object.assign(new Array(2), { 0: clone(visits)[0] }), finished.sessionId).ok).toBe(false);
   });
 
   it('監査 3/3 Major 4: 明細の末尾だけが欠けた履歴は、連番が続いていても読めない（completedVisits と件数の一致）', () => {

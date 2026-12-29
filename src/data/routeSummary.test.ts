@@ -4,6 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_CHECKOUT } from '../domain/checkoutRules';
 import { rankCheckoutRoutes } from '../engine/ranking/checkoutRanking';
+import { rankSetupRoutes } from '../engine/setup/enumerate';
 import { routeSummaryLines } from './routeSummary';
 
 const standardOf = (left: number) => rankCheckoutRoutes(left, 3).find((route) => route.isStandard)!;
@@ -19,6 +20,12 @@ describe('ルートカードの要約', () => {
     const lines = routeSummaryLines(standardOf(left).reasons);
     expect(lines.strength).toBe(strength);
     expect(lines.caution).toBe(caution);
+  });
+
+  it('SETUP の BEST は「最大限削る」理由を、残しの種類や外れたときの理由より先に出す', () => {
+    const best = rankSetupRoutes(279, 3)[0];
+    const scoring = best.reasons.find((reason) => reason.code === 'SETUP_MAX_SCORING')!;
+    expect(routeSummaryLines(best.reasons).strength).toBe(scoring.summary);
   });
 
   it('書き下ろし説明があれば 1 行目はそれ、注意は 2 行目に残す', () => {

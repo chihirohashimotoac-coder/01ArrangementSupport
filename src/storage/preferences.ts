@@ -6,7 +6,7 @@
  */
 import { DOUBLE_DARTS, INNER_BULL_DART, findDart } from '../domain/dart';
 import { DEFAULT_SETUP_MAIN_TARGET } from '../data/rankingRules';
-import { readJson, writeJson } from './localJson';
+import { isUnsaved, readJson, writeOrKeep } from './localJson';
 
 export const PREFERENCES_KEY = 'oas.preferences.v1';
 
@@ -57,6 +57,9 @@ function sanitize(input: Preferences): Preferences {
   return { version: 1, preferredDoubles, setupMainTarget: mainTarget, theme };
 }
 
+/** 直近の設定を端末へ保存できていないか（設定画面で控えめに知らせる）。 */
+export const isPreferencesUnsaved = (): boolean => isUnsaved(PREFERENCES_KEY);
+
 export function loadPreferences(): Preferences {
   const stored = readJson<Preferences>(PREFERENCES_KEY, DEFAULT_PREFERENCES);
   if (typeof stored !== 'object' || stored === null || !Array.isArray(stored.preferredDoubles)) {
@@ -66,5 +69,5 @@ export function loadPreferences(): Preferences {
 }
 
 export function savePreferences(preferences: Preferences): boolean {
-  return writeJson(PREFERENCES_KEY, sanitize(preferences));
+  return writeOrKeep(PREFERENCES_KEY, sanitize(preferences));
 }

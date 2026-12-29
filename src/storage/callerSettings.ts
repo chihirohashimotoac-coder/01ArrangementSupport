@@ -4,7 +4,7 @@
  * 選手の実力の直接入力は入力文字列のまま保存する（丸め・範囲への寄せはしない。開始時に検証する）。
  * 読めない・知らない値の項目は既定値に戻す（試合中のパラメータには使わない）。
  */
-import { readJson, writeJson } from './localJson';
+import { readJson, writeOrKeep } from './localJson';
 import { CALLER_PRESETS, DEFAULT_CALLER_PRESET_ID } from '../engine/caller/ability';
 import type { TempoSetting } from '../engine/caller/contract';
 import { BEST_OF_OPTIONS, type BestOf } from '../engine/caller/match';
@@ -64,7 +64,7 @@ export function loadCallerPreferences(): CallerPreferences {
 /** 前後の空白を除いて保存する（開始時の検証と同じ扱い。読込時の長さ制限で受理した値が消えないように）。 */
 export function saveCallerPreferences(preferences: CallerPreferences): boolean {
   const trim = (c: CallerAbilityChoice): CallerAbilityChoice => ({ ...c, first9: c.first9.trim(), average: c.average.trim() });
-  return writeJson(CALLER_SETTINGS_KEY, {
+  return writeOrKeep(CALLER_SETTINGS_KEY, {
     ...preferences,
     abilities: [trim(preferences.abilities[0]), trim(preferences.abilities[1])],
     timeLimitCustom: preferences.timeLimitCustom.trim(),

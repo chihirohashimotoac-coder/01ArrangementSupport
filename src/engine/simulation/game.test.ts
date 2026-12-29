@@ -333,6 +333,26 @@ describe('UNDO（直前の 1 投だけ）', () => {
     expect(replayAgain.current?.throws[0].actualPoint).toEqual(back.current?.throws[0].actualPoint);
   });
 
+  it('続けて UNDO しても、同じ狙いなら 2 投目以降も引き直しにならない', () => {
+    const throwTwo = (game: SimulationGame) => throwAt(throwAt(game, 'segment-t20'), 'segment-t19');
+    const landings = (game: SimulationGame) => game.current!.throws.map((record) => record.actualPoint);
+    const first = throwTwo(createGame(human(501), 12345));
+    const again = throwTwo(undoLastThrow(undoLastThrow(first)));
+    expect(landings(again)).toEqual(landings(first));
+    // やり直した 2 投をもう一度戻しても同じ。3 投目からは新しい乱数を使う。
+    const third = throwAt(throwTwo(undoLastThrow(undoLastThrow(again))), 'segment-t20');
+    expect(landings(third).slice(0, 2)).toEqual(landings(first));
+    expect(third.current!.throws[2].drawsBefore).toBe(first.draws);
+  });
+
+  it('続けて UNDO したあと 1 投目で別の的を狙ったら、2 投目も新しい乱数を使う', () => {
+    const first = throwAt(throwAt(createGame(human(501), 12345), 'segment-t20'), 'segment-t19');
+    const changed = throwAt(undoLastThrow(undoLastThrow(first)), 'segment-t5');
+    const second = throwAt(changed, 'segment-t19');
+    expect(changed.current!.throws[0].drawsBefore).toBe(first.draws);
+    expect(second.current!.throws[1].drawsBefore).toBe(changed.draws);
+  });
+
   it('UNDO しても消費済みの乱数の位置は戻らない', () => {
     const first = throwAt(createGame(human(501), 12345), 'segment-t20');
     const undone = undoLastThrow(first);

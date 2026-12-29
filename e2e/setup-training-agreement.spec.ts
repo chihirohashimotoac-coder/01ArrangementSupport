@@ -6,8 +6,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { DEFAULT_TRAINING_SETTINGS } from '../src/engine/training/questions';
 import { generateQuestions } from '../src/engine/training/sampling';
 
+/** 画面の表記（T20・S-BULL など）から盤面の区画。 */
 const segmentOf = (dartId: string) =>
-  dartId === 'SB' ? 'segment-outer-bull' : `segment-${dartId.toLowerCase()}${dartId.startsWith('S') ? '-outer' : ''}`;
+  dartId === 'S-BULL' ? 'segment-outer-bull' : dartId === 'D-BULL' ? 'segment-inner-bull' : `segment-${dartId.toLowerCase()}${dartId.startsWith('S') ? '-outer' : ''}`;
 
 /** SETUP 画面が次に狙うと示す的。 */
 async function setupNext(page: Page, start: string, throws: readonly string[]): Promise<string> {
@@ -33,7 +34,7 @@ async function throwAll(page: Page, throws: readonly string[]) {
   // S-BULL は輪なので、中心（D-BULL）を避けて上寄りを押す。
   for (const id of throws) {
     const segment = page.getByTestId(segmentOf(id));
-    if (id !== 'SB') await segment.click();
+    if (id !== 'S-BULL') await segment.click();
     else {
       const box = (await segment.boundingBox())!;
       await segment.click({ position: { x: box.width / 2, y: box.height * 0.15 } });

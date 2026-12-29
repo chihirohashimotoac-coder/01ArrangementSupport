@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -544,5 +546,31 @@ describe('バージョン履歴', () => {
       (entry) => !entry.label || !entry.summary || entry.changes.length === 0,
     );
     expect(broken).toEqual([]);
+  });
+});
+
+describe('公開メタ情報', () => {
+  const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
+
+  it('package.json / package-lock.json の版は、更新履歴の現在の版と同じ', () => {
+    const current = /^v([\d.]+)/.exec(VERSION_HISTORY[0].label)![1];
+    const lock = JSON.parse(read('package-lock.json'));
+    expect(JSON.parse(read('package.json')).version).toBe(current);
+    expect([lock.version, lock.packages[''].version]).toEqual([current, current]);
+  });
+
+  it('index.html に OGP と mobile-web-app-capable があり、内部の監査メモを含まない', () => {
+    const page = new DOMParser().parseFromString(read('index.html'), 'text/html');
+    const property = (name: string) => page.querySelector(`meta[property="${name}"]`)?.getAttribute('content');
+    expect(property('og:title')).toBe('01 Arrangement Support');
+    expect(property('og:description')).toBeTruthy();
+    expect(property('og:type')).toBe('website');
+    expect(property('og:url')).toBe('https://chihirohashimotoac-coder.github.io/01ArrangementSupport/');
+    expect(page.querySelector('meta[name="mobile-web-app-capable"]')?.getAttribute('content')).toBe('yes');
+    expect(read('index.html')).not.toMatch(/監査/);
+  });
+
+  it('配布するライセンス本文は、フォントに付属する原文と同じ', () => {
+    expect(read('public/licenses/OFL-Archivo.txt')).toBe(read('src/assets/fonts/OFL-Archivo.txt'));
   });
 });

@@ -209,7 +209,8 @@
   border: 1px solid var(--accent);
 }
 
-.references__role--reference {
+.references__role--reference,
+.references__role--license {
   color: var(--text-secondary);
   background: var(--surface-alt);
   border: 1px solid var(--border-strong);

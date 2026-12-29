@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
-import { REFERENCE_SECTIONS } from './data/references';
+import { REFERENCE_SECTIONS, linkHref } from './data/references';
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -176,5 +176,44 @@ describe('参考資料・出典', () => {
     }
     const titles = ALL_ENTRIES.map((entry) => entry.title);
     expect(new Set(titles).size).toBe(titles.length);
+  });
+});
+
+describe('公開前の点検: ライセンスと文言', () => {
+  it('同梱フォント Archivo の著作権表記と SIL OFL 1.1 の本文へのリンクがある', () => {
+    window.history.replaceState(null, '', '/#/references');
+    render(<App />);
+    const item = screen.getAllByTestId('references-item').find((entry) => (entry.textContent ?? '').includes('Archivo'));
+    expect(item).toBeDefined();
+    expect(item).toHaveTextContent('Copyright 2020 The Archivo Project Authors');
+    expect(item).toHaveTextContent('SIL OFL 1.1');
+    expect(within(item!).getByRole('link')).toHaveAttribute('href', expect.stringMatching(/\/licenses\/OFL-Archivo\.txt$/));
+  });
+
+  it('ライセンスは、https で開いている配信元（プレビュー・オフライン）に同梱した本文を開く', () => {
+    const own = 'https://chihirohashimotoac-coder.github.io/01ArrangementSupport/licenses/OFL-Archivo.txt';
+    expect(linkHref(own, { protocol: 'https:', origin: 'https://preview.example' })).toBe('https://preview.example/licenses/OFL-Archivo.txt');
+    expect(linkHref(own, { protocol: 'http:', origin: 'http://localhost:4173' })).toBe(own);
+    expect(linkHref('https://example.com/a', { protocol: 'https:', origin: 'https://preview.example' })).toBe('https://example.com/a');
+  });
+
+  it('参考資料・ホーム・バージョン履歴の案内に、内部の開発用語を出さない', () => {
+    for (const hash of ['#/references', '#/']) {
+      window.history.replaceState(null, '', `/${hash}`);
+      const view = render(<App />);
+      for (const details of document.querySelectorAll('details')) details.open = true;
+      const text = document.body.textContent ?? '';
+      expect(text).not.toMatch(/PR #|\bCI\b|APPROVALS\.md A-|rule based|添付 ?の? ?Excel/);
+      view.unmount();
+    }
+    window.history.replaceState(null, '', '/#/history');
+    render(<App />);
+    expect(screen.getByTestId('version-history-summary').textContent).not.toMatch(/PR|CI/);
+    expect(screen.getByTestId('version-history-summary')).toHaveTextContent('CALLER');
+  });
+
+  it('ホームの点数の地図の説明に CALLER を含める', () => {
+    render(<App />);
+    expect(screen.getByRole('region', { name: '残り点の地図' })).toHaveTextContent(/CALLER は 501/);
   });
 });

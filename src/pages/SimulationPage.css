@@ -973,7 +973,7 @@
   gap: var(--space-4);
 }
 
-.simulation__round h3 {
+.simulation__round h4 {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;

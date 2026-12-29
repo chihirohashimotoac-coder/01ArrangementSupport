@@ -9,6 +9,15 @@
   margin: 0 auto;
 }
 
+.settings__title {
+  margin: 0;
+  padding: 0 0.25rem;
+  font-size: clamp(1.25rem, 5.5vw, 1.6rem);
+  font-weight: 840;
+  letter-spacing: -0.015em;
+  color: var(--text);
+}
+
 .settings__section {
   display: flex;
   flex-direction: column;

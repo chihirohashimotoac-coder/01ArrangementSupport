@@ -26,7 +26,7 @@ export function GlossaryPage({ onBack }: GlossaryPageProps) {
           トップへ戻る
         </button>
       </div>
-      <h2 className="glossary__title">用語集</h2>
+      <h1 className="glossary__title">用語集</h1>
       <p className="glossary__lead">
         画面に出てくる用語の意味です。本文の中の点線が付いた用語をタップしても、同じ説明が開きます。
       </p>
